@@ -36,16 +36,17 @@
 		"db:generate": "sh tools/pkg-scripts/drizzle-kit.sh generate",
 		"db:mcp": "sh tools/pkg-scripts/drizzle-kit.sh mcp",
 		"db:migrate": "sh tools/pkg-scripts/drizzle-kit.sh migrate",
+		"db:migrate:prod": "sh tools/pkg-scripts/drizzle-kit-prod.sh migrate",
 		"db:pull": "sh tools/pkg-scripts/drizzle-kit.sh pull",
 		"db:push": "sh tools/pkg-scripts/drizzle-kit.sh push",
 		"db:skills": "sh tools/pkg-scripts/drizzle-kit.sh skills",
 		"db:studio": "sh tools/pkg-scripts/drizzle-kit.sh studio",
 		"db:up": "sh tools/pkg-scripts/drizzle-kit.sh up",
-		"deploy": "vite build && wrangler deploy",
 		"dev": "dotenv -e .env.development -e .env.local --override -- sh tools/pkg-scripts/dev.sh",
 		"dev:email": "email dev --dir src/email/templates --port 3001",
 		"fmt": "oxfmt alchemy.run.ts src/ tools/",
 		"fmt:check": "oxfmt --check alchemy.run.ts src/ tools/",
+		"generate-secrets": "sh tools/pkg-scripts/run-ts.sh tools/pkg-scripts/generate-secrets.ts",
 		"install-deps": "sh tools/pkg-scripts/run-ts.sh tools/setup/install-deps/main.ts",
 		"lint": "oxlint alchemy.run.ts src/ tools/",
 		"lint:check": "oxlint --deny-warnings alchemy.run.ts src/ tools/",
@@ -131,7 +132,6 @@
 		"vite": "^8.3.8",
 		"vite-imagetools": "^12.0.2",
 		"vite-plugin-svgr": "^5.2.0",
-		"vitest": "^5.1.0",
-		"wrangler": "^4.162.0"
+		"vitest": "^5.1.0"
 	}
 }
