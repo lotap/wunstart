@@ -1,11 +1,22 @@
-import {Config, Effect, Layer, Schema, Schedule, SchemaGetter} from 'effect'
+import {Config, Effect, Layer, Schema, Schedule} from 'effect'
 
 import {EmailConfig, EmailSendError, EmailService} from './service.ts'
 import type {EmailMessage} from './service.ts'
 import {BrevoEmail, brevoLayer} from './transports/brevo.ts'
+import {
+	devTransports,
+	emailDefaults,
+	TRANSPORT_SLOTS,
+	transports,
+	type DevTransportName,
+	type TransportName,
+} from './transports/registry.ts'
 import {SendEmail, sendEmailLayer} from './transports/send-email.ts'
 
-type EmailLayer = Layer.Layer<EmailService, Config.ConfigError | EmailLayerBuildError>
+type EmailLayer = Layer.Layer<
+	EmailService,
+	Config.ConfigError | EmailLayerBuildError | EmailTransportConfigError
+>
 
 /** Dev-only layer-build failure: the mailpit transport module failed to load */
 class EmailLayerBuildError extends Schema.TaggedError<
@@ -13,27 +24,16 @@ class EmailLayerBuildError extends Schema.TaggedError<
 	{readonly brand: unique symbol}
 >()('EmailLayerBuildError', {message: Schema.String, cause: Schema.Defect()}) {}
 
-const TransportSchema = Schema.Literals(['sendemail', 'brevo'] as const)
+/** The slot variables select a transport that is not usable on this stage. */
+class EmailTransportConfigError extends Schema.TaggedError<
+	EmailTransportConfigError,
+	{readonly brand: unique symbol}
+>()('EmailTransportConfigError', {message: Schema.String}) {}
 
-type TransportName = Schema.Schema.Type<typeof TransportSchema>
+const isTransport = (name: string): name is TransportName => Object.hasOwn(transports, name)
 
-const FallbackChainSchema = Schema.String.pipe(
-	Schema.decodeTo(Schema.Array(TransportSchema), {
-		decode: SchemaGetter.transform<TransportName[], string>((raw): TransportName[] =>
-			raw.split(',').flatMap((name) => {
-				const trimmed = name.trim()
-
-				return trimmed !== '' && Schema.is(TransportSchema)(trimmed) ? [trimmed] : []
-			}),
-		),
-		encode: SchemaGetter.transform<string, readonly TransportName[]>((names) => names.join(',')),
-	}),
-)
-
-const fallbackChainConfig = (
-	defaultValue: readonly TransportName[],
-): Config.Config<readonly TransportName[]> =>
-	Config.schema(FallbackChainSchema, 'EMAIL_FALLBACK').pipe(Config.withDefault(defaultValue))
+const isDevTransport = (name: string): name is DevTransportName =>
+	Object.hasOwn(devTransports, name)
 
 /**
  * The failure reported once every transport in the chain has been tried.
@@ -128,20 +128,39 @@ const emailServiceLayer = (chain: readonly TransportName[]): EmailLayer =>
 		EmailConfig.layer,
 	)
 
-const buildEmailLayer = (
-	transport: TransportName,
-	fallbacks: readonly TransportName[],
-): EmailLayer => emailServiceLayer([...new Set([transport, ...fallbacks])])
+const buildEmailLayer = (chain: readonly TransportName[]): EmailLayer =>
+	emailServiceLayer([...new Set(chain)])
 
-const devEmailLayer = (): EmailLayer =>
+const configError = (message: string) => new EmailTransportConfigError({message})
+
+/**
+ * Read the three fixed slots in order: the primary is required, optional slots
+ * that are unset stay out of the chain. Defaults come from the registry, so a
+ * stage's default transport is declared once.
+ */
+const slotValues = (defaults: Partial<Record<(typeof TRANSPORT_SLOTS)[number]['slot'], string>>) =>
+	Effect.forEach(TRANSPORT_SLOTS, ({slot, env}) =>
+		Config.String(env).pipe(
+			Config.withDefault(defaults[slot] ?? ''),
+			Effect.map((value) => value.trim()),
+		),
+	).pipe(Effect.map((values) => values.filter((value) => value !== '')))
+
+const makeEmailLayer = (dev: boolean): EmailLayer =>
 	Layer.unwrap(
 		Effect.gen(function* () {
-			const transport = yield* Config.schema(
-				Schema.Literals(['mailpit', 'sendemail', 'brevo']),
-				'EMAIL_TRANSPORT',
-			).pipe(Config.withDefault('mailpit'))
+			const names = yield* slotValues(dev ? emailDefaults.dev : emailDefaults.deployed)
+			const primary = names[0]
 
-			if (transport === 'mailpit') {
+			if (primary === undefined) {
+				return yield* configError('EMAIL_TRANSPORT_PRIMARY is required')
+			}
+
+			if (dev && primary === 'mailpit') {
+				if (names.length > 1) {
+					return yield* configError('mailpit is the whole local service; clear the other slots')
+				}
+
 				const {mailpitLayer} = yield* Effect.tryPromise({
 					try: () => import('./transports/mailpit.ts'),
 					catch: (cause: unknown) =>
@@ -154,23 +173,30 @@ const devEmailLayer = (): EmailLayer =>
 				return Layer.provide(mailpitLayer, EmailConfig.layer)
 			}
 
-			const fallbacks = yield* fallbackChainConfig([])
+			const chain: TransportName[] = []
 
-			return buildEmailLayer(transport, fallbacks)
+			for (const name of names) {
+				if (name === 'mailpit') {
+					return yield* configError('mailpit may only be the primary transport')
+				}
+
+				if (!isTransport(name)) {
+					if (isDevTransport(name)) {
+						return yield* configError(`${name} is a local-only email transport`)
+					}
+
+					return yield* configError(`unknown email transport: ${name}`)
+				}
+
+				if (chain.includes(name)) {
+					return yield* configError('email transport slots must be distinct')
+				}
+
+				chain.push(name)
+			}
+
+			return buildEmailLayer(chain)
 		}),
 	)
 
-const prodEmailLayer = (): EmailLayer =>
-	Layer.unwrap(
-		Effect.gen(function* () {
-			const transport = yield* Config.schema(TransportSchema, 'EMAIL_TRANSPORT').pipe(
-				Config.withDefault('sendemail'),
-			)
-
-			const fallbacks = yield* fallbackChainConfig(['brevo'])
-
-			return buildEmailLayer(transport, fallbacks)
-		}),
-	)
-
-export const emailLayer = import.meta.env.DEV ? devEmailLayer() : prodEmailLayer()
+export const emailLayer = makeEmailLayer(import.meta.env.DEV)
