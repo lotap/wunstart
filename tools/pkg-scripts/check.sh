@@ -21,8 +21,8 @@ for tool in oxfmt oxlint tsc dotenv drizzle-kit; do
 	command -v "$tool" >/dev/null 2>&1 || missing "$tool"
 done
 
-oxfmt --check src/ tools/
-oxlint --deny-warnings src/ tools/
+oxfmt --check alchemy.run.ts src/ tools/
+oxlint --deny-warnings alchemy.run.ts src/ tools/
 sh tools/pkg-scripts/run-ts.sh tools/linters/tailwind/main.ts
 tsc --noEmit
 sh tools/pkg-scripts/drizzle-kit.sh check

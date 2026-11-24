@@ -1,6 +1,14 @@
 {
 	"include": ["**/*.ts", "**/*.tsx"],
-	"exclude": [".tmp", "node_modules", "dist", "dist-ssr", ".wrangler", ".tanstack"],
+	"exclude": [
+		".tmp",
+		".alchemy",
+		"node_modules",
+		"dist",
+		"dist-ssr",
+		".wrangler",
+		".tanstack"
+	],
 	"compilerOptions": {
 		"target": "ES2022",
 		"jsx": "react-jsx",
@@ -10,7 +18,7 @@
 			"@/*": ["./src/*"]
 		},
 		"lib": ["ES2022", "DOM", "DOM.Iterable"],
-		"types": ["vite/client", "vite-plugin-svgr/client"],
+		"types": ["vite/client", "vite-plugin-svgr/client", "@cloudflare/workers-types"],
 
 		/* Bundler mode */
 		"moduleResolution": "bundler",

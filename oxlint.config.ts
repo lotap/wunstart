@@ -180,6 +180,12 @@ const config = defineConfig({
 			env: {node: true},
 		},
 
+		/// DEPLOYMENT ///
+		{
+			files: ['alchemy.run.ts', 'src/infra/**/*.ts'],
+			env: {node: true},
+		},
+
 		/// ROOT CONFIG ///
 		{
 			files: ['*.config.ts'],

@@ -34,7 +34,17 @@ const connectionString = Effect.gen(function* () {
 			}),
 	})
 
-	return Redacted.make(env.HYPERDRIVE.connectionString)
+	const hyperdrive = env.HYPERDRIVE
+
+	if (hyperdrive === undefined) {
+		return yield* new DbConfigError({
+			message:
+				'DATABASE_URL is not set and the HYPERDRIVE binding is missing. Set DATABASE_URL or bind Hyperdrive.',
+			cause: undefined,
+		})
+	}
+
+	return Redacted.make(hyperdrive.connectionString)
 })
 
 /**

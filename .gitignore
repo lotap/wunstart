@@ -19,3 +19,6 @@ todos.json
 
 # Rust build artifacts
 crates/*/target/
+
+# Alchemy local state
+.alchemy/

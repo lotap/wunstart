@@ -185,6 +185,10 @@ tester.run('wunstart/email-layer-allowlist', emailLayerAllowlistRule, {
 			code: "import {PASSCODE_MAX_ATTEMPTS} from '#/db/ops/auth/strategies/email/consts.ts';",
 			filename: 'src/routes/_dev/docs/-components/feature-explorer/reference/auth-panel.tsx',
 		},
+		{
+			code: "import {transports} from '#/email/transports/registry.ts';",
+			filename: 'src/infra/email.ts',
+		},
 	],
 	invalid: [
 		{
@@ -195,6 +199,11 @@ tester.run('wunstart/email-layer-allowlist', emailLayerAllowlistRule, {
 		{
 			code: "import {renderVerifyEmail} from '#/email/templates/verify-email.tsx';",
 			filename: 'src/routes/sign-up.tsx',
+			errors: [{messageId: 'emailLayerOutsideAllowlist'}],
+		},
+		{
+			code: "import {transports} from '#/email/transports/registry.ts';",
+			filename: 'src/infra/website.ts',
 			errors: [{messageId: 'emailLayerOutsideAllowlist'}],
 		},
 		{

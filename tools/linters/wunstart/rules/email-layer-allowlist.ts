@@ -19,6 +19,8 @@ function isEmailPath(path: string): boolean {
 	const normalized = path.replaceAll('\\', '/')
 
 	return (
+		normalized === 'src/infra/email.ts' ||
+		normalized.endsWith('/src/infra/email.ts') ||
 		normalized.includes('src/email/') ||
 		normalized.includes('src/db/ops/') ||
 		normalized.includes('src/server-fns/') ||
