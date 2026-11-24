@@ -20,6 +20,7 @@ import {
 	RbacFeature,
 } from './features/planned-features.tsx'
 import {DatabaseMigrationsPanel} from './guides/database-migrations-panel.tsx'
+import {DeploymentPanel} from './guides/deployment-panel.tsx'
 import {HeaderPanel} from './guides/header-panel.tsx'
 import {PageRecipePanel} from './guides/page-recipe-panel.tsx'
 import {UnslopReactPanel} from './guides/unslop-react-panel.tsx'
@@ -58,6 +59,7 @@ const guidePanels = [
 	{key: 'customize-header', label: 'Customize the header', Panel: HeaderPanel},
 	{key: 'worktrees', label: 'Worktrees', Panel: WorktreesPanel},
 	{key: 'database-migrations', label: 'Database migrations', Panel: DatabaseMigrationsPanel},
+	{key: 'deployment', label: 'Deployment', Panel: DeploymentPanel},
 	{key: 'update-dependencies', label: 'Update dependencies', Panel: UpdateDependenciesPanel},
 	{key: 'unslop-react', label: 'Unslop React', Panel: UnslopReactPanel},
 ] as const
