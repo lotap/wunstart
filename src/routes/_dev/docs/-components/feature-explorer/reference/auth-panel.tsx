@@ -363,6 +363,12 @@ export function AuthPanel() {
 						behind replays through it; anything older revokes the session and notifies the owner. A
 						future generation is rejected without revoking.
 					</PanelRow>
+					<PanelRow label="identity generation">
+						Each User carries a monotonic generation that password change, email change, and
+						sign-out-all bump. Session creation locks the User row and re-checks the generation the
+						caller observed, so a verified sign-in cannot insert a session after those ops commit.
+						Reverify runs the same check before minting sudo.
+					</PanelRow>
 					<PanelRow label="cookies">
 						<InlineCode>access</InlineCode>, <InlineCode>refresh</InlineCode>, and{' '}
 						<InlineCode>anon</InlineCode> are httpOnly, SameSite=Lax, path{' '}

@@ -1,8 +1,10 @@
-import {Effect, Schema} from 'effect'
+import {Effect} from 'effect'
 
-import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
+import {DB} from '#/db/index.ts'
 import {archiveByUser} from '#/db/models/sessions/cascades.ts'
+import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
+import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {verifyRefreshNonce} from '#/db/ops/auth/tokens/_verify-refresh-nonce.ts'
 import {
@@ -112,19 +114,24 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 		})
 
 	/**
-	 * Archive all of the user's sessions. A concurrent sign-out or sign-out-all may
-	 * have already archived some. A count mismatch means another sign-out raced us,
-	 * so retry to archive whatever is still active before treating the remainder as a no-op
+	 * Bump the identity generation and archive all of the user's sessions in
+	 * one transaction. The bump rejects a sign-in that verified before this
+	 * point but has not inserted its session yet; archiving handles every
+	 * session that already existed. A concurrent sign-out may have archived
+	 * some rows, which is an expected no-op here
 	 */
-	yield* archiveByUser({userId: sessionUserId}).pipe(
-		Effect.retry({
-			times: 3,
-			while: (error) => Schema.is(ArchiveCountMismatchError)(error),
-		}),
-		Effect.catchTags({
-			ArchiveNotFoundError: () => Effect.void,
-			ArchiveCountMismatchError: () => Effect.void,
-		}),
+	const db = yield* DB
+
+	yield* retryTransientOrArchiveRace(
+		db.transaction((tx) =>
+			Effect.gen(function* () {
+				yield* usersQueries.incrementSessionGeneration({id: sessionUserId}, tx)
+
+				yield* archiveByUser({userId: sessionUserId}, {tx}).pipe(
+					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
+				)
+			}),
+		),
 	)
 
 	/** Create a new anon token */

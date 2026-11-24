@@ -11,7 +11,7 @@ const labelPrefix = tableName
 
 const {passwordHash, ...nonsensitiveCols} = getColumns(activeTable)
 
-const {id, email, updatedAt} = nonsensitiveCols
+const {id, email, updatedAt, sessionGeneration} = nonsensitiveCols
 
 /// INSERT ///
 
@@ -24,7 +24,7 @@ export const insert = createPreparedQuery({
 				email: sql.placeholder('email'),
 				passwordHash: sql.placeholder('passwordHash'),
 			})
-			.returning({id, email})
+			.returning({id, email, sessionGeneration})
 			.prepare(`${labelPrefix}_insert`),
 })
 
@@ -52,7 +52,30 @@ export const selectByEmail = createPreparedQuery({
 			.prepare(`${labelPrefix}_select_by_email`),
 })
 
-const {id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...profileCols} = nonsensitiveCols
+/**
+ * Locks the user row and returns the committed identity generation. Session
+ * creation compares it against the value read before credential verification,
+ * which serializes the insert against revocation and identity changes.
+ */
+export const selectSessionGenerationForUpdate = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({sessionGeneration})
+			.from(activeTable)
+			.where(eq(id, sql.placeholder('id')))
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_select_session_generation_for_update`),
+})
+
+const {
+	id: _id,
+	createdAt: _createdAt,
+	updatedAt: _updatedAt,
+	sessionGeneration: _sessionGeneration,
+	...profileCols
+} = nonsensitiveCols
 
 /**
  * Profile identity fields also feed password strength. The server check must
@@ -105,6 +128,17 @@ export const updateEmail = createPreparedQuery({
 			.where(eq(id, sql.placeholder('id')))
 			.returning({email, updatedAt})
 			.prepare(`${labelPrefix}_update_email`),
+})
+
+/** Bumps the identity generation; run it in the same transaction as the revocation or identity change */
+export const incrementSessionGeneration = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.update(activeTable)
+			.set({sessionGeneration: sql`${sessionGeneration} + 1`})
+			.where(eq(id, sql.placeholder('id')))
+			.prepare(`${labelPrefix}_increment_session_generation`),
 })
 
 /// ARCHIVE ///

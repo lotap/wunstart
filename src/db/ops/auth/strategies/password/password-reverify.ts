@@ -1,10 +1,12 @@
 import {DateTime, Effect} from 'effect'
 
+import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
 import {hashTarget, verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
@@ -60,7 +62,7 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 			message: PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE,
 		})
 
-	const {passwordHash} = user
+	const {passwordHash, sessionGeneration} = user
 
 	if (!passwordHash)
 		return yield* opsFailure({
@@ -100,15 +102,41 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 			)
 		}
 
-		const sudoExpiresAt = DateTime.add(yield* DateTime.now, {milliseconds: SUDO_EXPIRATION_WINDOW})
+		const db = yield* DB
 
-		/** Generate a new access token with verifiedAt set to now */
-		const tokenData = yield* generateAccessToken({
-			userId,
-			sudoExpiresAt,
-		})
+		/**
+		 * Lock the user row and re-check the generation before minting. The lock
+		 * covers the mint itself, so a password change, email change, or
+		 * sign-out-all cannot commit between the check and the sudo lease.
+		 */
+		return yield* db
+			.transaction((tx) =>
+				Effect.gen(function* () {
+					yield* assertSessionGeneration({userId, expectedSessionGeneration: sessionGeneration, tx})
 
-		return {...tokenData, sudoExpiresAt}
+					const sudoExpiresAt = DateTime.add(yield* DateTime.now, {
+						milliseconds: SUDO_EXPIRATION_WINDOW,
+					})
+
+					/** Generate a new access token with verifiedAt set to now */
+					const tokenData = yield* generateAccessToken({
+						userId,
+						sudoExpiresAt,
+					})
+
+					return {...tokenData, sudoExpiresAt}
+				}),
+			)
+			.pipe(
+				Effect.catchTag('SessionGenerationChangedError', () =>
+					opsFailure({
+						failureCause: 'SESSION_GENERATION_CHANGED',
+						userId,
+						rateAllowance: Infinity,
+						message: PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE,
+					}),
+				),
+			)
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
 		Effect.provide(HashingStub.layer(userId)),

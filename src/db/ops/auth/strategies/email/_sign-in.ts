@@ -8,11 +8,13 @@ import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {createSession} from '#/db/ops/auth/sessions/_create-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
+import {opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
 import {renderSignInNotification} from '#/email/templates/sign-in-notification.tsx'
 
 import {burnPasscode} from './_burn-passcode.ts'
+import {EMAIL_VERIFY_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
 import type {VerifyPasscodeContext} from './_verify-passcode-context.ts'
 import {verify} from './_verify.ts'
 
@@ -25,10 +27,11 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 	user: {
 		id: string
 		email: string
+		sessionGeneration: number
 	}
 	ctx: VerifyPasscodeContext
 }) {
-	const {id: userId, email: userEmail} = user
+	const {id: userId, email: userEmail, sessionGeneration} = user
 
 	return yield* Effect.gen(function* () {
 		/**
@@ -61,7 +64,17 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 					const [_session, _access, _retiredAnon] = yield* Effect.all(
 						[
 							createSession(
-								{userId, ipAddress, userAgent, country, city, region, nonce, nonceHash},
+								{
+									userId,
+									ipAddress,
+									userAgent,
+									country,
+									city,
+									region,
+									nonce,
+									nonceHash,
+									expectedSessionGeneration: sessionGeneration,
+								},
 								tx,
 							),
 							generateAccessToken({
@@ -79,6 +92,17 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 					)
 
 					return {session: _session, access: _access, retiredAnon: _retiredAnon}
+				}),
+			),
+		).pipe(
+			Effect.catchTag('SessionGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'SESSION_REVOKED_DURING_SIGN_IN',
+					/** The passcode was valid; the identity changed before the insert. Audit only, no ban weight */
+					meta: {credential: email},
+					anonId: anonTokenPayload.registered ? anonTokenPayload.id : undefined,
+					rateAllowance: Infinity,
+					message: EMAIL_VERIFY_GENERIC_FAILURE_MESSAGE,
 				}),
 			),
 		)

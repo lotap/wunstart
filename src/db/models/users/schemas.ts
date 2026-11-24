@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm'
-import {text, uniqueIndex, varchar} from 'drizzle-orm/pg-core'
+import {integer, text, uniqueIndex, varchar} from 'drizzle-orm/pg-core'
 
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
 
@@ -11,6 +11,12 @@ export const activeTable = createActiveTable(
 	{
 		email: varchar({length: 254}).notNull(),
 		passwordHash: text(),
+		/**
+		 * Identity generation. Credential ops capture it before verifying and
+		 * `createSession` re-checks it under a row lock, so a session cannot be
+		 * inserted after a revocation or identity change bumped it.
+		 */
+		sessionGeneration: integer().notNull().default(0),
 	},
 	(t) => [uniqueIndex(`${tableName}_email_lower_unique`).on(sql`lower(${t.email})`)],
 )

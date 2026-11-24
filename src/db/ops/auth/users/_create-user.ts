@@ -98,7 +98,19 @@ export const createUser = Effect.fn('createUser')(function* ({
 	/** Concurrently create a session, archive the anon token if it exists, and generate an access token */
 	const [session, anonsArchive, access] = yield* Effect.all(
 		[
-			createSession({userId, ipAddress, userAgent, country, city, region, ...sessionNonce}, tx),
+			createSession(
+				{
+					userId,
+					ipAddress,
+					userAgent,
+					country,
+					city,
+					region,
+					expectedSessionGeneration: user.sessionGeneration,
+					...sessionNonce,
+				},
+				tx,
+			),
 			retireAnon(
 				{tokenData: anonTokenPayload, userId, ipAddress, userAgent, country, city, region},
 				tx,

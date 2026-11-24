@@ -4,6 +4,7 @@ import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
@@ -60,40 +61,64 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 			message: GENERIC_AUTH_FAILURE_MESSAGE,
 		})
 
+	const {email: userEmail, sessionGeneration} = user
+
 	/**
 	 * Verify the passcode outside any transaction. The attempt is reserved before the
 	 * hash, so a wrong code is already counted when the failure is raised; a verified
 	 * code proceeds to the authoritative transaction, which burns the row
 	 */
-	const verification = yield* verify({email: user.email, passcode, userId})
+	const verification = yield* verify({email: userEmail, passcode, userId})
 
 	const db = yield* DB
 
-	return yield* db.transaction((tx) =>
-		Effect.gen(function* () {
-			/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or reset got there first */
-			yield* burnPasscode({
-				verification,
-				userId,
-				email: user.email,
-				tx,
-			})
+	return yield* db
+		.transaction((tx) =>
+			Effect.gen(function* () {
+				/**
+				 * Re-check the generation under the user row lock before burning or
+				 * minting. A password change, email change, or sign-out-all that
+				 * committed during the passcode hash must not yield a sudo lease.
+				 */
+				yield* assertSessionGeneration({
+					userId,
+					expectedSessionGeneration: sessionGeneration,
+					tx,
+				})
 
-			const now = yield* DateTime.now
-			const sudoExpiresAt = DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW})
+				/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or reset got there first */
+				yield* burnPasscode({
+					verification,
+					userId,
+					email: userEmail,
+					tx,
+				})
 
-			/** Generate a new access token with verifiedAt set to now */
-			const tokenData = yield* generateAccessToken({
-				userId,
-				sudoExpiresAt,
-			})
+				const now = yield* DateTime.now
+				const sudoExpiresAt = DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW})
 
-			return {...tokenData, sudoExpiresAt}
-		}).pipe(
-			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(HashingStub.layer(userId)),
-		),
-	)
+				/** Generate a new access token with verifiedAt set to now */
+				const tokenData = yield* generateAccessToken({
+					userId,
+					sudoExpiresAt,
+				})
+
+				return {...tokenData, sudoExpiresAt}
+			}).pipe(
+				// oxlint-disable-next-line effecttsgo/strict-effect-provide
+				Effect.provide(HashingStub.layer(userId)),
+			),
+		)
+		.pipe(
+			Effect.catchTag('SessionGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'SESSION_GENERATION_CHANGED',
+					userId,
+					rateAllowance: Infinity,
+					message: GENERIC_AUTH_FAILURE_MESSAGE,
+				}),
+			),
+		)
 })
 
 export const emailReverify = createOpsFn({

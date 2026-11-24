@@ -131,6 +131,13 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 				})
 
 			/**
+			 * Identity changed: bump the generation so a sign-in that verified the
+			 * old address before this commit cannot insert a session afterwards.
+			 * Existing sessions are untouched; revoking them is a separate policy
+			 */
+			yield* usersQueries.incrementSessionGeneration({id: userId}, tx)
+
+			/**
 			 * Notify the OLD address as a side-effect so a takeover victim learns
 			 * the account moved. Don't fail the operation on missend, but log it
 			 */

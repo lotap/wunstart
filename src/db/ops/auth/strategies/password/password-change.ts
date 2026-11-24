@@ -1,10 +1,11 @@
-import {DateTime, Effect, Schema} from 'effect'
+import {DateTime, Effect} from 'effect'
 
-import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
+import {DB} from '#/db/index.ts'
 import * as sessionsCascades from '#/db/models/sessions/cascades.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE, VERIFICATION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
@@ -68,33 +69,43 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 	return yield* Effect.gen(function* () {
 		const passwordHash = yield* hashTarget(password)
 
-		const [rowData] = yield* usersQueries.updatePasswordHash({id: userId, passwordHash})
-
-		if (!rowData)
-			return yield* opsFailure({
-				failureCause: 'PASSWORD_HASH_UPDATE_FAILED',
-				rateAllowance: 6,
-				message: GENERIC_AUTH_FAILURE_MESSAGE,
-			})
+		const db = yield* DB
 
 		/**
-		 * When requested, archive every active session for this user, including
-		 * the one that made this request, so an attacker holding any of them
-		 * loses access. Mirrors `signOutAll`: a concurrent sign-out may have
-		 * already archived some (or all) rows, so a count mismatch is retried
-		 * before treating the remainder as a no-op
+		 * Update the hash and bump the identity generation in one transaction, so
+		 * a sign-in that verified the old password cannot insert a session after
+		 * this commits. When requested, archive every active session for this user,
+		 * including the one that made this request, so an attacker holding any of
+		 * them loses access. A concurrent archive can make the delete remove fewer
+		 * rows than the select found; `retryTransientOrArchiveRace` retries that
+		 * mismatch in a fresh transaction instead of committing a duplicate
 		 */
-		if (signOutAllSessions)
-			yield* sessionsCascades.archiveByUser({userId}).pipe(
-				Effect.retry({
-					times: 3,
-					while: (error) => Schema.is(ArchiveCountMismatchError)(error),
+		const rowData = yield* retryTransientOrArchiveRace(
+			db.transaction((tx) =>
+				Effect.gen(function* () {
+					const [updatedUser] = yield* usersQueries.updatePasswordHash(
+						{id: userId, passwordHash},
+						tx,
+					)
+
+					if (!updatedUser)
+						return yield* opsFailure({
+							failureCause: 'PASSWORD_HASH_UPDATE_FAILED',
+							rateAllowance: 6,
+							message: GENERIC_AUTH_FAILURE_MESSAGE,
+						})
+
+					yield* usersQueries.incrementSessionGeneration({id: userId}, tx)
+
+					if (signOutAllSessions)
+						yield* sessionsCascades
+							.archiveByUser({userId}, {tx})
+							.pipe(Effect.catchTag('ArchiveNotFoundError', () => Effect.void))
+
+					return updatedUser
 				}),
-				Effect.catchTags({
-					ArchiveNotFoundError: () => Effect.void,
-					ArchiveCountMismatchError: () => Effect.void,
-				}),
-			)
+			),
+		)
 
 		const anonToken = signOutAllSessions
 			? yield* generateAnonToken({

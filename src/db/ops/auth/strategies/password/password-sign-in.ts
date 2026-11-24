@@ -146,7 +146,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		})
 	}
 
-	const {id: userId, passwordHash, email: userEmail} = user
+	const {id: userId, passwordHash, email: userEmail, sessionGeneration} = user
 
 	if (!passwordHash) {
 		yield* verifyDummyPassword(password, anonTokenPayload.id)
@@ -204,14 +204,27 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		 * A failed createSession must not leave the anon retired with no session
 		 * behind it. The archive is append-only and `retireAnon` recovers an
 		 * existing row on replay, so this is about atomicity, not uniqueness.
+		 *
+		 * If the user’s identity generation moved after the password was verified,
+		 * no session is written: the revocation won.
 		 */
-		const [session, access, retiredAnon] = yield* retryTransientOrArchiveRace(
+		const sessionResult = yield* retryTransientOrArchiveRace(
 			db.transaction((tx) =>
 				/** Concurrently create a session, archive the anon token if it exists, and generate an access token. */
 				Effect.all(
 					[
 						createSession(
-							{userId, ipAddress, userAgent, country, city, region, nonce, nonceHash},
+							{
+								userId,
+								ipAddress,
+								userAgent,
+								country,
+								city,
+								region,
+								nonce,
+								nonceHash,
+								expectedSessionGeneration: sessionGeneration,
+							},
 							tx,
 						),
 						generateAccessToken({
@@ -226,7 +239,20 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 					{concurrency: 'unbounded'},
 				),
 			),
+		).pipe(
+			Effect.catchTag('SessionGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'SESSION_REVOKED_DURING_SIGN_IN',
+					/** The password was correct; the identity changed before the insert. Audit only, no ban weight */
+					meta: {credential: email},
+					anonId: registeredAnonId,
+					rateAllowance: Infinity,
+					message: PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE,
+				}),
+			),
 		)
+
+		const [session, access, retiredAnon] = sessionResult
 
 		/**
 		 * Send a notification email as a side-effect
