@@ -1,12 +1,10 @@
 // Identity files: readers, the app-info field patcher, and the state-free
-// synchronization across package.json, wrangler.jsonc, src/app-info.ts,
-// public/llms.txt, and CONTEXT.md.
+// synchronization across package.json, src/app-info.ts, public/llms.txt, and
+// CONTEXT.md.
 
 import {readFileSync, statSync, utimesSync} from 'node:fs'
 import {join} from 'node:path'
 
-import type {TopLevelName} from '../../helpers/app-name.ts'
-import {extractTopLevelName, findTopLevelName} from '../../helpers/app-name.ts'
 import {writeFileIfChanged} from '../../helpers/fs-write.ts'
 import {fail, ok, warn} from '../../helpers/output.ts'
 import {ROOT} from '../../helpers/paths.ts'
@@ -58,46 +56,6 @@ function readAppInfo(): AppInfoIdentityFile {
 	return {path: file.path, text: file.text, name: file.name, description: file.description}
 }
 
-export type WranglerFile = {
-	path: string
-	lines: Array<string>
-	index: number
-	at: number
-	name: string
-}
-
-function readWranglerFile(): WranglerFile {
-	const path: string = join(ROOT, 'wrangler.jsonc')
-	let text: string
-
-	try {
-		text = readFileSync(path, 'utf8')
-	} catch {
-		fail('wrangler.jsonc is missing or unreadable', 'restore it: git checkout -- wrangler.jsonc')
-	}
-
-	const lines: Array<string> = text.split('\n')
-	const found: TopLevelName | null = findTopLevelName(lines)
-
-	if (found === null) {
-		fail(
-			'could not read the top-level worker name from wrangler.jsonc',
-			'restore it: git checkout -- wrangler.jsonc',
-		)
-	}
-
-	const name: string | null = extractTopLevelName(lines, found)
-
-	if (name === null) {
-		fail(
-			'could not read the top-level worker name from wrangler.jsonc',
-			'restore it: git checkout -- wrangler.jsonc',
-		)
-	}
-
-	return {path, lines, index: found.line, at: found.at, name}
-}
-
 function readLinesFile(path: string, label: string) {
 	let text: string
 
@@ -124,7 +82,6 @@ function readContextFile(): ContextFile {
 
 export type IdentitySnapshot = {
 	pkg: PackageJsonFile
-	wrangler: WranglerFile
 	appInfo: AppInfoIdentityFile
 	llms: LlmsFile
 	context: ContextFile
@@ -133,7 +90,6 @@ export type IdentitySnapshot = {
 export function readIdentitySnapshot(): IdentitySnapshot {
 	return {
 		pkg: readPackageFile(),
-		wrangler: readWranglerFile(),
 		appInfo: readAppInfo(),
 		llms: readLlmsFile(),
 		context: readContextFile(),
@@ -154,8 +110,7 @@ export type IdentityValues = {
 export function identityValues(snapshot: IdentitySnapshot): IdentityValues {
 	const appName: string = snapshot.appInfo.name
 
-	const name: string =
-		snapshot.pkg.name !== '' ? snapshot.pkg.name : appName !== '' ? appName : snapshot.wrangler.name
+	const name: string = snapshot.pkg.name !== '' ? snapshot.pkg.name : appName
 
 	const description: string =
 		snapshot.pkg.description !== '' ? snapshot.pkg.description : snapshot.appInfo.description
@@ -511,29 +466,6 @@ export function applyIdentity(
 			} catch {
 				// Non-fatal: worst case is one redundant install next run.
 			}
-		}
-	}
-
-	if (snapshot.wrangler.name !== target.name) {
-		const line: string = snapshot.wrangler.lines[snapshot.wrangler.index] ?? ''
-		snapshot.wrangler.lines[snapshot.wrangler.index] =
-			line.slice(0, snapshot.wrangler.at) +
-			line.slice(snapshot.wrangler.at).replace(/"name"\s*:\s*"[^"]*"/, `"name": "${target.name}"`)
-
-		if (
-			extractTopLevelName(snapshot.wrangler.lines, {
-				line: snapshot.wrangler.index,
-				at: snapshot.wrangler.at,
-			}) !== target.name
-		) {
-			fail(
-				'could not write the top-level worker name to wrangler.jsonc',
-				'restore it: git checkout -- wrangler.jsonc',
-			)
-		}
-
-		if (writeFileIfChanged(snapshot.wrangler.path, snapshot.wrangler.lines.join('\n'))) {
-			ok(`wrangler.jsonc worker name -> ${target.name}`)
 		}
 	}
 

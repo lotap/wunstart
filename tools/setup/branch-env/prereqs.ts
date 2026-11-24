@@ -23,12 +23,7 @@ import {ROOT} from '../../helpers/paths.ts'
 import {killedBySigint} from '../../helpers/probe.ts'
 import {hasCommand} from '../../helpers/process.ts'
 import type {PackageJsonFile} from '../../helpers/project-files.ts'
-import {
-	readAppInfoFile,
-	readPackageJson,
-	readWorkerName,
-	wasmState,
-} from '../../helpers/project-files.ts'
+import {readAppInfoFile, readPackageJson, wasmState} from '../../helpers/project-files.ts'
 import {runQuiet} from './process.ts'
 
 /**
@@ -61,7 +56,6 @@ function readPackage(): PackageJsonFile {
 /** Verify the identity files agree and carry a deployable slug. */
 export function checkIdentity(): void {
 	const pkg: PackageJsonFile = readPackage()
-	const workerName: string | null = readWorkerName()
 	const appInfo = readAppInfoFile()
 
 	if (pkg.name === '') {
@@ -73,22 +67,6 @@ export function checkIdentity(): void {
 	if (pkgProblem !== null) {
 		fail(
 			`package.json name '${pkg.name}' is not a valid app name (${pkgProblem})`,
-			`run: ${appIdentityCommand()} — then re-run branch-env`,
-		)
-	}
-
-	if (workerName === null) {
-		fail(
-			'wrangler.jsonc is missing, unreadable, or has no worker name',
-			`restore it: git checkout -- wrangler.jsonc — then run: ${appIdentityCommand()}`,
-		)
-	}
-
-	const workerProblem: string | null = isValidSlug(workerName)
-
-	if (workerProblem !== null) {
-		fail(
-			`wrangler.jsonc worker name '${workerName}' is not a valid slug (${workerProblem})`,
 			`run: ${appIdentityCommand()} — then re-run branch-env`,
 		)
 	}
@@ -117,9 +95,9 @@ export function checkIdentity(): void {
 		)
 	}
 
-	if (pkg.name !== workerName || pkg.name !== appInfoName) {
+	if (pkg.name !== appInfoName) {
 		fail(
-			`project identity is not synchronized (package.json: ${pkg.name}, wrangler.jsonc: ${workerName}, src/app-info.ts: ${appInfoName})`,
+			`project identity is not synchronized (package.json: ${pkg.name}, src/app-info.ts: ${appInfoName})`,
 			`run: ${appIdentityCommand()} — then re-run branch-env`,
 		)
 	}

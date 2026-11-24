@@ -2,7 +2,7 @@
 # Agent dev-server lifecycle. Stateless by design: ports and process cwd are
 # the only registry. Agents share one server by default, start extra fresh
 # servers on demand, and never stop a human server. Servers exit on their own
-# idle timer (vite.config.ts), so no lease or PID file can go stale.
+# idle timer (dev-forward.ts), so no lease or PID file can go stale.
 set -u
 
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -84,7 +84,7 @@ in_agent_range() {
 
 # One health budget for every start and reuse path: a cold compile can take
 # most of a minute, so a shorter timeout would report a booting server as
-# wedged. AGENT_DEV_HEALTH_TRIES is a test hook for the fake-Vite harness.
+# wedged. AGENT_DEV_HEALTH_TRIES is a test hook for the fake-forwarder harness.
 HEALTH_TRIES=60
 
 if is_number "${AGENT_DEV_HEALTH_TRIES:-}" && [ "$AGENT_DEV_HEALTH_TRIES" -gt 0 ]; then
@@ -190,10 +190,10 @@ pid_exe_name() {
 	printf '%s\n' "${exe_path##*/}"
 }
 
-is_vite_command() {
+is_dev_command() {
 	[ -n "${1:-}" ] || return 1
 
-	printf '%s\n' "$1" | grep -Eq '(^|/)vite\.js($|[[:space:]])|/\.bin/vite($|[[:space:]])|/vite/bin/vite($|[[:space:]])'
+	printf '%s\n' "$1" | grep -Eq 'dev-forward\.ts($|[[:space:]])'
 }
 
 agent_server_cap() {
@@ -240,15 +240,14 @@ is_workerd_process() {
 	return 1
 }
 
-# Walk the parent chain for a Vite process rooted in this worktree. Wrapper
-# shells between Vite and workerd still prove ownership; a wrangler parent
-# does not.
-has_vite_ancestor() {
+# Walk the parent chain for a dev-forward process rooted in this worktree.
+# Wrapper shells between the forwarder and workerd still prove ownership.
+has_dev_ancestor() {
 	ancestor_pid=$1
 	ancestor_depth=0
 
 	while [ -n "$ancestor_pid" ] && [ "$ancestor_pid" != "0" ] && [ "$ancestor_pid" != "1" ] && [ "$ancestor_depth" -lt 10 ]; do
-		if is_vite_command "$(pid_command "$ancestor_pid")" && belongs_to_root "$(pid_cwd "$ancestor_pid")"; then
+		if is_dev_command "$(pid_command "$ancestor_pid")" && belongs_to_root "$(pid_cwd "$ancestor_pid")"; then
 			return 0
 		fi
 
@@ -261,8 +260,8 @@ has_vite_ancestor() {
 
 # workerd/miniflare processes owned by this worktree: the executable and the
 # app's dependency path matter (a scratch copy named workerd is not a server).
-# Ownership is PPID 1 (Vite crashed), a dead parent, or a verified Vite
-# ancestor. A live wrangler parent is not ours.
+# Ownership is PPID 1 (a crashed server), a dead parent, or a verified dev
+# ancestor. A live unrelated parent is not ours.
 workerd_pids() {
 	pgrep -f 'workerd|miniflare' 2>/dev/null | while read -r workerd_pid; do
 		workerd_cmd=$(pid_command "$workerd_pid")
@@ -276,14 +275,14 @@ workerd_pids() {
 
 		workerd_ppid=$(pid_ppid "$workerd_pid")
 
-		if [ "$workerd_ppid" = "1" ] || [ -z "$workerd_ppid" ] || ! kill -0 "$workerd_ppid" 2>/dev/null || has_vite_ancestor "$workerd_ppid"; then
+		if [ "$workerd_ppid" = "1" ] || [ -z "$workerd_ppid" ] || ! kill -0 "$workerd_ppid" 2>/dev/null || has_dev_ancestor "$workerd_ppid"; then
 			printf '%s\n' "$workerd_pid"
 		fi
 	done
 }
 
-# Orphans: the parent is gone (PID 1 or already dead). A live Vite ancestor
-# still owns the worker; a live non-Vite parent is not ours to kill.
+# Orphans: the parent is gone (PID 1 or already dead). A live dev-forward
+# ancestor still owns the worker; a live unrelated parent is not ours to kill.
 orphan_workerd_pids() {
 	for workerd_pid in $(workerd_pids); do
 		workerd_ppid=$(pid_ppid "$workerd_pid")
@@ -326,33 +325,33 @@ pid_is_shared_agent_for_port() {
 	pid_is_agent_for_port "$1" "$2" && pid_has_current_database "$1"
 }
 
-# Agent Vite processes in this worktree, including a wedged one that no
-# longer holds its listener. DEV_ROLE=agent is the ownership proof; the
-# port comes from the process env so stop-all can report it.
-agent_vite_pids() {
-	pgrep -f 'vite\.js|/\.bin/vite|/vite/bin/vite' 2>/dev/null | while read -r vite_pid; do
-		vite_cmd=$(pid_command "$vite_pid")
+# Agent dev processes in this worktree, including a wedged one that no longer
+# holds its listener. DEV_ROLE=agent is the ownership proof; the port comes
+# from the process env so stop-all can report it.
+agent_dev_pids() {
+	pgrep -f 'dev-forward\.ts' 2>/dev/null | while read -r dev_pid; do
+		dev_cmd=$(pid_command "$dev_pid")
 
-		is_vite_command "$vite_cmd" || continue
-		[ "$(pid_env_value "$vite_pid" DEV_ROLE)" = "agent" ] || continue
-		belongs_to_root "$(pid_cwd "$vite_pid")" || continue
+		is_dev_command "$dev_cmd" || continue
+		[ "$(pid_env_value "$dev_pid" DEV_ROLE)" = "agent" ] || continue
+		belongs_to_root "$(pid_cwd "$dev_pid")" || continue
 
-		vite_env_port=$(pid_env_value "$vite_pid" AGENT_DEV_PORT)
+		dev_env_port=$(pid_env_value "$dev_pid" AGENT_DEV_PORT)
 
-		if in_agent_range "$vite_env_port"; then
-			printf '%s %s\n' "$vite_env_port" "$vite_pid"
+		if in_agent_range "$dev_env_port"; then
+			printf '%s %s\n' "$dev_env_port" "$dev_pid"
 		else
-			printf '%s %s\n' "-" "$vite_pid"
+			printf '%s %s\n' "-" "$dev_pid"
 		fi
 	done
 }
 
-agent_vite_pids_for_port() {
-	agent_vite_pids | awk -v want_port="$1" '$1 == want_port { print $2 }'
+agent_dev_pids_for_port() {
+	agent_dev_pids | awk -v want_port="$1" '$1 == want_port { print $2 }'
 }
 
-agent_vite_port_in_use() {
-	[ -n "$(agent_vite_pids_for_port "$1")" ]
+agent_dev_port_in_use() {
+	[ -n "$(agent_dev_pids_for_port "$1")" ]
 }
 
 stop_pid_set() {
@@ -406,48 +405,72 @@ install_deps() {
 	fi
 }
 
-start_vite() {
+# The Alchemy stage for this server: the shared agent stage from .env.local, or
+# a per-port suffix for a fresh server so its local state stays separate.
+agent_stage_for() {
+	stage_port=$1
+	stage_base=${ALCHEMY_STAGE:-}
+
+	if [ -z "$stage_base" ]; then
+		[ -n "${VITE_COOKIE_SUFFIX:-}" ] || fail "VITE_COOKIE_SUFFIX is missing" "run: $PM_RUN branch-env — then re-run this command"
+		stage_base="dev_$VITE_COOKIE_SUFFIX"
+	fi
+
+	if [ "$stage_port" -eq "$agent_port" ]; then
+		printf '%s\n' "$stage_base"
+	else
+		printf '%s_%s\n' "$stage_base" "$stage_port"
+	fi
+}
+
+start_dev() {
 	start_port=$1
 	start_log=$2
 	STARTED_PID=
 
-	# A previous hard-killed Vite leaves workerd reparented to PID 1; clear
-	# that leak before adding another server.
-	stop_orphan_workerd
-
-	# A live Vite without a listener can be a concurrent start that has not
-	# bound yet, not a wedge. Wait on the same health budget a start gets; if
-	# it answers, leave STARTED_PID empty so the caller validates and reuses
+	# A live forwarder without a listener can be a concurrent start that has
+	# not bound yet, not a wedge. Wait on the same health budget a start gets;
+	# if it answers, leave STARTED_PID empty so the caller validates and reuses
 	# it through the normal path. A server that stays silent is wedged and
 	# must be inspected, not stacked on top of.
-	if ! port_listening "$start_port" && agent_vite_port_in_use "$start_port"; then
+	if ! port_listening "$start_port" && agent_dev_port_in_use "$start_port"; then
 		if wait_health "$start_port" "" "$HEALTH_TRIES"; then
 			return 0
 		fi
 
-		if agent_vite_port_in_use "$start_port"; then
-			fail_wedged_agent_vite "$start_port"
+		if agent_dev_port_in_use "$start_port"; then
+			fail_wedged_agent_dev "$start_port"
 		fi
 	fi
 
 	mkdir -p "$(dirname "$start_log")" || fail "could not create $start_log" "check .tmp/ permissions, then re-run"
 
-	if [ ! -f "$ROOT/node_modules/vite/bin/vite.js" ]; then
-		fail "vite is not installed" "run: $PM_RUN install-deps — then re-run this command"
-	fi
+	start_stage=$(agent_stage_for "$start_port")
 
-	if command -v node >/dev/null 2>&1; then
-		vite_runtime=node
-	elif command -v bun >/dev/null 2>&1; then
-		vite_runtime=bun
-	elif command -v nub >/dev/null 2>&1; then
-		vite_runtime=nub
-	else
-		fail "no JavaScript runtime found for vite" "install node 22.18+ or bun — then re-run this command"
-	fi
-
-	DEV_ROLE=agent AGENT_DEV_PORT="$start_port" nohup "$vite_runtime" "$ROOT/node_modules/vite/bin/vite.js" dev >"$start_log" 2>&1 &
+	ALCHEMY_STAGE="$start_stage" DEV_ROLE=agent AGENT_DEV_PORT="$start_port" nohup sh "$ROOT/tools/pkg-scripts/dev.sh" --agent >"$start_log" 2>&1 &
 	STARTED_PID=$!
+}
+
+wait_listening() {
+	listen_port=$1
+	listen_pid=${2:-}
+	listen_tries=${3:-60}
+	listen_i=0
+
+	while [ "$listen_i" -lt "$listen_tries" ]; do
+		if port_listening "$listen_port"; then
+			return 0
+		fi
+
+		if [ -n "$listen_pid" ] && ! kill -0 "$listen_pid" 2>/dev/null; then
+			return 1
+		fi
+
+		sleep 1
+		listen_i=$((listen_i + 1))
+	done
+
+	return 1
 }
 
 wait_health() {
@@ -505,16 +528,16 @@ is_bind_race() {
 	grep -Eq 'EADDRINUSE|[Pp]ort [0-9]+ is already in use' "$1" 2>/dev/null
 }
 
-# A live agent Vite that owns a port without a listener and never answered
+# A live agent dev server that owns a port without a listener and never answered
 # HTTP. Shared means human cleanup; any other port belongs to a fresh server.
-fail_wedged_agent_vite() {
+fail_wedged_agent_dev() {
 	wedge_port=$1
 
 	if [ "$wedge_port" -eq "$agent_port" ]; then
-		fail "the shared agent Vite is already running on :$wedge_port without a listener" "inspect: $SELF status — the shared server is human cleanup; ask a human to run: $SELF stop-all"
+		fail "the shared agent dev server is already running on :$wedge_port without a listener" "inspect: $SELF status — the shared server is human cleanup; ask a human to run: $SELF stop-all"
 	fi
 
-	fail "an agent Vite is already running on :$wedge_port without a listener" "inspect: $SELF status — stop it: $SELF stop --port $wedge_port"
+	fail "an agent dev server is already running on :$wedge_port without a listener" "inspect: $SELF status — stop it: $SELF stop --port $wedge_port"
 }
 
 reuse_human() {
@@ -525,7 +548,7 @@ reuse_human() {
 	for human_pid in $(listener_pids "$dev_port"); do
 		human_cwd=$(pid_cwd "$human_pid")
 
-		if belongs_to_root "$human_cwd" && is_vite_command "$(pid_command "$human_pid")"; then
+		if belongs_to_root "$human_cwd" && is_dev_command "$(pid_command "$human_pid")"; then
 			if ! pid_has_current_database "$human_pid"; then
 				echo "WARN human dev server on :$dev_port is using a different DATABASE_URL; not reusing it" >&2
 				echo "hint: restart it with: $PM_RUN dev — using a shared agent server instead" >&2
@@ -547,10 +570,10 @@ reuse_shared() {
 	# A concurrent start may own the port before it binds. Give it the same
 	# budget a start gets instead of declaring a cold compile wedged; once it
 	# answers, the normal listener validation below decides reuse.
-	if ! port_listening "$agent_port" && agent_vite_port_in_use "$agent_port"; then
+	if ! port_listening "$agent_port" && agent_dev_port_in_use "$agent_port"; then
 		if ! wait_health "$agent_port" "" "$HEALTH_TRIES"; then
-			if agent_vite_port_in_use "$agent_port"; then
-				fail_wedged_agent_vite "$agent_port"
+			if agent_dev_port_in_use "$agent_port"; then
+				fail_wedged_agent_dev "$agent_port"
 			fi
 
 			return 1
@@ -565,12 +588,12 @@ reuse_shared() {
 		shared_cwd=$(pid_cwd "$shared_pid")
 
 		if belongs_to_root "$shared_cwd"; then
-			if ! is_vite_command "$(pid_command "$shared_pid")"; then
-				fail "listener on :$agent_port is not a Vite dev server (pid $shared_pid)" "do not kill it — inspect with: $SELF status"
+			if ! is_dev_command "$(pid_command "$shared_pid")"; then
+				fail "listener on :$agent_port is not a dev server (pid $shared_pid)" "do not kill it — inspect with: $SELF status"
 			fi
 
 			if ! pid_is_agent_for_port "$shared_pid" "$agent_port"; then
-				fail "listener on :$agent_port is not this worktree's shared agent Vite (pid $shared_pid)" "do not kill it — inspect with: $SELF status, or start a separate server: $SELF start --fresh"
+				fail "listener on :$agent_port is not this worktree's shared agent dev server (pid $shared_pid)" "do not kill it — inspect with: $SELF status, or start a separate server: $SELF start --fresh"
 			fi
 
 			if ! pid_is_shared_agent_for_port "$shared_pid" "$agent_port"; then
@@ -595,7 +618,7 @@ reuse_shared() {
 next_free_agent_port() {
 	next_start=$1
 	next_offset=0
-	process_ports=$(agent_vite_pids | awk '$1 != "-" { print $1 }' | sort -u | tr '\n' ' ')
+	process_ports=$(agent_dev_pids | awk '$1 != "-" { print $1 }' | sort -u | tr '\n' ' ')
 
 	while [ "$next_offset" -lt "$WIDTH" ]; do
 		next_port=$((AGENT_MIN + ((next_start - AGENT_MIN + next_offset) % WIDTH)))
@@ -652,10 +675,10 @@ start_shared() {
 	install_deps
 
 	shared_log=".tmp/agent-dev/$agent_port.log"
-	start_vite "$agent_port" "$shared_log"
+	start_dev "$agent_port" "$shared_log"
 	shared_child=$STARTED_PID
 
-	# start_vite leaves the pid empty when a concurrent start won the port
+	# start_dev leaves the pid empty when a concurrent start won the port
 	# and answered health while this one was checking. Validate that listener
 	# through the normal reuse path; starting on top of it would bind-race.
 	if [ -z "$shared_child" ]; then
@@ -663,8 +686,8 @@ start_shared() {
 		return 0
 	fi
 
-	if ! wait_health "$agent_port" "$shared_child" "$HEALTH_TRIES"; then
-		wait_health "$agent_port" "$shared_child" "$HEALTH_RECHECK_TRIES"
+	if ! wait_listening "$agent_port" "$shared_child" "$HEALTH_TRIES"; then
+		wait_listening "$agent_port" "$shared_child" "$HEALTH_RECHECK_TRIES"
 	fi
 
 	sleep 1
@@ -672,7 +695,7 @@ start_shared() {
 	# Our own child can be the healthy listener: that is a start, not a bind
 	# race. Check it before scanning for another winner and never stop it in
 	# the race loop below — doing that printed a URL over a killed server.
-	if kill -0 "$shared_child" 2>/dev/null && pid_listens "$shared_child" "$agent_port" && http_healthy "$agent_port"; then
+	if kill -0 "$shared_child" 2>/dev/null && pid_listens "$shared_child" "$agent_port"; then
 		report_shared_server "shared agent dev server started (pid $shared_child)" "$shared_log"
 		return 0
 	fi
@@ -683,7 +706,7 @@ start_shared() {
 			continue
 		fi
 
-		if belongs_to_root "$(pid_cwd "$race_pid")" && is_vite_command "$(pid_command "$race_pid")" && pid_is_shared_agent_for_port "$race_pid" "$agent_port" && wait_health "$agent_port" "" "$HEALTH_TRIES" && pid_listens "$race_pid" "$agent_port"; then
+		if belongs_to_root "$(pid_cwd "$race_pid")" && is_dev_command "$(pid_command "$race_pid")" && pid_is_shared_agent_for_port "$race_pid" "$agent_port" && wait_health "$agent_port" "" "$HEALTH_TRIES" && pid_listens "$race_pid" "$agent_port"; then
 			stop_started_child "$shared_child"
 
 			# Re-check the adopted listener before reporting success: the URL
@@ -723,7 +746,7 @@ start_fresh() {
 		attempt=$((attempt + 1))
 
 		fresh_log=".tmp/agent-dev/$fresh_port.log"
-		start_vite "$fresh_port" "$fresh_log"
+		start_dev "$fresh_port" "$fresh_log"
 		fresh_child=$STARTED_PID
 
 		# A concurrent start won this port and became healthy while we
@@ -734,7 +757,7 @@ start_fresh() {
 			continue
 		fi
 
-		if wait_health "$fresh_port" "$fresh_child" "$HEALTH_TRIES"; then
+		if wait_listening "$fresh_port" "$fresh_child" "$HEALTH_TRIES"; then
 			sleep 1
 
 			if kill -0 "$fresh_child" 2>/dev/null && pid_listens "$fresh_child" "$fresh_port"; then
@@ -791,7 +814,7 @@ status_line() {
 status_output() {
 	{
 		for status_pid in $(listener_pids "$dev_port"); do
-			if is_vite_command "$(pid_command "$status_pid")"; then
+			if is_dev_command "$(pid_command "$status_pid")"; then
 				status_role=human
 				status_log=terminal
 			else
@@ -806,7 +829,7 @@ status_output() {
 			[ -n "$status_port" ] || continue
 			[ "$status_port" -eq "$dev_port" ] && continue
 
-			if ! is_vite_command "$(pid_command "$status_pid")"; then
+			if ! is_dev_command "$(pid_command "$status_pid")"; then
 				status_role=other
 			elif ! pid_is_agent_for_port "$status_pid" "$status_port"; then
 				status_role=other
@@ -819,9 +842,9 @@ status_output() {
 			status_line "$status_port" "$status_pid" "$status_role" ".tmp/agent-dev/$status_port.log"
 		done
 
-		# Agent Vite processes that lost their listener are still running;
+		# Agent dev processes that lost their listener are still running;
 		# show them so they are visible and stoppable.
-		agent_vite_pids | while read -r status_port status_pid; do
+		agent_dev_pids | while read -r status_port status_pid; do
 			case "$status_port" in
 				-) status_role=agent; status_log=- ;;
 				"$agent_port")
@@ -879,11 +902,11 @@ stop_port_value() {
 	fi
 
 	listener_stop_pids=$(listener_pids "$stop_requested")
-	process_stop_pids=$(agent_vite_pids_for_port "$stop_requested")
+	process_stop_pids=$(agent_dev_pids_for_port "$stop_requested")
 	stop_pids=$(printf '%s\n%s\n' "$listener_stop_pids" "$process_stop_pids" | sed '/^$/d' | sort -u)
 
 	if [ -z "$stop_pids" ]; then
-		# A crashed Vite may have left workerd with no listener; this is the
+		# A crashed server may have left workerd with no listener; this is the
 		# agent-allowed cleanup path for that case.
 		stop_orphan_workerd
 		echo "nothing listening on :$stop_requested"
@@ -891,7 +914,7 @@ stop_port_value() {
 	fi
 
 	# Validate listeners here. Process-scan hits were already checked for
-	# cwd, Vite identity, role, and env port by agent_vite_pids_for_port.
+	# cwd, forwarder identity, role, and env port by agent_dev_pids_for_port.
 	for stop_target in $listener_stop_pids; do
 		stop_cwd=$(pid_cwd "$stop_target")
 
@@ -899,12 +922,12 @@ stop_port_value() {
 			fail "listener on :$stop_requested is not in this worktree (cwd: ${stop_cwd:-unknown})" "do not kill another worktree's server — see: $SELF status"
 		fi
 
-		if ! is_vite_command "$(pid_command "$stop_target")"; then
-			fail "listener on :$stop_requested is not a Vite dev server (pid $stop_target)" "refusing to kill it — inspect with: $SELF status"
+		if ! is_dev_command "$(pid_command "$stop_target")"; then
+			fail "listener on :$stop_requested is not a dev server (pid $stop_target)" "refusing to kill it — inspect with: $SELF status"
 		fi
 
 		if ! pid_is_agent_for_port "$stop_target" "$stop_requested"; then
-			fail "listener on :$stop_requested is not an agent Vite for that port (pid $stop_target)" "refusing to kill it — inspect with: $SELF status"
+			fail "listener on :$stop_requested is not an agent dev server for that port (pid $stop_target)" "refusing to kill it — inspect with: $SELF status"
 		fi
 	done
 
@@ -938,14 +961,14 @@ stop_all() {
 		fi
 
 		belongs_to_root "$(pid_cwd "$all_pid")" || continue
-		is_vite_command "$(pid_command "$all_pid")" || continue
+		is_dev_command "$(pid_command "$all_pid")" || continue
 		pid_is_agent_for_port "$all_pid" "$all_port" || continue
 
 		printf '%s %s\n' "$all_port" "$all_pid"
 	done)
-	# A wedged agent Vite can still be alive without its listener; the
+	# A wedged agent server can still be alive without its listener; the
 	# listener scan alone would miss it (and its workerd child).
-	process_targets=$(agent_vite_pids)
+	process_targets=$(agent_dev_pids)
 	targets=$(printf '%s\n%s\n' "$listener_targets" "$process_targets" | sed '/^$/d' | sort -u)
 
 	orphans=$(orphan_workerd_pids | sort -u)
@@ -968,7 +991,7 @@ stop_all() {
 		stop_pid_set "$all_pids" 10
 	fi
 
-	# A hard-killed Vite leaves workerd reparented to PID 1. Rescan after the
+	# A hard-killed server leaves workerd reparented to PID 1. Rescan after the
 	# listeners are gone; a live human server keeps its workerd child.
 	orphans=$( { printf '%s\n' "$orphans"; orphan_workerd_pids; } | sed '/^$/d' | sort -u)
 

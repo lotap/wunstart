@@ -2,15 +2,14 @@
 /* oxlint-disable anti-slop/no-unsafe-dictionary-type -- package.json is untyped JSON by nature */
 
 // Reads of committed project files shared by the setup phases and the
-// health check: package.json, wrangler.jsonc, src/app-info.ts, the wasm
-// kernel, and the generated route tree. Also owns the app-info field
+// health check: package.json, src/app-info.ts, the wasm kernel, and the generated
+// route tree. Also owns the app-info field
 // locator shared by its reader and the identity writer. Readers return
 // data or null; the caller owns the failure wording.
 
 import {existsSync, readFileSync, statSync} from 'node:fs'
 import {join} from 'node:path'
 
-import {extractTopLevelName, findTopLevelName} from './app-name.ts'
 import {ROOT} from './paths.ts'
 
 export type PackageJsonFile = {
@@ -352,22 +351,6 @@ export function readAppInfoFile(): AppInfoFile | null {
 		description:
 			fields?.description === undefined ? undefined : decodeAppInfoValue(fields.description.raw),
 	}
-}
-
-export function readWorkerName(): string | null {
-	const path: string = join(ROOT, 'wrangler.jsonc')
-	let text: string
-
-	try {
-		text = readFileSync(path, 'utf8')
-	} catch {
-		return null
-	}
-
-	const lines: Array<string> = text.split('\n')
-	const found = findTopLevelName(lines)
-
-	return extractTopLevelName(lines, found)
 }
 
 /** Wasm kernel presence and size; a directory is not a kernel. */

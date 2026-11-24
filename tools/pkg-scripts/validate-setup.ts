@@ -23,11 +23,11 @@ import {
 	pmRun,
 	presentLockfiles,
 } from '../helpers/package-manager.ts'
+import {ROOT} from '../helpers/paths.ts'
 import {killedBySigint, probeBoth} from '../helpers/probe.ts'
 import {
 	readAppInfoFile,
 	readPackageJson,
-	readWorkerName,
 	routeTreePresent,
 	wasmState,
 } from '../helpers/project-files.ts'
@@ -348,17 +348,6 @@ function checkNames(pm: Pm | null): CheckResult {
 		}
 	}
 
-	const workerName: string | null = readWorkerName()
-
-	if (workerName === null) {
-		return {
-			name: 'names',
-			status: 'fail',
-			detail: 'wrangler.jsonc is missing, unreadable, or has no worker name',
-			hint: 'restore it: git checkout -- wrangler.jsonc',
-		}
-	}
-
 	const appInfo = readAppInfoFile()
 
 	if (appInfo?.name === undefined || appInfo.description === undefined) {
@@ -377,7 +366,6 @@ function checkNames(pm: Pm | null): CheckResult {
 	// corrupted-but-matching set passes and fails at deploy instead.
 	for (const [where, value] of [
 		['package.json', pkgName],
-		['wrangler.jsonc', workerName],
 		['src/app-info.ts', appInfoName],
 	] as const) {
 		const problem: string | null = isValidSlug(value)
@@ -392,11 +380,11 @@ function checkNames(pm: Pm | null): CheckResult {
 		}
 	}
 
-	if (pkgName !== workerName || pkgName !== appInfoName) {
+	if (pkgName !== appInfoName) {
 		return {
 			name: 'names',
 			status: 'fail',
-			detail: `names differ (package.json: ${pkgName}, wrangler.jsonc: ${workerName}, src/app-info.ts: ${appInfoName})`,
+			detail: `names differ (package.json: ${pkgName}, src/app-info.ts: ${appInfoName})`,
 			hint: `align them: ${identityHint(pm)}`,
 		}
 	}
@@ -421,6 +409,42 @@ function checkNames(pm: Pm | null): CheckResult {
  * branch-env. The human port may never enter the agent range: that boundary
  * is what keeps agent cleanup away from human servers.
  */
+function checkAlchemy(env: Map<string, string>, pm: Pm | null): CheckResult {
+	const cli = join(ROOT, 'node_modules', '.bin', 'alchemy')
+
+	if (!existsSync(cli)) {
+		return {
+			name: 'alchemy',
+			status: 'fail',
+			detail: 'the Alchemy CLI is missing (node_modules/.bin/alchemy)',
+			hint: `install dependencies: ${depsHint(pm)}`,
+		}
+	}
+
+	const stage = env.get('ALCHEMY_STAGE')
+	const from = env.get('EMAIL_FROM')
+
+	if (stage === undefined || stage === '' || from === undefined || from === '') {
+		return {
+			name: 'alchemy',
+			status: 'fail',
+			detail: 'ALCHEMY_STAGE or EMAIL_FROM is missing from the dev env',
+			hint: `write the managed keys: ${rerunHint(pm)}`,
+		}
+	}
+
+	if (!stage.startsWith('dev_')) {
+		return {
+			name: 'alchemy',
+			status: 'fail',
+			detail: `ALCHEMY_STAGE '${stage}' is not a dev stage`,
+			hint: `rewrite it: ${rerunHint(pm)}`,
+		}
+	}
+
+	return {name: 'alchemy', status: 'ok', detail: `stage ${stage}`, hint: ''}
+}
+
 function checkDevPort(env: Map<string, string>, pm: Pm | null): CheckResult {
 	const raw: string | undefined = env.get('DEV_PORT')
 
@@ -705,6 +729,7 @@ async function main(): Promise<void> {
 		checkDeps(pm),
 		checkDocker(pm),
 		checkNames(pm),
+		checkAlchemy(env, pm),
 		checkDevPort(env, pm),
 		checkAgentDevPort(env, pm, parsePort(env.get('DEV_PORT'))),
 	]

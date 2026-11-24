@@ -31,9 +31,8 @@ function usage(): void {
 	console.log(`usage: app-identity [--name slug] [--description text] [--dry-run] [--yes] [--quiet] [--skip-rename] [--help] [name]
 
   Resolve the application name and description, validate the committed
-  project shape, and synchronize package.json, wrangler.jsonc,
-   src/app-info.ts (name and description only), public/llms.txt, and
-   CONTEXT.md (title only).
+  project shape, and synchronize package.json, src/app-info.ts (name and
+  description only), public/llms.txt, and CONTEXT.md (title only).
   Stateless: every run derives its target from flags and the files
   themselves. Run install-deps after a rename to regenerate the active
   lockfile.

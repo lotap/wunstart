@@ -54,7 +54,7 @@ const ignoredDirectories = new Set([
 	'node_modules',
 ])
 
-const ignoredFiles = new Set(['routeTree.gen.ts', 'worker-configuration.d.ts'])
+const ignoredFiles = new Set(['routeTree.gen.ts'])
 
 const supportedExtensions = new Set(['.css', '.ts', '.tsx'])
 

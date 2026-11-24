@@ -21,8 +21,10 @@ import {refreshChildEnv} from './process.ts'
  */
 const MANAGED_ENV_KEYS: Set<string> = new Set([
 	'AGENT_DEV_PORT',
+	'ALCHEMY_STAGE',
 	'DATABASE_URL',
 	'DEV_PORT',
+	'EMAIL_FROM',
 	'MAILPIT_URL',
 	'VITE_COOKIE_SUFFIX',
 ])
