@@ -11,7 +11,7 @@ Full-stack TypeScript starter: TanStack Start (React) + Router + Query, Effect-w
 ## Ownership boundary
 
 - `wunshot` owns: `src/db/models/`, `src/db/helpers/`, `src/db/ops/` (pure Effect; external capabilities `EmailService`/`HashingStub` consumed as tags, layers passed per run).
-- `wunstart` owns: `src/server-fns/` (compose ops via `runOp`), `src/routes/` (+ `_auth-*` placement), `src/middleware/`, `src/server.ts`, `src/start.ts`, `src/router.tsx`, `src/email/` transport wiring, `src/durable-objects/`, `wrangler.jsonc`, `drizzle.config.ts` path.
+- `wunstart` owns: `src/server-fns/` (compose ops via `runOp`), `src/routes/` (+ `_auth-*` placement), `src/middleware/`, `src/server.ts`, `src/start.ts`, `src/router.tsx`, `src/email/` transport wiring, `src/durable-objects/`, `alchemy.run.ts`, `src/infra/`, `src/env.d.ts`, `drizzle.config.ts` path.
 - Principle: `wunshot` modules state the data layer's guarantees; your app satisfies them through this wiring. Extend data logic in `db/` per the wunshot contracts, build product in routes/server fns, and heed the lints — they guard the seams.
 
 Client never sends or receives db ids; server fns unwrap cookie identity (convention if a `ById` fn becomes necessary: see `references/middleware.md`).
@@ -23,6 +23,7 @@ Client never sends or receives db ids; server fns unwrap cookie identity (conven
 - Argon2 DO + wasm kernel: `references/hashing.md`
 - Email verification, transports, deliverable vs notification: `references/email.md`
 - Middleware chain, identity table, dynamic-import landmine, server-fn shape: `references/middleware.md`
+- Deployment — Alchemy stack, stages/state, PlanetScale + Hyperdrive, email slots, secrets, domain, migrations, dev forwarder: `references/alchemy.md`
 - Routes, `_auth-*` guards, component placement, forms, shadcn, compiler, styling (including page-specific CSS modules), runtime layers: `references/app.md`
 - Static images — co-located `-images/`, `?responsive` imports, AVIF ladder, overrides, sharp build caveat: `references/static-images.md`
 - Docs page — content rules, reader checklist, diagrams, extend prompts: `references/docs.md`; surface ownership and panel wiring: `references/app.md` § In-repo docs

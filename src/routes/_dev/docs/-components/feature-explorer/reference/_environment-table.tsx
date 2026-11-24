@@ -40,23 +40,6 @@ const environmentGroups: Array<{
 					</>
 				),
 			},
-			{
-				name: 'CLOUDFLARE_ENV',
-				description: (
-					<>
-						Selects the Wrangler environment. Development uses <InlineCode>development</InlineCode>.
-					</>
-				),
-			},
-			{
-				name: 'CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE',
-				description: (
-					<>
-						Required locally. Points the <InlineCode>HYPERDRIVE</InlineCode> binding at the local
-						Postgres URL.
-					</>
-				),
-			},
 		],
 	},
 	{
@@ -111,32 +94,33 @@ const environmentGroups: Array<{
 				),
 			},
 			{
-				name: 'EMAIL_TRANSPORT',
+				name: 'EMAIL_TRANSPORT_PRIMARY',
 				description: (
 					<>
-						Primary transport: <InlineCode>mailpit</InlineCode> (dev only),{' '}
-						<InlineCode>sendemail</InlineCode>, or <InlineCode>brevo</InlineCode>. Defaults to{' '}
-						<InlineCode>mailpit</InlineCode> in development and <InlineCode>sendemail</InlineCode>{' '}
-						in production.
+						Required slot. <InlineCode>mailpit</InlineCode> in development;{' '}
+						<InlineCode>sendemail</InlineCode> on deployed stages unless overridden.
 					</>
 				),
 			},
 			{
-				name: 'EMAIL_FALLBACK',
+				name: 'EMAIL_TRANSPORT_SECONDARY',
 				description: (
-					<>
-						Comma-separated fallback transports (<InlineCode>sendemail</InlineCode>,{' '}
-						<InlineCode>brevo</InlineCode>). Defaults to <InlineCode>brevo</InlineCode> in
-						production and empty in development.
-					</>
+					<>Optional second transport in the fallback chain; must differ from the primary.</>
+				),
+			},
+			{
+				name: 'EMAIL_TRANSPORT_TERTIARY',
+				description: (
+					<>Optional third transport in the fallback chain; must be distinct and non-dev.</>
 				),
 			},
 			{
 				name: 'EMAIL_FROM',
 				description: (
 					<>
-						Sender address for outgoing mail. Defaults to{' '}
-						<InlineCode>noreply@wunstart.com</InlineCode>; override it for your domain.
+						Required sender address. Development gets it from <InlineCode>.env.local</InlineCode>;
+						production exports it in the deploy shell. The template sender is rejected on deployed
+						stages.
 					</>
 				),
 			},
@@ -144,8 +128,8 @@ const environmentGroups: Array<{
 				name: 'APP_URL',
 				description: (
 					<>
-						Public app URL used by email for the wordmark and sign-up address. Defaults to{' '}
-						<InlineCode>http://localhost:3000</InlineCode>; set your public URL in production.
+						Public app URL used by email for the wordmark and sign-up address. The forwarder passes
+						the dev port; production reads the deployed Worker URL.
 					</>
 				),
 			},
@@ -154,6 +138,50 @@ const environmentGroups: Array<{
 				description: (
 					<>
 						Brevo API key. Required only when <InlineCode>brevo</InlineCode> is used.
+					</>
+				),
+			},
+		],
+	},
+	{
+		name: 'Deployment',
+		variables: [
+			{
+				name: 'ALCHEMY_STAGE',
+				description: (
+					<>
+						Dev stage written by <InlineCode>branch-env</InlineCode> (
+						<InlineCode>dev_&lt;VITE_COOKIE_SUFFIX&gt;</InlineCode>). Deployed commands pass{' '}
+						<InlineCode>--stage prod</InlineCode>; other stages fail closed.
+					</>
+				),
+			},
+			{
+				name: 'PROD_DOMAIN',
+				description: (
+					<>
+						Custom domain for the production Worker. Only used when{' '}
+						<InlineCode>PROD_DOMAIN_LIVE=true</InlineCode>; the zone must pre-exist.
+					</>
+				),
+			},
+			{
+				name: 'PROD_DOMAIN_LIVE',
+				description: (
+					<>
+						<InlineCode>false</InlineCode> deploys on <InlineCode>workers.dev</InlineCode>;{' '}
+						<InlineCode>true</InlineCode> attaches <InlineCode>PROD_DOMAIN</InlineCode> and disables{' '}
+						<InlineCode>workers.dev</InlineCode>.
+					</>
+				),
+			},
+			{
+				name: 'HYPERDRIVE_ENABLED',
+				description: (
+					<>
+						Defaults to <InlineCode>true</InlineCode>. <InlineCode>false</InlineCode> keeps the
+						managed database and role and binds <InlineCode>DATABASE_URL</InlineCode> instead of
+						Hyperdrive.
 					</>
 				),
 			},

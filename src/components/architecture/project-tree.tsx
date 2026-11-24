@@ -37,6 +37,7 @@ const projectTree: Array<ProjectNode> = [
 					{name: 'auth-hasher.ts', path: 'src/durable-objects/auth-hasher.ts'},
 				],
 			},
+			{name: 'infra', path: 'src/infra', folder: true},
 			{name: 'isomorphic', path: 'src/isomorphic', folder: true},
 			{
 				name: 'middleware',
@@ -64,11 +65,11 @@ const projectTree: Array<ProjectNode> = [
 			},
 		],
 	},
+	{name: 'alchemy.run.ts', path: 'alchemy.run.ts'},
 	{name: 'compose.yaml', path: 'compose.yaml'},
 	{name: 'drizzle.config.ts', path: 'drizzle.config.ts'},
 	{name: 'doctor.config.json', path: 'doctor.config.json'},
 	{name: 'oxlint.config.ts', path: 'oxlint.config.ts'},
-	{name: 'wrangler.jsonc', path: 'wrangler.jsonc'},
 ]
 
 type ProjectRow = {

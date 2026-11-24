@@ -50,7 +50,8 @@ export function RuntimePanel() {
 
 			<PanelSection id="worker-entry" title="Worker entry">
 				<Prose>
-					<InlineCode>src/server.ts</InlineCode> is the Wrangler entry point. It re-exports the
+					<InlineCode>src/server.ts</InlineCode> is the Worker entry declared by the Alchemy
+					<InlineCode>Website.Vite</InlineCode> (<InlineCode>main</InlineCode>). It re-exports the
 					hasher Durable Object and exports the Start fetch handler plus a scheduled cron. The daily
 					job runs at 06:30 UTC: it archives activities past the retention window and deletes
 					attempt rows past their retention window. See{' '}
@@ -69,8 +70,9 @@ export function RuntimePanel() {
 
 			<PanelSection id="runtime-bindings" title="Bindings and secrets">
 				<Prose>
-					Bindings come from <InlineCode>wrangler.jsonc</InlineCode>. Run{' '}
-					<InlineCode>bun run cf-typegen</InlineCode> after any binding change.
+					Bindings come from <InlineCode>src/infra/website.ts</InlineCode> and the email seam;
+					<InlineCode>src/env.d.ts</InlineCode> types them for{' '}
+					<InlineCode>cloudflare:workers</InlineCode>.
 				</Prose>
 				<dl className="grid gap-4 sm:grid-cols-3">
 					{bindings.map((binding) => (
@@ -90,8 +92,9 @@ export function RuntimePanel() {
 					<InlineCode>ACCESS_TOKEN_SECRETS</InlineCode>, <InlineCode>ANON_TOKEN_SECRETS</InlineCode>
 					, <InlineCode>REFRESH_TOKEN_SECRETS</InlineCode>, and{' '}
 					<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode>. Provision the same four variables in
-					production with <InlineCode>wrangler secret put</InlineCode>, using distinct values per
-					environment and database (<PanelLink panel="auth">Auth</PanelLink> owns the rule).
+					production by exporting them in the deploy shell through{' '}
+					<InlineCode>bun run alchemy</InlineCode>, using distinct values per environment and
+					database (<PanelLink panel="auth">Auth</PanelLink> owns the rule).
 				</Prose>
 			</PanelSection>
 
@@ -152,7 +155,7 @@ export function RuntimePanel() {
 						href: 'https://developers.cloudflare.com/workers/configuration/cron-triggers/',
 					},
 					{
-						label: 'Wrangler secrets',
+						label: 'Workers secrets',
 						href: 'https://developers.cloudflare.com/workers/configuration/secrets/',
 					},
 					{label: 'RFC 9106: Argon2', href: 'https://www.rfc-editor.org/rfc/rfc9106'},

@@ -37,7 +37,7 @@ Clone it, rename it, and start building.
   bun run branch-env --yes
   ```
 
-  To verify, run `bun run agent-dev start`, use `<pm> run` for another manager. It reuses a dev server already running in this worktree when its `DATABASE_URL` matches the current one. Otherwise it reuses or starts the branch’s shared agent server. It waits until the server answers over HTTP and prints the URL. Do not start `dev` in the background and do not stop servers afterward. Agent servers exit on their own after 15 minutes idle.
+  To verify, run `bun run agent-dev start`, use `<pm> run` for another manager. It reuses a dev server already running in this worktree when its `DATABASE_URL` matches the current one. Otherwise it reuses or starts the branch’s shared agent server. It waits for the forwarder to listen and prints the URL. Do not start `dev` in the background and do not stop servers afterward. Agent servers exit on their own after 15 minutes idle.
 
   ```sh
   bun run agent-dev start
@@ -46,17 +46,17 @@ Clone it, rename it, and start building.
 
   Under npm, use `npm run agent-dev -- start`. The fresh variant is `npm run agent-dev -- start --fresh`.
 
-  `start` reuses the dev server in this worktree when its `DATABASE_URL` matches. Otherwise it reuses the branch’s shared agent server for the branch database, or starts one. When it starts a server, it provisions dependencies, waits until the server answers over HTTP, and prints the URL first. Use that printed URL.
+  `start` reuses the dev server in this worktree when its `DATABASE_URL` matches. Otherwise it reuses the branch’s shared agent server for the branch database, or starts one. When it starts a server, it provisions dependencies, waits for the forwarder to listen, and prints the URL first. Use that printed URL.
 
   `status` is read-only and does not reset idle timers. It shows port, pid, worktree ownership, role, and log. Agent logs live at `.tmp/agent-dev/<port>.log`; the human server logs to the terminal that runs it. If the server fails to start, run `status` and read the listed log.
 
   Never stop the dev server or a shared server. `stop-all` is manual cleanup. Stop only a fresh server you started, with `stop --port <port>`.
 
-  `start --fresh` starts an additional instance with its own port, Cloudflare state, log, and idle timer. It still shares files, HMR, git, and the database. Both exit after 15 minutes idle. Set `AGENT_DEV_IDLE_MS` to change the window. `AGENT_DEV_MAX_SERVERS` caps shared and fresh servers per worktree at 4 by default.
+  `start --fresh` starts an additional instance with its own port, per-port Alchemy stage, local state, log, and idle timer. It still shares files, HMR, git, and the database. Both exit after 15 minutes idle. Set `AGENT_DEV_IDLE_MS` to change the window. `AGENT_DEV_MAX_SERVERS` caps shared and fresh servers per worktree at 4 by default.
 
-  `branch-env` runs per branch. Run it again after a branch switch, when `validate-setup` reports `DEV_PORT`/`AGENT_DEV_PORT` missing, or when the branch database was dropped or Postgres is unreachable. `branch-env` keeps a stored agent port only when the listener is this worktree’s shared agent Vite for the branch database and connection URL. Otherwise it shifts to the next free port.
+  `branch-env` runs per branch. Run it again after a branch switch, when `validate-setup` reports `DEV_PORT`/`AGENT_DEV_PORT` missing, or when the branch database was dropped or Postgres is unreachable. `branch-env` keeps a stored agent port only when the listener is this worktree’s shared dev server for the branch database and connection URL. Otherwise it shifts to the next free port.
 
-  If the command exits nonzero, run `bun run agent-dev status`, report the log path it lists and the `<pm> run validate-setup` output instead of committing. If it passes, run `<pm> run build`, then make the setup commit named `Initial project setup` as described in Setup step 3. That commit is part of creating the project. For a failed build, report the build output.
+  If the command exits nonzero, run `bun run agent-dev status`, report the log path it lists and the `<pm> run validate-setup` output instead of committing. If it passes, run `<pm> run check`, then make the setup commit named `Initial project setup` as described in Setup step 3. That commit is part of creating the project. For a failed check, report the output.
 
   For parallel work, finish this setup and commit first, then follow [Git worktrees](#git-worktrees-for-parallel-work). Do not commit later changes or push until asked.
 
@@ -277,14 +277,16 @@ Before deploying:
 
 Email needs two values in the deployed Worker environment:
 
-- `APP_URL` — the public origin, for example `https://your-domain.com`. It resolves the wordmark and the sign-up address in account email.
-- `EMAIL_FROM` — a sender address verified for that domain.
+- `APP_URL` — the public origin, for example `https://your-domain.com`. The stack derives it from the deployed Worker URL; in development the forwarder passes the public port. It resolves the wordmark and the sign-up address in account email.
+- `EMAIL_FROM` — a sender address verified for that domain. Export it in the deploy shell; development gets it from `.env.local`.
 
-Set them as Worker variables before deploying. In development they default to `http://localhost:3000` and `noreply@wunstart.com`.
+The email transport slots (`EMAIL_TRANSPORT_PRIMARY`, `_SECONDARY`, `_TERTIARY`) select the fallback chain; the default is `sendemail` on production and Mailpit in development. See the deploy guide.
 
 _By default, the auth module deploys a hashing method ([Argon2](https://en.wikipedia.org/wiki/Argon2)) using [Cloudflare Durable Objects](https://developers.cloudflare.com/durable-objects/). To use a different architecture, use a different hashing algorithm._
 
-Deployment support is still in development. The focus is on simplicity and platform agnosticism.
+Alchemy owns deployment from code: `alchemy.run.ts` and `src/infra/` declare the Worker, managed Postgres, secrets, bindings, the custom domain, cron, and migrations. The deployed entry is `bun run alchemy deploy --stage prod`; the package script is the isolated CLI wrapper, so a deploy shell must export every production value. Wrangler is not part of the deploy path.
+
+The production path — profiles, the account state store, PlanetScale and Hyperdrive, secrets, the domain, email slots, and the guarded migration fallback — is documented end to end in [/docs?panel=guide.deployment](/docs?panel=guide.deployment).
 
 ## Git worktrees (for parallel work)
 
@@ -326,7 +328,7 @@ If a worktree already has its own Postgres container, `branch-env` reuses or res
 
 `branch-env` writes per-worktree overrides to the gitignored `.env.local`. The dev server, `db:*` scripts, and `validate-setup` read that file.
 
-`branch-env` manages `DATABASE_URL`, `DEV_PORT`, `AGENT_DEV_PORT`, and `MAILPIT_URL`. Other keys you add survive re-runs. Delete `.env.local` and re-run `branch-env` to regenerate the managed keys. The dev server uses `DEV_PORT`, `3000` by default. Agents use `AGENT_DEV_PORT`. A worktree created before agent-dev existed needs one `bun run branch-env` run to add `AGENT_DEV_PORT` and keep a valid `DEV_PORT` (invalid or agent-range values are repaired to `3000`). `validate-setup` reports the missing key.
+`branch-env` manages `DATABASE_URL`, `DEV_PORT`, `AGENT_DEV_PORT`, `MAILPIT_URL`, `VITE_COOKIE_SUFFIX`, `ALCHEMY_STAGE`, and `EMAIL_FROM`. Other keys you add survive re-runs. Delete `.env.local` and re-run `branch-env` to regenerate the managed keys. The dev server uses `DEV_PORT`, `3000` by default. Agents use `AGENT_DEV_PORT`. A worktree created before agent-dev existed needs one `bun run branch-env` run to add `AGENT_DEV_PORT` and keep a valid `DEV_PORT` (invalid or agent-range values are repaired to `3000`). `validate-setup` reports the missing key.
 
 When you finish the branch, follow Teardown below: stop this worktree’s agent servers, drop the database, then run `docker compose down`. Never pass `-v` when storage is shared. Then from `trunk`, remove the worktree with `git worktree remove <path>`. Find the path with `git worktree list`.
 

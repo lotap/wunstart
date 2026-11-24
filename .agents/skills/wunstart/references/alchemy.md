@@ -1,0 +1,152 @@
+# Alchemy deployment
+
+Alchemy is the deployment owner. `alchemy.run.ts` declares the stack; `src/infra/`
+declares resources. Wrangler is not in the path, and there is no
+`wrangler.jsonc`, `@cloudflare/vite-plugin`, `cf-typegen`, or
+`worker-configuration.d.ts`.
+
+## Module layout
+
+| File | Owns |
+| --- | --- |
+| `alchemy.run.ts` | stage, providers, state, secrets option, Website |
+| `src/infra/db.ts` | `databaseProviders` and `ProdDb` (`{database, appRole}`) |
+| `src/infra/hyperdrive.ts` | `ProdGraph`: managed DB + optional Hyperdrive |
+| `src/infra/email.ts` | `EMAIL`, slots, `EMAIL_FROM`, transport secrets; `EmailEnv` / `EmailRuntimeEnv` |
+| `src/infra/secrets.ts` | deployed-only token-secret checks |
+| `src/infra/website.ts` | `Website.Vite`, domain, cron, bindings, `APP_URL`, `WebsiteEnv` |
+| `src/email/transports/registry.ts` | transports, fixed slots, per-stage defaults |
+| `src/env.d.ts` | global `Cloudflare.Env extends WebsiteEnv` |
+
+The app names capabilities, not vendors. A database swap edits
+`src/infra/db.ts`; the stack imports `databaseProviders` and `ProdDb` and never
+names PlanetScale. An email swap edits the transport module, the registry, the
+`layer.ts` sender map, and `providerEnv` in `src/infra/email.ts`; the stack and
+stage matrix do not change.
+
+## Stages and state
+
+Only `dev_*` and `prod` exist. The selector fails closed:
+
+- `dev_<VITE_COOKIE_SUFFIX>` uses `Alchemy.localState()` under `.alchemy/`;
+  no account or network. `branch-env` writes `ALCHEMY_STAGE` and the suffix.
+- `prod` uses `Cloudflare.state()`. The default store is the account-level
+  `alchemy-state-store` Worker; rows are keyed by stack + stage. Bootstrap it
+  once in the renamed fork with `bun run alchemy state bootstrap --backend
+  cloudflare` (no `--stage`; the `--backend` form avoids building the
+  fail-closed stage selector at the placeholder stage). After bootstrap,
+  `plan` is read-only.
+- Any other stage dies in the state layer and again in the stack effect. Adding
+  staging or previews is a deliberate selector branch plus one resource
+  factory; previews use a `PostgresBranch` of a staging database, never
+  production.
+
+Profiles (`~/.alchemy`) authenticate Cloudflare and PlanetScale; they hold no
+app secrets. The `secrets` option is `Alchemy.Secrets.ProcessEnv()`: dev uses
+the `dev`/`agent-dev` dotenv overlay, and prod exports values in the deploy
+shell. Infisical replaces that one expression later. Deploy through
+`bun run alchemy`; the wrapper unsets `npm_execpath` and runs the bin under
+`bun --no-env-file`, so `.env.production`/`.env.local` cannot fill a missing
+export. A package script that runs the bin directly lets its Bun child load
+those files.
+
+## Dev path
+
+`bun run dev` is `dotenv … -- sh tools/pkg-scripts/dev.sh`. `dev.sh` starts
+`alchemy dev --stage "$ALCHEMY_STAGE"` through the package wrapper and the
+fixed-port forwarder. `agent-dev.sh` starts the same script with `--agent` on
+`AGENT_DEV_PORT`; `--fresh` uses `dev_<suffix>_<port>` so local state stays
+separate. The forwarder parses the printed URL (currently a Vite URL), forwards
+byte-for-byte to `127.0.0.1`, and owns the agent idle timer: it resets on a
+proxied non-WebSocket HTTP request and on a `src/` file change, not on HMR
+heartbeats or TCP probes. `agent-dev start` waits for the forwarder listener,
+not an HTTP probe; probing Vite before it can serve can wedge this release.
+
+## Database and Hyperdrive
+
+`ProdDb` is `PostgresDatabase('app-db', {region: {slug: 'us-east'}, clusterSize:
+'PS_10', migrations: './src/db/migrations', deletionProtection: true})` plus
+`PostgresRole('app-role', {database, branch: 'main', inheritedRoles:
+['pg_read_all_data', 'pg_write_all_data']})`.
+
+- Production is the database's `main` branch; do not branch production.
+- `migrations` reads the Drizzle v1 layout (`<timestamp>_<name>/migration.sql`
+  plus `snapshot.json`), tracks applied files in `__alchemy_migrations`, and
+  adopts an existing Drizzle history. The committed history is one initial
+  folder. History is forward-only.
+- Hyperdrive uses `appRole.origin` (5432) and `appRole.pooledOrigin` (6432) with
+  `caching: {disabled: true}`. URL consumers use `connectionUrl` /
+  `connectionUrlPooled`, already `Redacted<string>`; never stack poolers.
+- `HYPERDRIVE_ENABLED=false` skips only the connection. `ProdDb` and the role
+  still exist, and the Website binds `appRole.connectionUrl` as `DATABASE_URL`
+  (`secret_text`). `src/db/index.ts` prefers `DATABASE_URL` and fails with
+  `DbConfigError` when neither it nor `HYPERDRIVE` exists.
+
+`db:migrate:prod` is guarded break-glass, not the primary path: it requires
+`PROD_MIGRATE_CONFIRM=1`, rejects loopback hosts, and warns that the tracker
+will not record the run.
+
+## Email
+
+The registry keeps senders and Mailpit separate because they are different
+shapes: senders provide `send(message)` and form the fallback chain; Mailpit is
+the whole local `EmailService` and loads only in dev. `TRANSPORT_SLOTS` fixes the
+three env names; `emailDefaults` sets `mailpit` for dev and `sendemail` for
+deployed stages. `src/email/layer.ts` reads the slots in order, validates the
+names, and builds the chain; `src/infra/email.ts` binds the same registry plus
+each selected transport's declared secrets. `EMAIL_FROM` is required, is bound
+once, and rejects the template sender outside dev.
+
+Add a transport in four places: the transport module, its `transports` entry,
+its sender in `layer.ts`, and its `providerEnv` line in `src/infra/email.ts`.
+Then select it in a slot and set `EMAIL_FROM` plus its declared secret. The
+registry's `satisfies` types make a missing sender or env map a compile error.
+
+## Secrets
+
+`assertDistinctTokenSecrets` runs only on deployed stages. It reads the four
+`*_SECRETS` names through `Config.Redacted` (a missing name is a ConfigError),
+parses `kid:secret` pairs, and rejects a pair committed to `.env.development`
+(including `access:access`, `foo:bar`, and `key-id:random-secret`), a pair
+shared across sets, a set equal to the committed value, and a secret shorter
+than 32 bytes. `bun run generate-secrets` emits `randomBytes(32)` values per
+purpose; dev is exempt because `.env.development` intentionally shares pairs.
+
+## Website and guards
+
+`buildWebsite` binds `DATABASE_URL` or `HYPERDRIVE`, the email seam, the
+`AUTH_HASHER` Durable Object, the token secrets, and `APP_URL`
+(`Workers.URL` on prod; the forwarder's public port in dev). It sets
+`main: './src/server.ts'`, `compatibility` with `nodejs_compat`, the prod-only
+`30 6 * * *` cron, `workersDev` true until the domain is live, and `domain`
+from `PROD_DOMAIN` (`null` when `PROD_DOMAIN_LIVE=false`, so a false flip
+detaches). `PROD_DOMAIN_LIVE=true` requires a real hostname; placeholders and
+empty values die before apply. The Website is piped through
+`RemovalPolicy.protect(!local)`; the policy reaches resources declared inside
+the effect, including those yielded by `ProdGraph`.
+
+A production build guard in `vite.config.ts` fails when `VITE_COOKIE_DOMAIN` is
+set: Vite loads `.env.local` in the build too, and the value would inline into
+the Worker and switch cookies to `__Http-` subdomain sharing. Production stays
+host-only (`__Host-Http-`) until the access JWE binds the session.
+
+## Types
+
+`WebsiteEnv` is one explicit object type (`EmailRuntimeEnv` plus the fixed
+bindings); `Cloudflare.InferEnv` over the three stage shapes is a union, so it
+is not used. `src/env.d.ts` uses a local type alias before the interface
+because `interface Env extends import('./infra/website.ts').WebsiteEnv {}`
+silently contributes nothing. `@cloudflare/workers-types` supplies the global
+`Env`; `buildWebsite` is not named `makeWebsite` because the local lint rule
+reserves `make[A-Z]` for service constructors.
+
+## Verification and teardown
+
+`bun run check`, `bun run test:lint`, and `bun run validate-setup` are the static
+gates. `alchemy plan --stage prod` must be clean in a renamed fork; in the
+template checkout it fails the name guard by design. Deploy first with
+`PROD_DOMAIN_LIVE=false`, smoke-test `workers.dev`, then attach the domain.
+Verify the Hyperdrive config reports caching disabled, host-only cookies, the
+security headers, and the client-IP assumption (only `cf-connecting-ip` is
+trusted). Rehearse destroy guards on a throwaway stack; never run
+`alchemy destroy --stage prod` against the template. Adopting existing resources is a separate migration: use provider `lookup` resources and the adopt policy, and never point the greenfield stack at existing resources without an explicit plan.

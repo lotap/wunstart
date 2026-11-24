@@ -24,7 +24,7 @@ const antiSlopPrompt = 'Update anti-slop to latest while preserving local custom
 
 /** The whole update pass, including the decision points. */
 const updatePrompt = `Update this repo’s dependencies. Read “Updating dependencies” in README.md and the verification rules in AGENTS.md first; keep every documented pin and caveat.
-1. Update npm packages with \`bun update\`, then run \`bun run install-deps\`. Ask before any major version change, prerelease-line move, or out-of-range bump. After a Drizzle Kit bump, run \`bun run db:up\` and \`bun run db:generate\`; stop if a migration appears. After a Wrangler bump, run \`bun run cf-typegen\`. If the React Doctor plugin adds a new exported rule set or renames a rule used in \`doctor.config.json\`, ask before merging or replacing it.
+1. Update npm packages with \`bun update\`, then run \`bun run install-deps\`. Ask before any major version change, prerelease-line move, or out-of-range bump. After a Drizzle Kit bump, run \`bun run db:up\` and \`bun run db:generate\`; stop if a migration appears. After an Alchemy, Cloudflare, or PlanetScale provider bump, run the dev plan and the type gate. If the React Doctor plugin adds a new exported rule set or renames a rule used in \`doctor.config.json\`, ask before merging or replacing it.
 2. Run \`bunx --bun skills check\`. If managed skills drifted, run \`bunx --bun skills update\`, review the diff, and ask before accepting a change that installs tools, touches credentials, or rewrites checkout state.
 3. Update anti-slop with the \`install-anti-slop\` skill, preserving local customizations. Ask before enabling new upstream rules.
 4. Run \`bun run check\`; run \`bun run test:lint\` when lint rules changed. Then sanity-check the app in the browser.
@@ -96,11 +96,11 @@ export function UpdateDependenciesPanel() {
 						migration means the kit changed its output and needs review.
 					</li>
 					<li>
-						After a <InlineCode>wrangler</InlineCode> bump or a{' '}
-						<InlineCode>wrangler.jsonc</InlineCode> binding change, run{' '}
-						<InlineCode>bun run cf-typegen</InlineCode> and review the regenerated{' '}
-						<InlineCode>worker-configuration.d.ts</InlineCode>. It carries the runtime types and
-						binding map, and it is generated; don’t hand-edit it.
+						After an <InlineCode>alchemy</InlineCode>,{' '}
+						<InlineCode>@alchemy.run/cloudflare</InlineCode>, or{' '}
+						<InlineCode>@alchemy.run/planetscale</InlineCode> bump, run the dev plan and{' '}
+						<InlineCode>bun run check</InlineCode>. Binding types come from{' '}
+						<InlineCode>src/env.d.ts</InlineCode>; there is no generated Worker config to review.
 					</li>
 					<li>
 						The lockfile diff is part of the review. A package bump is a supply-chain change,

@@ -59,11 +59,13 @@ export function EmailPanel() {
 
 			<PanelSection id="email-delivery" title="Delivery">
 				<Prose>
-					<InlineCode>EmailService</InlineCode> is the send facade. The transport is selected by{' '}
-					<InlineCode>EMAIL_TRANSPORT</InlineCode>: development defaults to Mailpit over HTTP;
-					production defaults to the Workers <InlineCode>send_email</InlineCode> binding, with{' '}
-					<InlineCode>EMAIL_FALLBACK</InlineCode> behind it. The in-tree fallback is an example, not
-					an endorsement — verify it or swap in your provider.
+					<InlineCode>EmailService</InlineCode> is the send facade. The registry fixes the sender
+					chain and three slots: <InlineCode>EMAIL_TRANSPORT_PRIMARY</InlineCode> (required),{' '}
+					<InlineCode>_SECONDARY</InlineCode>, and <InlineCode>_TERTIARY</InlineCode>. Development
+					defaults to Mailpit as the whole service; production defaults to the Workers{' '}
+					<InlineCode>send_email</InlineCode> binding, with optional transports in slot order. The
+					in-tree Brevo transport is an example, not an endorsement — verify it or swap in your
+					provider.
 				</Prose>
 				<PanelList>
 					<PanelRow label="Deliverable mail" labelVariant="text">
@@ -136,32 +138,11 @@ export function EmailPanel() {
 
 			<PanelSection id="email-configuration" title="Configuration">
 				<Prose>
-					Development uses the defaults below. Production must set <InlineCode>APP_URL</InlineCode>{' '}
-					to the public origin and <InlineCode>EMAIL_FROM</InlineCode> to a verified sender.
+					Values live in the environment table:{' '}
+					<PanelLink panel="configuration">Configuration</PanelLink>. The transport list, slots, and
+					defaults are in <InlineCode>src/email/transports/registry.ts</InlineCode>; bindings are in{' '}
+					<InlineCode>src/infra/email.ts</InlineCode>.
 				</Prose>
-				<PanelList>
-					<PanelRow label="EMAIL_FROM">
-						Sender address. Defaults to <InlineCode>noreply@wunstart.com</InlineCode>; override it
-						for your domain.
-					</PanelRow>
-					<PanelRow label="APP_URL">
-						Public origin used for the wordmark and the no-account sign-up address. Defaults to{' '}
-						<InlineCode>http://localhost:3000</InlineCode>.
-					</PanelRow>
-					<PanelRow label="EMAIL_TRANSPORT">
-						The transport schemas in <InlineCode>src/email/layer.ts</InlineCode> own the accepted
-						values; development defaults to Mailpit, production to{' '}
-						<InlineCode>sendemail</InlineCode>.
-					</PanelRow>
-					<PanelRow label="EMAIL_FALLBACK">
-						Comma-separated fallback transports. The default chain in{' '}
-						<InlineCode>src/email/layer.ts</InlineCode> is <InlineCode>brevo</InlineCode> in
-						production and empty in development.
-					</PanelRow>
-					<PanelRow label="MAILPIT_URL">
-						Local Mailpit endpoint used by the development transport.
-					</PanelRow>
-				</PanelList>
 			</PanelSection>
 
 			<PanelReferences

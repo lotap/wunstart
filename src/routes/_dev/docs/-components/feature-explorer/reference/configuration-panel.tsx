@@ -28,7 +28,8 @@ const setupCommands = [
 const checks = [
 	{
 		name: 'bun run fmt',
-		description: 'Formats src/ and tools/ with oxfmt. Import and Tailwind order are automatic.',
+		description:
+			'Formats alchemy.run.ts, src/, and tools/ with oxfmt. Import and Tailwind order are automatic.',
 	},
 	{
 		name: 'bun run lint:check',
@@ -44,10 +45,6 @@ const checks = [
 		name: 'bun run test:lint',
 		description:
 			'Runs the custom linter rule tests with Node. bun --bun breaks the RuleTester. Run it when you edit a rule.',
-	},
-	{
-		name: 'bun run build',
-		description: 'Production build, including the committed wasm kernel.',
 	},
 ]
 
@@ -96,8 +93,8 @@ export function ConfigurationPanel() {
 							<code className="font-mono text-sm text-foreground">.env.development</code>
 						</dt>
 						<dd className="text-base leading-relaxed text-muted-foreground">
-							Committed defaults shared by every checkout: <InlineCode>DATABASE_URL</InlineCode>,
-							JWT secrets, and the local Hyperdrive URL.
+							Committed defaults shared by every checkout: <InlineCode>DATABASE_URL</InlineCode>
+							and the JWT secret sets.
 						</dd>
 					</div>
 					<div className="flex flex-col gap-2 rounded-xl border p-5">
@@ -106,9 +103,10 @@ export function ConfigurationPanel() {
 						</dt>
 						<dd className="text-base leading-relaxed text-muted-foreground">
 							Gitignored per-checkout values written by <InlineCode>branch-env</InlineCode> — the
-							connection URL, mail URL, dev ports, and the dev cookie suffix. Add your own overrides
-							here; re-running <InlineCode>branch-env</InlineCode> keeps them. Delete the file and
-							re-run it to regenerate the managed keys.
+							connection URL, mail URL, dev ports, the dev cookie suffix, the Alchemy stage, and the
+							dev sender. Add your own overrides here; re-running{' '}
+							<InlineCode>branch-env</InlineCode> keeps them. Delete the file and re-run it to
+							regenerate the managed keys.
 						</dd>
 					</div>
 				</dl>
@@ -118,8 +116,9 @@ export function ConfigurationPanel() {
 				<Prose>
 					The variables whose meaning is not obvious; the committed env files are the source of
 					truth. Workers bindings such as <InlineCode>HYPERDRIVE</InlineCode>,{' '}
-					<InlineCode>EMAIL</InlineCode>, and <InlineCode>AUTH_HASHER</InlineCode> live in{' '}
-					<InlineCode>wrangler.jsonc</InlineCode>.
+					<InlineCode>EMAIL</InlineCode>, and <InlineCode>AUTH_HASHER</InlineCode> are declared in{' '}
+					<InlineCode>src/infra/website.ts</InlineCode> and{' '}
+					<InlineCode>src/infra/email.ts</InlineCode>.
 				</Prose>
 				<EnvironmentTable />
 			</PanelSection>
@@ -175,8 +174,8 @@ export function ConfigurationPanel() {
 				links={[
 					{label: 'Vite env and modes', href: 'https://vite.dev/guide/env-and-mode'},
 					{
-						label: 'Wrangler configuration',
-						href: 'https://developers.cloudflare.com/workers/wrangler/configuration/',
+						label: 'Alchemy getting started',
+						href: 'https://alchemy.run/getting-started/',
 					},
 				]}
 			/>

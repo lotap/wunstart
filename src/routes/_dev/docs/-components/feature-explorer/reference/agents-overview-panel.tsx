@@ -60,10 +60,6 @@ const skillGroups: SkillGroup[] = [
 				description: 'Workers runtime, configuration, limits, and observability.',
 			},
 			{
-				name: 'wrangler',
-				description: 'Local development, previews, deploys, and resource commands.',
-			},
-			{
 				name: 'cloudflare',
 				description: 'Cloudflare product selection when a task needs a platform service.',
 			},
