@@ -173,7 +173,7 @@ export const frameworks: Array<Framework> = [
 		docs: 'https://alchemy.run/getting-started/',
 		role: 'Deployment + infrastructure',
 		description:
-			'Alchemy owns deployment from code: the Worker, managed Postgres, secrets, bindings, the custom domain, cron, and migrations. The stack is `alchemy.run.ts`; resource modules live in `src/infra/`.',
+			'Alchemy owns deployment from code: the Worker, managed Postgres, secrets, bindings, the custom domain, cron, and migrations. The stack is in alchemy.run.ts; resource modules live in src/infra/.',
 		where: 'alchemy.run.ts · src/infra',
 		areas: ['alchemy.run.ts', 'src/infra'],
 		skills: ['wunstart'],

@@ -103,10 +103,9 @@ export function ConfigurationPanel() {
 						</dt>
 						<dd className="text-base leading-relaxed text-muted-foreground">
 							Gitignored per-checkout values written by <InlineCode>branch-env</InlineCode> — the
-							connection URL, mail URL, dev ports, the dev cookie suffix, the Alchemy stage, and the
-							dev sender. Add your own overrides here; re-running{' '}
-							<InlineCode>branch-env</InlineCode> keeps them. Delete the file and re-run it to
-							regenerate the managed keys.
+							connection URL, mail URL, dev ports, the dev cookie suffix, and the Alchemy stage. Add
+							your own overrides here; re-running <InlineCode>branch-env</InlineCode> keeps them.
+							Delete the file and re-run it to regenerate the managed keys.
 						</dd>
 					</div>
 				</dl>

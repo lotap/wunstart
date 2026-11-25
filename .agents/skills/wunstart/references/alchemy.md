@@ -56,11 +56,12 @@ those files.
 `alchemy dev --stage "$ALCHEMY_STAGE"` through the package wrapper and the
 fixed-port forwarder. `agent-dev.sh` starts the same script with `--agent` on
 `AGENT_DEV_PORT`; `--fresh` uses `dev_<suffix>_<port>` so local state stays
-separate. The forwarder parses the printed URL (currently a Vite URL), forwards
+separate. The forwarder parses the printed Alchemy proxy URL, forwards
 byte-for-byte to `127.0.0.1`, and owns the agent idle timer: it resets on a
 proxied non-WebSocket HTTP request and on a `src/` file change, not on HMR
 heartbeats or TCP probes. `agent-dev start` waits for the forwarder listener,
-not an HTTP probe; probing Vite before it can serve can wedge this release.
+not an HTTP probe; probing the dev server before it can serve can wedge this
+release.
 
 ## Database and Hyperdrive
 

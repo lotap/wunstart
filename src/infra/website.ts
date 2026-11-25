@@ -28,9 +28,9 @@ export const buildWebsite = (input: {
 		const email = yield* emailEnv({dev})
 
 		/**
-		 * Dev links must point at the forwarder, not at the ephemeral Vite URL
-		 * `Worker.URL` resolves to under `alchemy dev`. The caller passes the port
-		 * for this server's role, so an agent server never links to the human one.
+		 * Dev links must point at the forwarder, not at the Alchemy dev proxy URL
+		 * `Worker.URL` resolves to. The caller passes the port for this server's
+		 * role, so an agent server never links to the human one.
 		 */
 		const appUrl =
 			input.publicPort === undefined
