@@ -173,6 +173,16 @@ export function DeploymentPanel() {
 					<InlineCode>workers.dev</InlineCode>.
 				</Prose>
 				<Prose>
+					Enable the zone’s <InlineCode>Always Use HTTPS</InlineCode> setting. The Worker backstops
+					it: every HTTPS response it handles carries{' '}
+					<InlineCode>Strict-Transport-Security</InlineCode>, and a production request over HTTP is
+					redirected before it runs. The header omits <InlineCode>includeSubDomains</InlineCode>;
+					whether sibling subdomains are HTTPS-only stays a zone decision. The redirect keeps the
+					request host; the stack publishes only <InlineCode>PROD_DOMAIN</InlineCode> and{' '}
+					<InlineCode>workers.dev</InlineCode>, so a wildcard route needs a canonical-host rewrite.
+					Policy detail: <PanelLink panel="middleware">Middleware &amp; identity</PanelLink>.
+				</Prose>
+				<Prose>
 					Only <InlineCode>cf-connecting-ip</InlineCode> is trusted; Cloudflare overwrites it. The
 					Worker must be reachable only through Cloudflare. A proxy must set that header, and a
 					direct origin bypasses the limiter and ban key.
@@ -240,10 +250,12 @@ export function DeploymentPanel() {
 						cookies are the default.
 					</PanelRow>
 					<PanelRow label="headers missing">
-						The app owns <InlineCode>X-Frame-Options</InlineCode>/CSP and authenticated{' '}
+						<InlineCode>securityHeaders</InlineCode> in{' '}
+						<InlineCode>src/middleware/security-headers.ts</InlineCode> owns the document policy:
+						CSP with the request nonce, <InlineCode>X-Frame-Options: DENY</InlineCode>,{' '}
 						<InlineCode>Cache-Control: no-store</InlineCode> plus{' '}
-						<InlineCode>Vary: Cookie</InlineCode>. A missing header is an auth-track blocker, not an
-						Alchemy setting.
+						<InlineCode>Vary: Cookie</InlineCode>. It also sends HSTS on HTTPS and redirects HTTP
+						requests. A missing header is an auth-track blocker, not an Alchemy setting.
 					</PanelRow>
 					<PanelRow label="passcode 429">
 						The resend gate and auth attempt allowance are server-owned; wait instead of retrying in

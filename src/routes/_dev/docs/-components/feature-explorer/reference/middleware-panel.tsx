@@ -14,6 +14,11 @@ const middlewareLayers = [
 		label: 'Request',
 		items: [
 			{
+				name: 'securityHeaders',
+				description:
+					'Runs first, so a request is redirected to HTTPS before anything validates or renders. Owns the document policy: CSP (nonce-based in a production build), X-Frame-Options, Cache-Control: no-store, and Vary: Cookie; adds HSTS to HTTPS responses. The nonce reaches the router through the Start context. Server functions keep their own no-store default.',
+			},
+			{
 				name: 'csrfMiddleware',
 				description:
 					'Server functions only. Rejects a state-changing call without a valid CSRF token.',
