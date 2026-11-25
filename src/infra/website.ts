@@ -52,6 +52,12 @@ export const buildWebsite = (input: {
 
 		const domain = prod ? (domainLive ? prodDomain : null) : undefined
 
+		if (prod && !domainLive) {
+			yield* Effect.logWarning(
+				'workers.dev remains publicly reachable while PROD_DOMAIN_LIVE=false; attach PROD_DOMAIN before inviting users',
+			)
+		}
+
 		const baseEnv = {
 			...(graph === undefined
 				? {DATABASE_URL: Config.Redacted('DATABASE_URL')}

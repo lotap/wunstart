@@ -11,14 +11,14 @@ function parseSecrets(secretPairsList: string) {
 	const secretsMap = new Map<string, Redacted.Redacted>()
 
 	for (const pair of pairs) {
-		const [id, secret] = pair.split(':')
+		const [id, secret, ...rest] = pair.split(':')
 
-		if (!id || !secret)
+		if (!id || !secret || rest.length > 0)
 			/** Misconfigured secrets should prevent the app from starting */
 			return Effect.fail(
 				new Config.ConfigError(
 					new ConfigProvider.SourceError({
-						message: 'must be in `id:secret` format with non-empty id and secret',
+						message: 'must be in `id:secret` format with exactly one colon and non-empty parts',
 					}),
 				),
 			)

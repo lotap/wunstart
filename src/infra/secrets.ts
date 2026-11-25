@@ -7,7 +7,7 @@ import {Config, Effect, Redacted} from 'effect'
 /**
  * Deploy-time token-secret checks. These never run in app code: `.env.development`
  * intentionally shares pairs so local tokens stay stable, and only a deployed
- * stage needs distinct, strong, non-committed values.
+ * stage needs distinct, generated, non-committed values.
  */
 const TOKEN_SECRET_NAMES = [
 	'ACCESS_TOKEN_SECRETS',
@@ -18,15 +18,19 @@ const TOKEN_SECRET_NAMES = [
 
 type TokenSecretName = (typeof TOKEN_SECRET_NAMES)[number]
 
-/** Pairs committed to `.env.development`; any of them in a deployed set is a leak. */
-const COMMITTED_DEV_PAIRS = new Set(['access:access', 'foo:bar', 'key-id:random-secret'])
+/** Secrets committed to `.env.development`; any of them in a deployed set is a leak. */
+const COMMITTED_DEV_SECRETS = new Set(['access', 'bar', 'random-secret'])
 
-/** Matches the `randomBytes(32)` output of `bun run generate-secrets`. */
+/**
+ * Matches the `randomBytes(32)` output of `bun run generate-secrets`. Length is
+ * not entropy: this only rejects a short value, and only the generator
+ * guarantees randomness.
+ */
 const MIN_SECRET_BYTES = 32
 
 const DEV_ENV_PATH = join(import.meta.dirname, '..', '..', '.env.development')
 
-type TokenPair = {readonly raw: string; readonly kid: string; readonly secret: string}
+type TokenPair = {readonly kid: string; readonly secret: string}
 
 const fail = (message: string) => Effect.die(new Error(message))
 
@@ -34,20 +38,22 @@ const parsePairs = (name: TokenSecretName, value: string) =>
 	Effect.gen(function* () {
 		const pairs: TokenPair[] = []
 
-		for (const entry of value.split(',')) {
-			const raw = entry.trim()
+		for (const [index, entry] of value.split(',').entries()) {
+			const trimmed = entry.trim()
 
-			if (raw === '') continue
+			if (trimmed === '') continue
 
-			const separator = raw.indexOf(':')
-			const kid = separator === -1 ? '' : raw.slice(0, separator).trim()
-			const secret = separator === -1 ? '' : raw.slice(separator + 1)
+			const separator = trimmed.indexOf(':')
+			const kid = separator === -1 ? '' : trimmed.slice(0, separator).trim()
+			const secret = separator === -1 ? '' : trimmed.slice(separator + 1)
 
 			if (kid === '' || secret === '' || secret.includes(':')) {
-				return yield* fail(`${name} contains a malformed kid:secret pair: ${raw}`)
+				return yield* fail(
+					`${name} contains a malformed pair at entry ${index + 1}; expected kid:secret with non-empty parts`,
+				)
 			}
 
-			pairs.push({raw, kid, secret})
+			pairs.push({kid, secret})
 		}
 
 		if (pairs.length === 0) {
@@ -105,27 +111,27 @@ export const assertDistinctTokenSecrets = Effect.gen(function* () {
 		const committedPairs =
 			committedValue === undefined ? [] : yield* parsePairs(name, committedValue)
 
-		const committedSet = new Set(committedPairs.map((pair) => pair.raw))
+		const committedSecrets = new Set(committedPairs.map((pair) => pair.secret))
 		const pairs = yield* parsePairs(name, value)
 
 		for (const pair of pairs) {
-			if (COMMITTED_DEV_PAIRS.has(pair.raw) || committedSet.has(pair.raw)) {
-				return yield* fail(`${name} reuses the committed dev pair ${pair.kid}:…`)
+			if (COMMITTED_DEV_SECRETS.has(pair.secret) || committedSecrets.has(pair.secret)) {
+				return yield* fail(`${name} pair ${pair.kid} reuses a committed dev secret`)
 			}
 
 			if (Buffer.byteLength(pair.secret, 'utf8') < MIN_SECRET_BYTES) {
 				return yield* fail(
-					`${name} pair ${pair.kid} carries fewer than ${MIN_SECRET_BYTES} bytes of entropy; generate values with bun run generate-secrets`,
+					`${name} pair ${pair.kid} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets`,
 				)
 			}
 
-			const owner = seen.get(pair.raw)
+			const owner = seen.get(pair.secret)
 
 			if (owner !== undefined) {
-				return yield* fail(`${name} shares pair ${pair.kid} with ${owner}`)
+				return yield* fail(`${name} reuses a secret already set in ${owner}`)
 			}
 
-			seen.set(pair.raw, name)
+			seen.set(pair.secret, name)
 		}
 	}
 })

@@ -145,6 +145,34 @@ export function DeploymentPanel() {
 					Values and the stage table are in{' '}
 					<PanelLink panel="configuration">Configuration</PanelLink>.
 				</Prose>
+				<Prose>
+					Removing a kid from a set invalidates every token it signed.{' '}
+					<InlineCode>generate-secrets</InlineCode> replaces all four sets at once, so regenerating
+					ends those sessions. A staged rotation that keeps the old kid until its tokens expire is a
+					deliberate edit of the generated file.
+				</Prose>
+				<Prose>A leaked secret is contained, not rotated in place:</Prose>
+				<PanelList>
+					<PanelRow label="contain">
+						Replace the affected set with a new kid and remove the old kid in the same deploy; every
+						token it signed fails immediately. Rotate only the sets that could have been exposed.
+					</PanelRow>
+					<PanelRow label="end sessions">
+						Rotate <InlineCode>ACCESS_TOKEN_SECRETS</InlineCode>,{' '}
+						<InlineCode>REFRESH_TOKEN_SECRETS</InlineCode>, and{' '}
+						<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode> together. The access set alone only
+						forces a refresh; the refresh set alone leaves current access tokens valid until they
+						expire.
+					</PanelRow>
+					<PanelRow label="audit">
+						Query <InlineCode>activities</InlineCode> (and its archive if the window predates
+						retention) for the exposure window in the affected database’s PlanetScale console, or
+						with <InlineCode>psql</InlineCode> against its direct connection string.{' '}
+						<InlineCode>bun run db:studio</InlineCode> loads <InlineCode>.env.local</InlineCode> and
+						cannot reach production. Record the retired kid and date with the environment and
+						database.
+					</PanelRow>
+				</PanelList>
 				<DocNote variant="warning" title="Deploy through the wrapper">
 					<InlineCode>bun run alchemy</InlineCode> starts the CLI with{' '}
 					<InlineCode>bun --no-env-file</InlineCode>, so a missing export is not filled from{' '}
@@ -159,6 +187,13 @@ export function DeploymentPanel() {
 					attach the domain:
 				</Prose>
 				<CodeBlock code={domainCommands} label="Attach the production domain" />
+				<DocNote title="Close the smoke-test entry point">
+					While <InlineCode>PROD_DOMAIN_LIVE=false</InlineCode>,{' '}
+					<InlineCode>workers.dev</InlineCode> is a second public entry point to the same Worker,
+					data, and secrets. Treat it as a smoke-test state, not a production state: finish the
+					domain attach before inviting users. The stack logs a warning on every plan and deploy
+					while the flag is false.
+				</DocNote>
 				<Prose>
 					The stack validates that <InlineCode>PROD_DOMAIN</InlineCode> is a real hostname when{' '}
 					<InlineCode>PROD_DOMAIN_LIVE=true</InlineCode>. The zone must already exist. When{' '}
