@@ -28,7 +28,9 @@ export const activeTable = createActiveTable(tableName, {
 	nonceHash: text().notNull(),
 	/**
 	 * A default cannot bind a param, so the interval is spliced. Safe because
-	 * `SESSION_EXPIRATION_DAYS` is a module constant, never request data
+	 * `SESSION_EXPIRATION_DAYS` is a module constant, never request data.
+	 * This is the sliding expiry; the absolute cap is derived from `createdAt`
+	 * in the session queries, not stored here.
 	 */
 	expiresAt: timestamp(TIMESTAMPTZ_CONFIG)
 		.notNull()

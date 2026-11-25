@@ -41,7 +41,7 @@ export type RefreshSessionResolution =
  * calls this first.
  *
  * Returns `invalid` when the token cannot be verified, `missing` when the row is
- * gone, expired, or revoked, and `ok` with the session otherwise. `reason` on an
+ * gone, expired, revoked, or past its absolute cap, and `ok` with the session otherwise. `reason` on an
  * invalid resolution separates a genuine token past its `exp` claim, a token
  * whose `kid` is no longer in the secret map (treated as a rotation state), and
  * one with a known `kid` that never verified, so callers can weight the

@@ -4,7 +4,10 @@
  * Rules: .agents/skills/wunstart/references/docs.md § Policy prose.
  */
 import {PASSCODE_EXPIRATION} from '#/db/models/email-verifications/consts.ts'
-import {SESSION_EXPIRATION_DAYS} from '#/db/models/sessions/consts.ts'
+import {
+	SESSION_ABSOLUTE_EXPIRATION_DAYS,
+	SESSION_EXPIRATION_DAYS,
+} from '#/db/models/sessions/consts.ts'
 import {ANON_COOKIE_WEEKS} from '#/db/ops/auth/anons/consts.ts'
 import {REFRESH_GRACE_SECONDS} from '#/db/ops/auth/sessions/consts.ts'
 import {PASSCODE_MAX_ATTEMPTS} from '#/db/ops/auth/strategies/email/consts.ts'
@@ -16,6 +19,12 @@ import {FeatureFlows, type FeatureFlow} from '../feature-blocks.tsx'
 
 /** Access token lifetime in minutes for the sessions table. */
 const accessTokenMinutes = ACCESS_TOKEN_EXPIRATION_MILLISECONDS / 60_000
+
+/** Absolute session cap copy; `null` means the cap is disabled. */
+const absoluteSessionCap =
+	SESSION_ABSOLUTE_EXPIRATION_DAYS === null
+		? 'It has no absolute cap.'
+		: `It also has a ${SESSION_ABSOLUTE_EXPIRATION_DAYS}-day absolute cap measured from creation.`
 
 const requestPasscodeChart = (formPath: string) => `flowchart LR
   form(["${formPath}"]) -->|"email + intent"| fn["handleEmailRequestPasscode"]
@@ -273,9 +282,16 @@ export function AuthPanel() {
 					</PanelRow>
 					<PanelRow label="Session">
 						One sign-in. The row stores the refresh generation, device metadata, and a{' '}
-						{SESSION_EXPIRATION_DAYS}-day expiry (the <InlineCode>expiresAt</InlineCode> default in{' '}
-						<InlineCode>src/db/models/sessions/schemas.ts</InlineCode>). Revoking the session ends
-						that sign-in.
+						{SESSION_EXPIRATION_DAYS}-day sliding expiry (the <InlineCode>expiresAt</InlineCode>{' '}
+						default in <InlineCode>src/db/models/sessions/schemas.ts</InlineCode>).{' '}
+						{absoluteSessionCap}{' '}
+						{SESSION_ABSOLUTE_EXPIRATION_DAYS === null ? null : (
+							<>
+								Set <InlineCode>SESSION_ABSOLUTE_EXPIRATION_DAYS</InlineCode> to{' '}
+								<InlineCode>null</InlineCode> to disable it.{' '}
+							</>
+						)}
+						Revoking the session ends that sign-in.
 					</PanelRow>
 					<PanelRow label="Anon">
 						A signed {ANON_COOKIE_WEEKS}-week JWS cookie (<InlineCode>ANON_COOKIE_WEEKS</InlineCode>{' '}
@@ -351,9 +367,12 @@ export function AuthPanel() {
 						decryption with no Postgres round trip.
 					</PanelRow>
 					<PanelRow label="refresh">
-						JWS, tied to the Session lifetime (the <InlineCode>expiresAt</InlineCode> default in{' '}
-						<InlineCode>src/db/models/sessions/schemas.ts</InlineCode>). The session stores only the
-						nonce hash; each refresh rotates the nonce, the generation, and both cookies.
+						JWS, tied to the Session lifetime: the sliding <InlineCode>expiresAt</InlineCode>{' '}
+						clamped to the absolute cap (<InlineCode>SESSION_ABSOLUTE_EXPIRATION_DAYS</InlineCode>{' '}
+						in <InlineCode>src/db/models/sessions/consts.ts</InlineCode>). The cap is derived from
+						the session’s <InlineCode>createdAt</InlineCode>, not stored as a column. The session
+						stores only the nonce hash; each refresh rotates the nonce, the generation, and both
+						cookies.
 					</PanelRow>
 					<PanelRow label="refresh grace">
 						A {REFRESH_GRACE_SECONDS}-second encrypted successor nonce (

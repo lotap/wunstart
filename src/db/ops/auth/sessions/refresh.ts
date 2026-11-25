@@ -42,7 +42,7 @@ type SessionRow = Effect.Success<
 	ReturnType<typeof sessionsQueries.selectFromUnexpiredUnrevoked>
 >[number]
 
-/** Loads an unexpired, unrevoked session by id; fails with SESSION_NOT_FOUND if it's missing */
+/** Loads a session that is unexpired, unrevoked, and inside its absolute cap; fails with SESSION_NOT_FOUND if it's missing */
 const getSessionRow = Effect.fn('getSessionRow')(function* (sessionId: string) {
 	/** Find the session by id */
 	const [rowData] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: sessionId})
@@ -98,7 +98,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 		})
 
 	const now = yield* DateTime.now
-	const newExpiresAt = DateTime.add(now, {days: SESSION_EXPIRATION_DAYS})
+	const slidingExpiresAt = DateTime.add(now, {days: SESSION_EXPIRATION_DAYS})
 	const graceExpiresAt = DateTime.add(now, {seconds: REFRESH_GRACE_SECONDS})
 
 	const {
@@ -116,7 +116,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 		refreshGeneration: rowData.refreshGeneration,
 		nextNonceHash,
 		graceExpiresAt,
-		expiresAt: newExpiresAt,
+		expiresAt: slidingExpiresAt,
 		graceToken,
 		ipAddress,
 		userAgent,
@@ -131,12 +131,14 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 	 */
 	if (!updatedSession) return Option.none()
 
-	/** Sign new tokens with the committed generation and expiry */
+	/** Sign new tokens with the committed generation and clamped expiry */
+	const sessionExpiresAt = DateTime.fromDateUnsafe(updatedSession.expiresAt)
+
 	const [access, newRefreshToken] = yield* Effect.all(
 		[
 			generateAccessToken({userId: rowData.userId}),
 			generateRefreshToken({
-				exp: newExpiresAt,
+				exp: sessionExpiresAt,
 				sessionId: rowData.id,
 				generation: updatedSession.refreshGeneration,
 				nonce: nextNonce,
@@ -150,7 +152,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 		newAccessToken: access.token,
 		accessTokenExpiresAt: access.exp,
 		newRefreshToken,
-		sessionExpiresAt: newExpiresAt,
+		sessionExpiresAt,
 	})
 })
 
