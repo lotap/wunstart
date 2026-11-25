@@ -1,9 +1,10 @@
 import {createMiddleware} from '@tanstack/react-start'
 import {getCookie} from '@tanstack/react-start/server'
-import {Effect, Schema} from 'effect'
+import {DateTime, Effect, Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
 import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
+import {ANON_TOKEN_RENEWAL_MILLISECONDS} from '#/db/ops/auth/anons/consts.ts'
 import {signAnon} from '#/db/ops/auth/tokens/sign-anon.ts'
 import {AuthTokenError} from '#/db/ops/auth/tokens/token-error.ts'
 import type {verifyAnon as verifyAnonOpType} from '#/db/ops/auth/tokens/verify-anon.ts'
@@ -59,6 +60,37 @@ export const verifyAnon = createMiddleware({type: 'function'})
 					layers: [authLayer, dbLayer],
 				})
 
+				/**
+				 * Sliding lifetime: re-sign a verified token that is older than the
+				 * renewal interval, keeping the same identity. The token can approach
+				 * the cookie budget, so renewal is throttled instead of re-signing on
+				 * every server function.
+				 */
+				if (
+					DateTime.toEpochMillis(DateTime.nowUnsafe()) - DateTime.toEpochMillis(payload.iat) >=
+					ANON_TOKEN_RENEWAL_MILLISECONDS
+				) {
+					try {
+						const renewed = await runOp({
+							op: signAnon,
+							data: {existingData: payload, ipAddress, userAgent, country, city, region},
+							layers: [authLayer, dbLayer],
+						})
+
+						setAnonCookie(renewed.token)
+
+						// SAFETY: renewed.payload is the re-signed server-verified identity; the
+						// status discriminator composes it into the verified context.
+						return next({
+							context: {anon: {status: 'verified', ...renewed.payload}} as AnonContext,
+						})
+					} catch (error) {
+						if (error instanceof KnownServerError) throw error
+
+						/** Renewal is best-effort; the verified token is still usable until its own expiry */
+					}
+				}
+
 				// SAFETY: payload is the server-verified verifyAnon result; the status
 				// discriminator composes it into the verified context.
 				return next({context: {anon: {status: 'verified', ...payload}} as AnonContext})
@@ -72,7 +104,7 @@ export const verifyAnon = createMiddleware({type: 'function'})
 					return next({context: {anon: {status: 'degraded'}} as AnonContext})
 				}
 
-				/** Invalid or rate-limited anon token. Fall through and issue a fresh one */
+				/** Invalid, expired, or rate-limited anon token. Fall through and issue a fresh one */
 			}
 		}
 

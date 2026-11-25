@@ -297,8 +297,10 @@ export function AuthPanel() {
 						A signed {ANON_COOKIE_WEEKS}-week JWS cookie (<InlineCode>ANON_COOKIE_WEEKS</InlineCode>{' '}
 						in <InlineCode>src/db/ops/auth/anons/consts.ts</InlineCode>, applied by{' '}
 						<InlineCode>setAnonCookie</InlineCode> in{' '}
-						<InlineCode>src/middleware/_set-anon-cookie.ts</InlineCode>). It stays stateless until
-						the first meaningful action creates an <InlineCode>anons</InlineCode> row.
+						<InlineCode>src/middleware/_set-anon-cookie.ts</InlineCode>). The JWS carries the same
+						expiry, and an active Anon is re-signed after a renewal interval so the window slides
+						with visits. It stays stateless until the first meaningful action creates an{' '}
+						<InlineCode>anons</InlineCode> row.
 					</PanelRow>
 				</PanelList>
 				<Prose>

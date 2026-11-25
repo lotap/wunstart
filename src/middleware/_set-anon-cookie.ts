@@ -18,7 +18,7 @@ export const anonCookieConfig = {
 export function setAnonCookie(token: string) {
 	setCookie(ANON_TOKEN_COOKIE_NAME, token, {
 		...anonCookieConfig,
-		/** Add weeks and convert back to a Date for the cookie */
+		/** Add weeks and convert back to a Date; the JWS expiry derives from the same constant */
 		expires: DateTime.nowUnsafe().pipe(
 			DateTime.add({weeks: ANON_COOKIE_WEEKS}),
 			DateTime.toDateUtc,

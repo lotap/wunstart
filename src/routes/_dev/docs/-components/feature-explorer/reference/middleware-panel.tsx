@@ -41,7 +41,7 @@ const middlewareLayers = [
 			{
 				name: 'verifyAnon',
 				description:
-					'Runs verifyAuth, verifies the Anon token, or issues a fresh Anon. Auth and Anon status live on the context.',
+					'Runs verifyAuth, verifies the Anon token and renews it while active, or issues a fresh Anon. Auth and Anon status live on the context.',
 			},
 			{
 				name: 'rejectDegradedAuth',
@@ -65,7 +65,7 @@ const identityOutcomes = [
 	{
 		situation: 'No auth tokens',
 		outcome:
-			'The Anon token is verified, or a fresh Anon is issued (setAnonCookie in src/middleware/_set-anon-cookie.ts); the Auth panel owns the lifetime.',
+			'The Anon token is verified and renewed while active, or a fresh Anon is issued (setAnonCookie in src/middleware/_set-anon-cookie.ts); the Auth panel owns the lifetime.',
 	},
 	{
 		situation: 'AuthTokenError',
