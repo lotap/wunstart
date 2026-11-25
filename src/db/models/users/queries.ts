@@ -130,7 +130,7 @@ export const updateEmail = createPreparedQuery({
 			.prepare(`${labelPrefix}_update_email`),
 })
 
-/** Bumps the identity generation; run it in the same transaction as the revocation or identity change */
+/** Bumps the identity generation and returns the new value; run it in the same transaction as the revocation or identity change */
 export const incrementSessionGeneration = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
@@ -138,6 +138,7 @@ export const incrementSessionGeneration = createPreparedQuery({
 			.update(activeTable)
 			.set({sessionGeneration: sql`${sessionGeneration} + 1`})
 			.where(eq(id, sql.placeholder('id')))
+			.returning({sessionGeneration})
 			.prepare(`${labelPrefix}_increment_session_generation`),
 })
 

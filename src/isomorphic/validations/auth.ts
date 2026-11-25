@@ -26,6 +26,16 @@ export const EmailPasscodeCredentials = Schema.Struct({
 	passcode: Passcode,
 })
 
+/**
+ * Email change adds the session policy to the passcode proof. Omitted means
+ * sign out other sessions, so a client cannot keep them by forgetting the field.
+ */
+export const EmailChangeCredentials = Schema.Struct({
+	email: Email,
+	passcode: Passcode,
+	signOutAllSessions: Schema.optional(Schema.Boolean),
+})
+
 export const EmailPasswordCredentials = Schema.Struct({
 	email: Email,
 	password: Password,

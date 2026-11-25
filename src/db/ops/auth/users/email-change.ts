@@ -1,28 +1,26 @@
-import {DateTime, Effect} from 'effect'
+import {Effect, type DateTime} from 'effect'
 
 import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
+import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
+import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
-import {
-	EMAIL_UNCHANGED_MESSAGE,
-	GENERIC_AUTH_FAILURE_MESSAGE,
-	VERIFICATION_EXPIRED_MESSAGE,
-} from '#/db/ops/auth/messages.ts'
-import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
+import {EMAIL_UNCHANGED_MESSAGE, GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {reissueSession} from '#/db/ops/auth/sessions/_reissue-session.ts'
 import {burnPasscode} from '#/db/ops/auth/strategies/email/_burn-passcode.ts'
 import {verify} from '#/db/ops/auth/strategies/email/_verify.ts'
+import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
-import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
 import {renderEmailChangeConfirmation} from '#/email/templates/email-change-confirmation.tsx'
-import {EmailPasscodeCredentials} from '#/isomorphic/validations/auth.ts'
+import {EmailChangeCredentials} from '#/isomorphic/validations/auth.ts'
 
 const _emailChange = Effect.fn('emailChange')(function* ({
-	input: {email: newEmail, passcode},
+	input: {email: newEmail, passcode, signOutAllSessions},
 	ipAddress,
 	userAgent,
 	country,
@@ -33,7 +31,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 	sudoExpiresAt,
 	refreshToken,
 }: {
-	input: (typeof EmailPasscodeCredentials)['Type']
+	input: (typeof EmailChangeCredentials)['Type']
 	ipAddress: string
 	userAgent: string
 	country: string
@@ -44,30 +42,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 	sudoExpiresAt?: DateTime.Utc
 	refreshToken: string
 }) {
-	/** Ensure the refresh-token session is still live, not just the access token */
-	yield* verifyLiveSession({refreshToken, userId})
-
-	/** Ensure sudo privileges have not expired */
-	if (!sudoExpiresAt || DateTime.isPastUnsafe(sudoExpiresAt)) {
-		return yield* opsFailure({
-			failureCause: 'STALE_VERIFICATION',
-			userId,
-			message: VERIFICATION_EXPIRED_MESSAGE,
-		})
-	}
-
-	/** Before processing, check if the ip address or user should be ratelimited */
-	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
-		ipAddress,
-		userId,
-	})
-
-	/**
-	 * If active bans or excessive activities are found for the ip address
-	 * log the activity as a rate limit failure and return a generic error
-	 */
-	if (currentBansAndExcessiveActivities.length)
-		return yield* rateLimitFailure({message: GENERIC_AUTH_FAILURE_MESSAGE, userId})
+	yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
 
 	/** Find the user by id */
 	const [user] = yield* usersQueries.select({id: userId})
@@ -96,82 +71,132 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 	 */
 	const verification = yield* verify({email: newEmail, passcode, userId})
 
+	const signOutAll = signOutAllSessions !== false
+
 	const db = yield* DB
 
-	return yield* db.transaction((tx) =>
-		Effect.gen(function* () {
-			/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or reset got there first */
-			yield* burnPasscode({
-				verification,
-				userId,
-				email: newEmail,
-				tx,
-			})
+	return yield* Effect.gen(function* () {
+		const sessionNonce = signOutAll ? yield* generateNonce() : null
 
-			/**
-			 * The lower(email) unique index is authoritative for taken addresses.
-			 * A race lost here surfaces as a generic error so callers cannot
-			 * enumerate which addresses are registered
-			 */
-			const [rowData] = yield* usersQueries.updateEmail({id: userId, email: newEmail}, tx).pipe(
-				Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
-					if (extractPgError(drizzleError) === 'UniqueViolation') return Effect.succeed([] as const)
+		return yield* retryTransientOrArchiveRace(
+			db.transaction((tx) =>
+				Effect.gen(function* () {
+					/** A revocation or identity change that committed after the read wins */
+					yield* assertSessionGeneration({
+						userId,
+						expectedSessionGeneration: user.sessionGeneration,
+						tx,
+					})
 
-					return Effect.fail(drizzleError)
+					/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or reset got there first */
+					yield* burnPasscode({
+						verification,
+						userId,
+						email: newEmail,
+						tx,
+					})
+
+					/**
+					 * The lower(email) unique index is authoritative for taken addresses.
+					 * A race lost here surfaces as a generic error so callers cannot
+					 * enumerate which addresses are registered
+					 */
+					const [rowData] = yield* usersQueries.updateEmail({id: userId, email: newEmail}, tx).pipe(
+						Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
+							if (extractPgError(drizzleError) === 'UniqueViolation')
+								return Effect.succeed([] as const)
+
+							return Effect.fail(drizzleError)
+						}),
+					)
+
+					if (!rowData)
+						return yield* opsFailure({
+							failureCause: 'EMAIL_UPDATE_FAILED',
+							userId,
+							failedCredential: newEmail,
+							rateAllowance: 6,
+							message: GENERIC_AUTH_FAILURE_MESSAGE,
+						})
+
+					/**
+					 * Identity changed: bump the generation so a sign-in that verified the
+					 * old address before this commit cannot insert a session afterwards,
+					 * then, when requested, revoke every existing session and reissue this
+					 * device
+					 */
+					const [generation] = yield* usersQueries.incrementSessionGeneration({id: userId}, tx)
+
+					if (!generation)
+						return yield* Effect.die(new Error('Problem incrementing session generation'))
+
+					const reissued = sessionNonce
+						? yield* reissueSession(
+								{
+									userId,
+									expectedSessionGeneration: generation.sessionGeneration,
+									ipAddress,
+									userAgent,
+									country,
+									city,
+									region,
+									...sessionNonce,
+								},
+								tx,
+							)
+						: null
+
+					/**
+					 * Notify the OLD address as a side-effect so a takeover victim learns
+					 * the account moved. Don't fail the operation on missend, but log it
+					 */
+					yield* Effect.gen(function* () {
+						const {send, appUrl} = yield* EmailService
+
+						const {html, text, subject} = yield* Effect.tryPromise({
+							try: () =>
+								renderEmailChangeConfirmation({
+									appUrl,
+									ipAddress,
+									occurredAt: rowData.updatedAt,
+									country,
+									city,
+									region,
+									timezone,
+									device: formatUserAgent(userAgent),
+								}),
+							catch: (cause) =>
+								new EmailRenderError({
+									message: cause instanceof Error ? cause.message : String(cause),
+								}),
+						})
+
+						yield* send({to: user.email, subject, html, text})
+					}).pipe(
+						Effect.ignore({log: true, message: 'Failed to dispatch the email change confirmation'}),
+					)
+
+					return {
+						email: rowData.email,
+						reissued,
+						signOutAllSessions: signOutAll,
+						logging: {meta: {signOutAllSessions: signOutAll}},
+					}
 				}),
-			)
-
-			if (!rowData)
-				return yield* opsFailure({
-					failureCause: 'EMAIL_UPDATE_FAILED',
+			),
+		).pipe(
+			Effect.catchTag('SessionGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'SESSION_GENERATION_CHANGED',
 					userId,
-					failedCredential: newEmail,
-					rateAllowance: 6,
+					rateAllowance: Infinity,
 					message: GENERIC_AUTH_FAILURE_MESSAGE,
-				})
-
-			/**
-			 * Identity changed: bump the generation so a sign-in that verified the
-			 * old address before this commit cannot insert a session afterwards.
-			 * Existing sessions are untouched; revoking them is a separate policy
-			 */
-			yield* usersQueries.incrementSessionGeneration({id: userId}, tx)
-
-			/**
-			 * Notify the OLD address as a side-effect so a takeover victim learns
-			 * the account moved. Don't fail the operation on missend, but log it
-			 */
-			yield* Effect.gen(function* () {
-				const {send, appUrl} = yield* EmailService
-
-				const {html, text, subject} = yield* Effect.tryPromise({
-					try: () =>
-						renderEmailChangeConfirmation({
-							appUrl,
-							ipAddress,
-							occurredAt: rowData.updatedAt,
-							country,
-							city,
-							region,
-							timezone,
-							device: formatUserAgent(userAgent),
-						}),
-					catch: (cause) =>
-						new EmailRenderError({
-							message: cause instanceof Error ? cause.message : String(cause),
-						}),
-				})
-
-				yield* send({to: user.email, subject, html, text})
-			}).pipe(
-				Effect.ignore({log: true, message: 'Failed to dispatch the email change confirmation'}),
-			)
-
-			return {email: rowData.email}
-		}).pipe(
-			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(HashingStub.layer(userId)),
-		),
+				}),
+			),
+		)
+	}).pipe(
+		// oxlint-disable-next-line effecttsgo/strict-effect-provide
+		Effect.provide(HashingStub.layer(userId)),
 	)
 })
 
