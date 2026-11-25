@@ -188,7 +188,7 @@ The repo has some automated processes designed to make development easier. But t
 
 **On a server start.** Starting the dev server or starting a new agent server reinstalls dependencies first, so switching branches or pulling never leaves the checkout broken. Reusing a running server skips that check.
 
-**On a build.** `vite build` runs `vite-imagetools` and `sharp` over every `?responsive` image import and emits AVIF variants as static assets. Native `sharp` must be able to run where the build runs; it never ships to the Worker.
+**On a build.** A production build runs `vite-imagetools` and `sharp` over every `?responsive` image import and emits AVIF variants as static assets. Native `sharp` must be able to run where the build runs; it never ships to the Worker.
 
 **Config files beat exports.** The dev server and the database scripts load `.env.development` then `.env.local`, and the files win over anything exported in the shell, with `.env.local` winning between the two. `branch-env` owns the per-worktree values there, like `DATABASE_URL`, ports, and mail URLs. Anything else you add survives beside them. So a `DATABASE_URL` exported from another checkout never leaks across, and overrides belong in `.env.local`, never in exports. The one exception is the `archive-old-activities` cron job, which reads an exported `DATABASE_URL` first because production has no files.
 
@@ -210,7 +210,7 @@ Example prompts for agents:
 
 ### Static images
 
-Committed images are optimized during `vite build` by `vite-imagetools` and `sharp`. AVIF is the only output format; quality defaults to 55 and can be set per image. JPEG, PNG, and WebP work as sources; animated GIFs are flattened to a still frame.
+Committed images are optimized during the production build by `vite-imagetools` and `sharp`. AVIF is the only output format; quality defaults to 55 and can be set per image. JPEG, PNG, and WebP work as sources; animated GIFs are flattened to a still frame.
 
 Put shared images in `src/assets/images/<domain>/` and page- or component-private images in a `-images/` folder beside the owner. Import with the `?responsive` marker:
 
@@ -273,7 +273,7 @@ Before deploying:
 
 - **Rotate token secret sets when this release changes token derivation.** Any deploy that changes a token’s HKDF `info` string, payload shape, or a secret value under an existing `kid` must rotate the affected sets to a new `kid` and remove the old `kid` in the same deploy. Keeping the old `kid` charges stale access, refresh-entry, and Anon tokens as invalid credentials (an unreadable grace token is not charged), which can ban a shared NAT and block sign-in. Verify a pre-deploy token lands in the `unknown-kid` rotation path.
 - **Keep auth and Anon cookies host-only unless you need subdomain sharing.** Production sets `__Host-Http-` cookies: `Secure`, `HttpOnly`, `Path=/`, and no `Domain`, so the browser sends them only to the exact host. Do not set `VITE_COOKIE_DOMAIN` in the production build for this default; development does not need it. Setting it opts into `__Http-` cookies with that `Domain`; every subdomain under it can then set the cookie, so only do that when every subdomain is fully trusted. A sibling subdomain can also force a logout by setting a foreign refresh cookie; treat that as accepted denial of service, not account takeover. Keep untrusted content on a different registrable domain, or use a dedicated auth host with a short-lived exchange token instead of a shared cookie. The first deployment has no auth cookies to migrate: the build setting chooses the mode. Changing it later renames the cookies, so existing sessions sign out and Anon identities reset.
-- **Trust the client IP.** The request boundary reads `cf-connecting-ip`, which Cloudflare overwrites, then the runtime socket address. The socket fallback assumes a directly exposed Node process: behind a local proxy it is the proxy’s address, so a proxied deployment must supply `cf-connecting-ip` until the per-platform source setting lands. Production rejects the request with 503 when neither yields a valid client IP rather than inventing one; development and preview builds fall back to loopback so the app stays usable.
+- **Trust the client IP.** The request boundary reads `cf-connecting-ip`, which Cloudflare overwrites, then the runtime socket address. The socket fallback assumes a directly exposed Node process: behind a local proxy it is the proxy’s address, so a proxied deployment must supply `cf-connecting-ip` until the per-platform source setting lands. Production rejects the request with 503 when neither yields a valid client IP rather than inventing one; development falls back to loopback so the app stays usable.
 
 Email needs two values in the deployed Worker environment:
 

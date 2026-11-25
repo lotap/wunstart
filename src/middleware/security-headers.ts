@@ -3,16 +3,16 @@ import {randomBytes} from 'node:crypto'
 import {createMiddleware} from '@tanstack/react-start'
 import {getRequestProtocol, setResponseHeader} from '@tanstack/react-start/server'
 
-/** A production bundle, including `build:preview`; it selects the nonce policy. */
+/** A production bundle selects the nonce policy. */
 const nonceCsp = import.meta.env.PROD
 
-/** Only a deployed server enforces TLS; `build:preview` runs locally with `MODE=development`. */
+/** Only a deployed server enforces TLS; `alchemy dev` runs with `MODE=development`. */
 const deployedServer = import.meta.env.MODE === 'production'
 
 /**
  * A loopback host never owns TLS, so redirecting it dead-ends the browser. This
- * covers a production-mode build served locally (a bare `vite preview`, a
- * container) as well as the dev forwarder.
+ * covers a deployed Worker reached through a local proxy as well as the dev
+ * forwarder.
  */
 const isLoopbackHost = (url: URL) => {
 	const host = url.hostname
@@ -53,7 +53,7 @@ const developmentCsp = [
  * (`router.options.ssr.nonce`), including the inline hydration payload.
  * `'self'` stays as the fallback for browsers without nonce support.
  */
-const productionCsp = (nonce: string) =>
+const productionCsp = (nonce: string, upgradeInsecureRequests: boolean) =>
 	[
 		"default-src 'self'",
 		`script-src 'self' 'nonce-${nonce}'`,
@@ -65,9 +65,9 @@ const productionCsp = (nonce: string) =>
 		"object-src 'none'",
 		"frame-ancestors 'none'",
 		"form-action 'self'",
-		// A locally served production bundle runs over HTTP; upgrading its assets
-		// would point the browser at a TLS listener that does not exist.
-		...(deployedServer ? ['upgrade-insecure-requests'] : []),
+		// A loopback request never receives the redirect above, so upgrading its
+		// assets would point the browser at a TLS listener that does not exist.
+		...(upgradeInsecureRequests ? ['upgrade-insecure-requests'] : []),
 	].join('; ')
 
 /**
@@ -89,8 +89,8 @@ export const securityHeaders = createMiddleware().server(({next, request, handle
 	 * the browser cap and omits `includeSubDomains`/`preload`: whether sibling
 	 * subdomains are HTTPS-only is a zone decision, not the app’s.
 	 *
-	 * Only a deployed server sends it, and never for loopback: a local HTTPS
-	 * preview must not pin `localhost` in the browser’s HSTS store.
+	 * Only a deployed server sends it, and never for loopback: a loopback
+	 * request must not pin `localhost` in the browser’s HSTS store.
 	 */
 	if (deployedServer && https && !loopback) {
 		setResponseHeader('Strict-Transport-Security', 'max-age=15552000')
@@ -124,7 +124,7 @@ export const securityHeaders = createMiddleware().server(({next, request, handle
 
 	if (nonceCsp) {
 		const nonce = randomBytes(16).toString('base64')
-		setResponseHeader('Content-Security-Policy', productionCsp(nonce))
+		setResponseHeader('Content-Security-Policy', productionCsp(nonce, deployedServer && !loopback))
 
 		return next({context: {nonce}})
 	}

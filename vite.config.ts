@@ -166,7 +166,7 @@ const config = defineConfig(({command, mode}) => {
 		}
 	}
 
-	// The port only matters for the dev server and preview; builds ignore it.
+	// The port only matters for the dev server; builds ignore it.
 	if (command !== 'serve') return base(createPlugins(excludeDevRoutes), excludeDevRoutes)
 
 	const {port} = serveTarget()
@@ -174,7 +174,6 @@ const config = defineConfig(({command, mode}) => {
 	return {
 		...base(createPlugins(excludeDevRoutes), excludeDevRoutes),
 		server: {watch: {ignored: ['**/.tmp/**']}, port, strictPort: true},
-		preview: {port, strictPort: true},
 	}
 })
 

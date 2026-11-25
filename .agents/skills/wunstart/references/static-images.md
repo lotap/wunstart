@@ -102,8 +102,8 @@ Keep `sizes` independent from the ladder. The ladder decides which files exist; 
 
 ## Build
 
-- `vite-imagetools` is a dev dependency; `sharp` is native and runs during `vite build`. In dev, the full variant set for an image is generated when its module first loads, not one variant per request.
-- `bunx tsc --noEmit` does not validate a `?responsive` path: the wildcard declarations in `vite-env.d.ts` match any specifier. Open the page or run `bun run build` after moving an image.
+- `vite-imagetools` is a dev dependency; `sharp` is native and runs during the production build. In dev, the full variant set for an image is generated when its module first loads, not one variant per request.
+- `bunx tsc --noEmit` does not validate a `?responsive` path: the wildcard declarations in `vite-env.d.ts` match any specifier. Open the page in development, or run the Alchemy production build after moving an image.
 - Build and deploy where native `sharp` can execute. Never move image processing into the Worker runtime.
 - Generated files are content-hash cached in `node_modules/.cache/imagetools`.
 - AVIF only, enforced by the directive allowlist. There is no WebP or JPEG fallback.
