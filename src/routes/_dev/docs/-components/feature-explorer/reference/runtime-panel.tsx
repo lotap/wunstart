@@ -50,7 +50,7 @@ export function RuntimePanel() {
 
 			<PanelSection id="worker-entry" title="Worker entry">
 				<Prose>
-					<InlineCode>src/server.ts</InlineCode> is the Worker entry declared by the Alchemy
+					<InlineCode>src/server.ts</InlineCode> is the Worker entry declared by the Alchemy{' '}
 					<InlineCode>Website.Vite</InlineCode> (<InlineCode>main</InlineCode>). It re-exports the
 					hasher Durable Object and exports the Start fetch handler plus a scheduled cron. The daily
 					job runs at 06:30 UTC: it archives activities past the retention window and deletes
@@ -70,7 +70,8 @@ export function RuntimePanel() {
 
 			<PanelSection id="runtime-bindings" title="Bindings and secrets">
 				<Prose>
-					Bindings come from <InlineCode>src/infra/website.ts</InlineCode> and the email seam;
+					Bindings come from <InlineCode>src/infra/website.ts</InlineCode>,{' '}
+					<InlineCode>src/infra/hyperdrive.ts</InlineCode>, and the email seam;{' '}
 					<InlineCode>src/env.d.ts</InlineCode> types them for{' '}
 					<InlineCode>cloudflare:workers</InlineCode>.
 				</Prose>

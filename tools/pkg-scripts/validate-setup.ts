@@ -401,14 +401,6 @@ function checkNames(pm: Pm | null): CheckResult {
 	return {name: 'names', status: 'ok', detail: `app name is ${pkgName}`, hint: ''}
 }
 
-/**
- * Dev-port checks: vite.config.ts throws without DEV_PORT (human) or
- * AGENT_DEV_PORT (agent), using the same present + integer + 1–65535 rule,
- * so a worktree whose .env.local predates the feature fails dev with no
- * other signal. Setup writes both values, so failures point back at
- * branch-env. The human port may never enter the agent range: that boundary
- * is what keeps agent cleanup away from human servers.
- */
 function checkAlchemy(env: Map<string, string>, pm: Pm | null): CheckResult {
 	const cli = join(ROOT, 'node_modules', '.bin', 'alchemy')
 
@@ -445,6 +437,14 @@ function checkAlchemy(env: Map<string, string>, pm: Pm | null): CheckResult {
 	return {name: 'alchemy', status: 'ok', detail: `stage ${stage}`, hint: ''}
 }
 
+/**
+ * Dev-port checks: vite.config.ts throws without DEV_PORT (human) or
+ * AGENT_DEV_PORT (agent), using the same present + integer + 1–65535 rule,
+ * so a worktree whose .env.local predates the feature fails dev with no
+ * other signal. Setup writes both values, so failures point back at
+ * branch-env. The human port may never enter the agent range: that boundary
+ * is what keeps agent cleanup away from human servers.
+ */
 function checkDevPort(env: Map<string, string>, pm: Pm | null): CheckResult {
 	const raw: string | undefined = env.get('DEV_PORT')
 

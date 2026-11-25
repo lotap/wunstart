@@ -109,8 +109,9 @@ registry's `satisfies` types make a missing sender or env map a compile error.
 parses `kid:secret` pairs, and rejects a pair committed to `.env.development`
 (including `access:access`, `foo:bar`, and `key-id:random-secret`), a pair
 shared across sets, a set equal to the committed value, and a secret shorter
-than 32 bytes. `bun run generate-secrets` emits `randomBytes(32)` values per
-purpose; dev is exempt because `.env.development` intentionally shares pairs.
+than 32 bytes. `bun run generate-secrets --out .env.production.local` emits
+`randomBytes(32)` values per purpose; dev is exempt because `.env.development`
+intentionally shares pairs.
 
 ## Website and guards
 

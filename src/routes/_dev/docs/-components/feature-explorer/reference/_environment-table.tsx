@@ -12,9 +12,11 @@ const environmentGroups: Array<{
 				name: 'DATABASE_URL',
 				description: (
 					<>
-						Required. Postgres connection string. <InlineCode>branch-env</InlineCode> writes the
-						branch database URL to <InlineCode>.env.local</InlineCode>; trunk uses the committed
-						URL.
+						Dev and local tooling. Postgres connection string; <InlineCode>branch-env</InlineCode>{' '}
+						writes the branch database URL to <InlineCode>.env.local</InlineCode>, and trunk uses
+						the committed URL. A deployed Worker gets its connection from the managed role:{' '}
+						<InlineCode>HYPERDRIVE</InlineCode> when enabled, otherwise a bound{' '}
+						<InlineCode>DATABASE_URL</InlineCode>.
 					</>
 				),
 			},

@@ -1,8 +1,7 @@
 import {defineConfig} from 'vitest/config'
 
-// Linter-only runner. The root vite.config.ts loads the Cloudflare plugin,
-// which rejects vitest's ssr.resolve.external list at startup (pre-existing,
-// same on trunk) — so rule tests run here instead, without that plugin.
+// Linter-only runner. Rule tests exercise oxlint, not the app bundle, so they
+// run on a minimal config rather than the app's Vite pipeline.
 export default defineConfig({
 	test: {
 		globals: true,
