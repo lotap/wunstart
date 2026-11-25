@@ -128,25 +128,36 @@ function shutdown(code = 0): void {
 	watcher?.close()
 	proxy?.close()
 
-	if (child.pid !== undefined) {
-		try {
-			process.kill(-child.pid, 'SIGTERM')
-		} catch {
-			child.kill('SIGTERM')
-		}
+	const pid = child.pid
 
-		setTimeout(() => {
-			if (child.pid === undefined) return
-
-			try {
-				process.kill(-child.pid, 'SIGKILL')
-			} catch {
-				// Already gone.
-			}
-		}, SHUTDOWN_TIMEOUT_MS).unref()
+	if (pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+		process.exit(code)
 	}
 
-	setTimeout(() => process.exit(code), 100).unref()
+	try {
+		process.kill(-pid, 'SIGTERM')
+	} catch {
+		child.kill('SIGTERM')
+	}
+
+	const forceTimer = setTimeout(() => {
+		try {
+			process.kill(-pid, 'SIGKILL')
+		} catch {
+			// Already gone.
+		}
+	}, SHUTDOWN_TIMEOUT_MS)
+
+	forceTimer.unref()
+
+	child.once('exit', () => {
+		clearTimeout(forceTimer)
+		process.exit(code)
+	})
+
+	// The child handle keeps the loop alive until `exit`; this bound only covers
+	// a kill that reports success while the process group refuses to die.
+	setTimeout(() => process.exit(code), SHUTDOWN_TIMEOUT_MS + 1_000).unref()
 }
 
 function resetIdle(): void {

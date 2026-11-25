@@ -94,10 +94,10 @@ async function freePort(start: number, reserved: ReadonlySet<number>): Promise<n
 }
 
 /**
- * First agent port at or after start without a listener or a live agent Vite
- * process, wrapping inside the agent range. Agent ports are shared per branch,
- * so the window is the whole 100-wide range: a full tail wraps to the front
- * instead of scanning past :3199.
+ * First agent port at or after start without a listener or a live agent
+ * forwarder process, wrapping inside the agent range. Agent ports are shared
+ * per branch, so the window is the whole 100-wide range: a full tail wraps to
+ * the front instead of scanning past :3199.
  */
 async function freeAgentPort(start: number, blocked: ReadonlySet<number>): Promise<number | null> {
 	const normalized: number =
@@ -203,13 +203,13 @@ function processCommand(pid: number): string {
 	return tryCapture('ps', ['-ww', '-p', String(pid), '-o', 'command=']) ?? ''
 }
 
-/** Mirror of agent-dev.sh's Vite executable check. */
-function isViteCommand(command: string): boolean {
-	return /(^|\/)vite\.js($|\s)|\/\.bin\/vite($|\s)|\/vite\/bin\/vite($|\s)/.test(command)
+/** Mirror of agent-dev.sh's dev-forward check. */
+function isDevForwardCommand(command: string): boolean {
+	return /dev-forward\.ts(?:\s|$)/.test(command)
 }
 
-function isViteProcess(pid: number): boolean {
-	return isViteCommand(processCommand(pid))
+function isDevForwardProcess(pid: number): boolean {
+	return isDevForwardCommand(processCommand(pid))
 }
 
 /**
@@ -254,11 +254,11 @@ function processEnv(pid: number): Map<string, string> | null {
 }
 
 /**
- * Agent Vite ports that still have a process, including a wedged one that
- * lost its listener. freeAgentPort treats these as taken so branch-env does
- * not write a port that agent-dev will refuse to start on.
+ * Agent server ports that still have a forwarder process, including a wedged
+ * one that lost its listener. freeAgentPort treats these as taken so branch-env
+ * does not write a port that agent-dev will refuse to start on.
  */
-function agentVitePortsInUse(): Set<number> {
+function agentServerPortsInUse(): Set<number> {
 	const ports = new Set<number>()
 	const out: string | null = tryCapture('ps', ['-axww', '-o', 'pid=,command='])
 
@@ -282,7 +282,7 @@ function agentVitePortsInUse(): Set<number> {
 
 		const pid: number = Number(pidRaw)
 
-		if (!Number.isInteger(pid) || pid <= 0 || !isViteCommand(command)) {
+		if (!Number.isInteger(pid) || pid <= 0 || !isDevForwardCommand(command)) {
 			continue
 		}
 
@@ -325,7 +325,7 @@ function databaseName(url: string): string | null {
 
 /**
  * A stored agent port is reusable only when every listener is this
- * worktree's shared agent Vite for the branch's database *and* connection
+ * worktree's shared agent forwarder for the branch's database *and* connection
  * URL. A host/port/credential change with the same database name must not
  * adopt a server still talking to the old endpoint.
  */
@@ -337,7 +337,7 @@ function isReusableAgentServer(port: number, dbWant: string, dbUrlWant: string):
 	}
 
 	return pids.every((pid) => {
-		if (!belongsToRoot(processCwd(pid)) || !isViteProcess(pid)) {
+		if (!belongsToRoot(processCwd(pid)) || !isDevForwardProcess(pid)) {
 			return false
 		}
 
@@ -368,7 +368,7 @@ type AgentScanInputs = {
 
 export async function scanAgentPort(inputs: AgentScanInputs): Promise<AgentProbe> {
 	const {agentDevPortWant, dbUrlWant, dbWant, ownAgentDevPort} = inputs
-	const blocked: ReadonlySet<number> = agentVitePortsInUse()
+	const blocked: ReadonlySet<number> = agentServerPortsInUse()
 
 	if (
 		ownAgentDevPort !== null &&
@@ -686,7 +686,7 @@ export async function scanClaimedPorts(inputs: ScanInputs): Promise<ScannedPorts
 
 	if (agentProbeResult.storedBlocked && ownAgentDevPort !== null) {
 		warn(
-			`stored agent dev port :${ownAgentDevPort} is held by an agent Vite process — using :${agentDevPort} instead; ask a human to run: sh tools/pkg-scripts/agent-dev.sh stop-all`,
+			`stored agent dev port :${ownAgentDevPort} is held by an agent server process — using :${agentDevPort} instead; ask a human to run: sh tools/pkg-scripts/agent-dev.sh stop-all`,
 		)
 	} else if (agentDevPort !== agentDevPortWant) {
 		if (agentProbeResult.kept) {
