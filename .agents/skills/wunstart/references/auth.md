@@ -4,9 +4,9 @@ Strategy, rotation, eviction posture, email-service and sudo-lease invariants ar
 
 ## Sudo-gated actions
 
-`useHasSudo()` gate + lazy `ReverifyDrawer` inside `AsyncBoundary` (see `remove-account.tsx`); the server fn's op rejects stale verification (`STALE_VERIFICATION` → re-verify first, see `remove-user.ts`). Lifecycle: provider holds the `sudoExpiresAt` timestamp as state (seeded from auth context) with a timer clearing it at expiry; a successful reverify sets a fresh timestamp via `setSudoExpiresAt`. Provider placement: see `references/app.md` routes.
+`SudoGate` (`_sudo-gate.tsx`) wraps the `useHasSudo()` gate and lazy `ReverifyDrawer` inside `AsyncBoundary`; password change, email change, and account removal use it. The server fn's op rejects stale verification (`STALE_VERIFICATION` → re-verify first, see `remove-user.ts`). Lifecycle: provider holds the `sudoExpiresAt` timestamp as state (seeded from auth context) with a timer clearing it at expiry; a successful reverify sets a fresh timestamp via `setSudoExpiresAt`. Provider placement: see `references/app.md` routes.
 
-The read-only email lookup is the sudo-only exception: Settings renders it without paying a session lookup (the wunshot auth contract owns the lease rationale). The password-change drawer defaults `signOutAllSessions` off: passwordless-first users often set a password for the first time, and default-on would sign them out of the current device.
+The read-only email lookup is the sudo-only exception: Settings renders it without paying a session lookup (the wunshot auth contract owns the lease rationale). The password-change and email-change drawers both default `signOutAllSessions` on; clearing it keeps the other sessions, and a first-time password set leaves sessions live.
 
 ## Sessions list, no per-session revoke
 

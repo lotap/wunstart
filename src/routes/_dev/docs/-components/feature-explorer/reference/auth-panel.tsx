@@ -127,11 +127,11 @@ const passwordChangeChart = `flowchart LR
   changeOp -->|"sudo lease · stale fails"| sudo{"sudoExpiresAt"}
   changeOp -->|"update hash"| users
   changeOp -->|"hash new password"| hash
-  changeOp -->|"optional: archive all"| sessionArchive
-  changeOp -->|"optional: anon token"| anon[/"anon cookie"/]
+  changeOp -->|"signOutAll · archive all"| sessionArchive
+  changeOp -->|"reissue current · access JWE"| access
   changeOp -->|"confirm"| mail{{"EmailService"}}
   changeOp -->|"log"| logs
-  changeFn -.->|"read sudo · optionally clear auth · set anon"| access`
+  changeFn -.->|"reissued pair · fresh sudo"| access`
 
 const authFlows: FeatureFlow[] = [
 	{
@@ -242,7 +242,7 @@ const authFlows: FeatureFlow[] = [
 		models: ['users', 'sessions', 'sessions_archive', 'activities', 'bans'],
 		charts: [{source: passwordChangeChart}],
 		notes: [
-			'Requires a fresh sudo verification. Optionally archives every session and sends a confirmation email.',
+			'Requires a fresh sudo verification. Password change on an existing password signs out other sessions and reissues this device by default; unchecking the option keeps them, and a first-time set leaves sessions live. Sends a confirmation email.',
 			'Stale sudo fails before any update; new passwords are strength-checked in the handler.',
 		],
 	},
@@ -386,7 +386,9 @@ export function AuthPanel() {
 						Each User carries a monotonic generation that password change, email change, and
 						sign-out-all bump. Session creation locks the User row and re-checks the generation the
 						caller observed, so a verified sign-in cannot insert a session after those ops commit.
-						Reverify runs the same check before minting sudo.
+						Reverify runs the same check before minting sudo. Password change on an existing
+						password and email change also sign out other sessions and reissue the current device by
+						default; unchecking the option, or a first-time password set, leaves sessions live.
 					</PanelRow>
 					<PanelRow label="cookies">
 						<InlineCode>access</InlineCode>, <InlineCode>refresh</InlineCode>, and{' '}
