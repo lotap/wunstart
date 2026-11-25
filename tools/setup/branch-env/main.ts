@@ -276,7 +276,6 @@ async function main(): Promise<void> {
 		}
 
 		managedOverrides.set('ALCHEMY_STAGE', `dev_${dbWant}`)
-		managedOverrides.set('EMAIL_FROM', 'noreply@wunstart.com')
 		managedOverrides.set('DEV_PORT', String(devPort))
 		managedOverrides.set('AGENT_DEV_PORT', String(agentDevPort))
 		/**

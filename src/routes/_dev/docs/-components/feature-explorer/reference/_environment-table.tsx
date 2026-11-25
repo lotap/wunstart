@@ -120,9 +120,10 @@ const environmentGroups: Array<{
 				name: 'EMAIL_FROM',
 				description: (
 					<>
-						Required sender address. Development gets it from <InlineCode>.env.local</InlineCode>;
-						production exports it in the deploy shell. The template sender is rejected on deployed
-						stages.
+						Production requires a verified sender address, exported in the deploy shell; the
+						template sender is rejected on deployed stages. Development defaults to{' '}
+						<InlineCode>noreply@wunstart.com</InlineCode> and can be overridden in{' '}
+						<InlineCode>.env.local</InlineCode>.
 					</>
 				),
 			},

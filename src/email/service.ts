@@ -1,5 +1,7 @@
 import {Config, Context, Effect, Layer, Schema} from 'effect'
 
+import {TEMPLATE_EMAIL_FROM} from './transports/registry.ts'
+
 export type EmailMessage = {
 	to: string
 	subject: string
@@ -80,7 +82,7 @@ export class EmailConfig extends Context.Service<
 		EmailConfig,
 		Effect.gen(function* () {
 			return EmailConfig.of({
-				from: yield* Config.String('EMAIL_FROM').pipe(Config.withDefault('noreply@wunstart.com')),
+				from: yield* Config.String('EMAIL_FROM').pipe(Config.withDefault(TEMPLATE_EMAIL_FROM)),
 				appUrl: yield* Config.String('APP_URL').pipe(Config.withDefault('http://localhost:3000')),
 			})
 		}),

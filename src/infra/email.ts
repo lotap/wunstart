@@ -5,6 +5,7 @@ import * as Effect from 'effect/Effect'
 import {
 	devTransports,
 	emailDefaults,
+	TEMPLATE_EMAIL_FROM,
 	TRANSPORT_SLOTS,
 	transports,
 	type DevTransportName,
@@ -95,7 +96,14 @@ export const emailEnv = (input: {dev: boolean}) =>
 			)
 		}
 
-		const from = yield* Config.String('EMAIL_FROM')
+		const from = (yield* Config.String('EMAIL_FROM').pipe(
+			Config.withDefault(input.dev ? TEMPLATE_EMAIL_FROM : ''),
+		)).trim()
+
+		if (from === '') {
+			return yield* Effect.die(new Error('EMAIL_FROM is required'))
+		}
+
 		const providerValues: Partial<EmailProviderEnv> = {}
 
 		for (const name of selected) {
@@ -115,7 +123,7 @@ export const emailEnv = (input: {dev: boolean}) =>
 			Object.assign(providerValues, providerEnv[name])
 		}
 
-		if (!input.dev && from === 'noreply@wunstart.com') {
+		if (!input.dev && from === TEMPLATE_EMAIL_FROM) {
 			return yield* Effect.die(new Error('replace the template EMAIL_FROM outside dev'))
 		}
 

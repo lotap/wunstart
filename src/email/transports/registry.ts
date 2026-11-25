@@ -34,6 +34,11 @@ export const TRANSPORT_SLOTS = [
 
 export type TransportSlot = (typeof TRANSPORT_SLOTS)[number]['slot']
 
+/**
+ * Template sender used in development; deployed stages must replace it.
+ */
+export const TEMPLATE_EMAIL_FROM = 'noreply@wunstart.com'
+
 export const emailDefaults: Record<
 	'dev' | 'deployed',
 	Partial<Record<TransportSlot, DevTransportName | TransportName>>

@@ -94,8 +94,9 @@ the whole local `EmailService` and loads only in dev. `TRANSPORT_SLOTS` fixes th
 three env names; `emailDefaults` sets `mailpit` for dev and `sendemail` for
 deployed stages. `src/email/layer.ts` reads the slots in order, validates the
 names, and builds the chain; `src/infra/email.ts` binds the same registry plus
-each selected transport's declared secrets. `EMAIL_FROM` is required, is bound
-once, and rejects the template sender outside dev.
+each selected transport's declared secrets. `EMAIL_FROM` is bound once;
+deployed stages require it and reject the template sender, while dev defaults
+to the template.
 
 Add a transport in four places: the transport module, its `transports` entry,
 its sender in `layer.ts`, and its `providerEnv` line in `src/infra/email.ts`.

@@ -278,7 +278,7 @@ Before deploying:
 Email needs two values in the deployed Worker environment:
 
 - `APP_URL` — the public origin, for example `https://your-domain.com`. The stack derives it from the deployed Worker URL; in development the forwarder passes the public port. It resolves the wordmark and the sign-up address in account email.
-- `EMAIL_FROM` — a sender address verified for that domain. Export it in the deploy shell; development gets it from `.env.local`.
+- `EMAIL_FROM` — a sender address verified for that domain. Production exports it in the deploy shell and rejects the template sender; development defaults to `noreply@wunstart.com` and can be overridden in `.env.local`.
 
 The email transport slots (`EMAIL_TRANSPORT_PRIMARY`, `_SECONDARY`, `_TERTIARY`) select the fallback chain; the default is `sendemail` on production and Mailpit in development. See the deploy guide.
 
@@ -328,7 +328,7 @@ If a worktree already has its own Postgres container, `branch-env` reuses or res
 
 `branch-env` writes per-worktree overrides to the gitignored `.env.local`. The dev server, `db:*` scripts, and `validate-setup` read that file.
 
-`branch-env` manages `DATABASE_URL`, `DEV_PORT`, `AGENT_DEV_PORT`, `MAILPIT_URL`, `VITE_COOKIE_SUFFIX`, `ALCHEMY_STAGE`, and `EMAIL_FROM`. Other keys you add survive re-runs. Delete `.env.local` and re-run `branch-env` to regenerate the managed keys. The dev server uses `DEV_PORT`, `3000` by default. Agents use `AGENT_DEV_PORT`. A worktree created before agent-dev existed needs one `bun run branch-env` run to add `AGENT_DEV_PORT` and keep a valid `DEV_PORT` (invalid or agent-range values are repaired to `3000`). `validate-setup` reports the missing key.
+`branch-env` manages `DATABASE_URL`, `DEV_PORT`, `AGENT_DEV_PORT`, `MAILPIT_URL`, `VITE_COOKIE_SUFFIX`, and `ALCHEMY_STAGE`. Other keys you add — including `EMAIL_FROM` — survive re-runs. Delete `.env.local` and re-run `branch-env` to regenerate the managed keys. The dev server uses `DEV_PORT`, `3000` by default. Agents use `AGENT_DEV_PORT`. A worktree created before agent-dev existed needs one `bun run branch-env` run to add `AGENT_DEV_PORT` and keep a valid `DEV_PORT` (invalid or agent-range values are repaired to `3000`). `validate-setup` reports the missing key.
 
 When you finish the branch, follow Teardown below: stop this worktree’s agent servers, drop the database, then run `docker compose down`. Never pass `-v` when storage is shared. Then from `trunk`, remove the worktree with `git worktree remove <path>`. Find the path with `git worktree list`.
 

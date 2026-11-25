@@ -414,13 +414,12 @@ function checkAlchemy(env: Map<string, string>, pm: Pm | null): CheckResult {
 	}
 
 	const stage = env.get('ALCHEMY_STAGE')
-	const from = env.get('EMAIL_FROM')
 
-	if (stage === undefined || stage === '' || from === undefined || from === '') {
+	if (stage === undefined || stage === '') {
 		return {
 			name: 'alchemy',
 			status: 'fail',
-			detail: 'ALCHEMY_STAGE or EMAIL_FROM is missing from the dev env',
+			detail: 'ALCHEMY_STAGE is missing from the dev env',
 			hint: `write the managed keys: ${rerunHint(pm)}`,
 		}
 	}
