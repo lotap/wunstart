@@ -15,12 +15,15 @@ export function CheckboxField({
 	return (
 		<Field orientation="horizontal">
 			<Checkbox
+				className="cursor-pointer"
 				id={field.name}
 				checked={field.value ?? false}
 				onCheckedChange={(checked) => field.handleChange(checked)}
 			/>
 			<FieldContent>
-				<FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+				<FieldLabel className="cursor-pointer" htmlFor={field.name}>
+					{label}
+				</FieldLabel>
 				{description && <FieldDescription>{description}</FieldDescription>}
 			</FieldContent>
 		</Field>

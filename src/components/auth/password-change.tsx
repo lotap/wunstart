@@ -169,7 +169,7 @@ export function ChangePasswordForm({
 								<form.Field name="signOutAllSessions">
 									{(field) => (
 										<field.CheckboxField
-											label="Sign out other sessions"
+											label="Sign out of other sessions"
 											description="Other devices will need to sign in again. This device stays signed in."
 										/>
 									)}

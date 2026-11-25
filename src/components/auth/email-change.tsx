@@ -110,12 +110,15 @@ function SignOutAllSessionsField({
 	return (
 		<Field orientation="horizontal">
 			<Checkbox
+				className="cursor-pointer"
 				id="email-change-sign-out-all"
 				checked={checked}
 				onCheckedChange={onCheckedChange}
 			/>
 			<FieldContent>
-				<FieldLabel htmlFor="email-change-sign-out-all">Sign out other sessions</FieldLabel>
+				<FieldLabel className="cursor-pointer" htmlFor="email-change-sign-out-all">
+					Sign out of other sessions
+				</FieldLabel>
 				<FieldDescription>
 					Other devices will need to sign in again. This device stays signed in.
 				</FieldDescription>
