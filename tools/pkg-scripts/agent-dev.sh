@@ -55,7 +55,7 @@ HTTP request or file change (AGENT_DEV_IDLE_MS overrides the window).
 database stay shared. Use a temporary worktree for real isolation.
 
 Env: AGENT_DEV_MAX_SERVERS (default 4), AGENT_DEV_IDLE_MS (default 900000),
-AGENT_DEV_HEALTH_TRIES (default 60; HTTP health wait per start or reuse).
+AGENT_DEV_HEALTH_TRIES (default 60; startup wait per start or reuse).
 EOF
 }
 
@@ -427,6 +427,10 @@ start_dev() {
 	start_port=$1
 	start_log=$2
 	STARTED_PID=
+
+	# A previous hard-killed dev server leaves workerd reparented to PID 1;
+	# clear that leak before adding another server.
+	stop_orphan_workerd
 
 	# A live forwarder without a listener can be a concurrent start that has
 	# not bound yet, not a wedge. Wait on the same health budget a start gets;
