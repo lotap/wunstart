@@ -17,5 +17,8 @@ __unconfig*
 todos.json
 .tmp/
 
+# Local planning notes
+/plans/
+
 # Rust build artifacts
 crates/*/target/
