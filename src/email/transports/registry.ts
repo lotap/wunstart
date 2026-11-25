@@ -20,15 +20,6 @@ export type TransportName = keyof typeof transports
 
 export type DevTransportName = keyof typeof devTransports
 
-// SAFETY: Object.keys of a non-empty literal object returns exactly its keys.
-export const transportNames = Object.keys(transports) as [TransportName, ...TransportName[]]
-
-// SAFETY: same, for the dev-only group.
-export const devTransportNames = Object.keys(devTransports) as [
-	DevTransportName,
-	...DevTransportName[],
-]
-
 /**
  * Fixed selection slots. Workers env is static, so this is a constant, not a
  * discovery mechanism: a fourth slot is one entry here plus one binding in

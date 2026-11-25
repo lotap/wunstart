@@ -81,7 +81,6 @@ export const buildWebsite = (input: {
 		const env = dev
 			? {
 					...baseEnv,
-					VITE_COOKIE_SUFFIX: Config.String('VITE_COOKIE_SUFFIX'),
 					// The Worker reads MAILPIT_URL through Config; without this
 					// binding it falls back to :8025 instead of the branch port.
 					MAILPIT_URL: Config.String('MAILPIT_URL'),
@@ -103,8 +102,6 @@ export const buildWebsite = (input: {
 		})
 	})
 
-export type WebsiteResource = Effect.Success<ReturnType<typeof buildWebsite>>
-
 /**
  * The Worker's env as `cloudflare:workers` exposes it. The three stage shapes
  * (dev, prod with Hyperdrive, prod without) share one object type so the
@@ -119,6 +116,5 @@ export type WebsiteEnv = EmailRuntimeEnv & {
 	REFRESH_TOKEN_SECRETS: string
 	REFRESH_GRACE_TOKEN_SECRETS: string
 	APP_URL: string
-	VITE_COOKIE_SUFFIX?: string
 	MAILPIT_URL?: string
 }
