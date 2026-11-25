@@ -4,6 +4,8 @@ import {join} from 'node:path'
 
 import {Config, Effect, Redacted} from 'effect'
 
+import {parseTokenSecrets} from '#/lib/token-secrets.ts'
+
 /**
  * Deploy-time token-secret checks. These never run in app code: `.env.development`
  * intentionally shares pairs so local tokens stay stable, and only a deployed
@@ -22,45 +24,23 @@ type TokenSecretName = (typeof TOKEN_SECRET_NAMES)[number]
 const COMMITTED_DEV_SECRETS = new Set(['access', 'bar', 'random-secret'])
 
 /**
- * Matches the `randomBytes(32)` output of `bun run generate-secrets`. Length is
- * not entropy: this only rejects a short value, and only the generator
- * guarantees randomness.
+ * Matches the `randomBytes(32)` output of
+ * `bun run generate-secrets --out <path>`. Length is not entropy: this only
+ * rejects a short value, and only the generator guarantees randomness.
  */
 const MIN_SECRET_BYTES = 32
 
 const DEV_ENV_PATH = join(import.meta.dirname, '..', '..', '.env.development')
 
-type TokenPair = {readonly kid: string; readonly secret: string}
-
 const fail = (message: string) => Effect.die(new Error(message))
 
 const parsePairs = (name: TokenSecretName, value: string) =>
 	Effect.gen(function* () {
-		const pairs: TokenPair[] = []
+		const parsed = parseTokenSecrets(value)
 
-		for (const [index, entry] of value.split(',').entries()) {
-			const trimmed = entry.trim()
+		if (!parsed.ok) return yield* fail(`${name} ${parsed.message}`)
 
-			if (trimmed === '') continue
-
-			const separator = trimmed.indexOf(':')
-			const kid = separator === -1 ? '' : trimmed.slice(0, separator).trim()
-			const secret = separator === -1 ? '' : trimmed.slice(separator + 1)
-
-			if (kid === '' || secret === '' || secret.includes(':')) {
-				return yield* fail(
-					`${name} contains a malformed pair at entry ${index + 1}; expected kid:secret with non-empty parts`,
-				)
-			}
-
-			pairs.push({kid, secret})
-		}
-
-		if (pairs.length === 0) {
-			return yield* fail(`${name} has no kid:secret pairs`)
-		}
-
-		return pairs
+		return parsed.pairs
 	})
 
 /**
@@ -121,7 +101,7 @@ export const assertDistinctTokenSecrets = Effect.gen(function* () {
 
 			if (Buffer.byteLength(pair.secret, 'utf8') < MIN_SECRET_BYTES) {
 				return yield* fail(
-					`${name} pair ${pair.kid} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets`,
+					`${name} pair ${pair.kid} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local`,
 				)
 			}
 

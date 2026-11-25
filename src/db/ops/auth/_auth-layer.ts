@@ -1,31 +1,28 @@
 import {Config, ConfigProvider, Context, Effect, Layer, Redacted} from 'effect'
 
+import {parseTokenSecrets} from '#/lib/token-secrets.ts'
+
 type ParsedSecrets = {
 	readonly secretsEntries: [id: string, secret: Redacted.Redacted][]
 	readonly secretsMap: Map<string, Redacted.Redacted>
 }
 
 function parseSecrets(secretPairsList: string) {
-	const pairs = secretPairsList.split(',')
+	const parsed = parseTokenSecrets(secretPairsList)
+
+	if (!parsed.ok)
+		/** Misconfigured secrets should prevent the app from starting */
+		return Effect.fail(
+			new Config.ConfigError(new ConfigProvider.SourceError({message: parsed.message})),
+		)
+
 	const secretsEntries: [string, Redacted.Redacted][] = []
 	const secretsMap = new Map<string, Redacted.Redacted>()
 
-	for (const pair of pairs) {
-		const [id, secret, ...rest] = pair.split(':')
-
-		if (!id || !secret || rest.length > 0)
-			/** Misconfigured secrets should prevent the app from starting */
-			return Effect.fail(
-				new Config.ConfigError(
-					new ConfigProvider.SourceError({
-						message: 'must be in `id:secret` format with exactly one colon and non-empty parts',
-					}),
-				),
-			)
-
+	for (const {kid, secret} of parsed.pairs) {
 		const redacted = Redacted.make(secret)
-		secretsEntries.push([id, redacted])
-		secretsMap.set(id, redacted)
+		secretsEntries.push([kid, redacted])
+		secretsMap.set(kid, redacted)
 	}
 
 	return Effect.succeed({secretsEntries, secretsMap})
