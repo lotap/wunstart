@@ -1,11 +1,9 @@
 import {Drawer as DrawerPrimitive} from '@base-ui/react/drawer'
 import {useSelector} from '@tanstack/react-form'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
-import {useRouter} from '@tanstack/react-router'
 import {useServerFn} from '@tanstack/react-start'
-import {lazy, useEffect, useState} from 'react'
+import {useEffect, useState} from 'react'
 
-import {AsyncBoundary} from '#/components/global/async-boundary.tsx'
 import {Button, type ButtonProps} from '#/components/ui/button.tsx'
 import {
 	Drawer,
@@ -25,17 +23,15 @@ import {checkPasswordStrength, loadZxcvbn} from '#/isomorphic/password-strength.
 import {PasswordChangeCredentials} from '#/isomorphic/validations/auth.ts'
 import {handleGetUserProfile} from '#/server-fns/handle-get-user-profile.ts'
 import {handlePasswordChange} from '#/server-fns/handle-password-change.ts'
+import {handleSessionsAndClearDeadSession} from '#/server-fns/handle-sessions-and-clear-dead-session.ts'
 
 import {
 	type PasswordStrengthContext,
 	useDeadSessionRecovery,
 	usePasswordStrength,
 } from './_hooks.ts'
-import {clearIdentityCache, userProfileQueryOptions} from './identity-cache.ts'
-
-const ReverifyDrawer = lazy(() =>
-	import('./_reverify-drawer.tsx').then((m) => ({default: m.ReverifyDrawer})),
-)
+import {SudoGate} from './_sudo-gate.tsx'
+import {sessionsQueryOptions, userProfileQueryOptions} from './identity-cache.ts'
 
 export function ChangePasswordForm({
 	closePasswordChangeDrawer,
@@ -46,15 +42,14 @@ export function ChangePasswordForm({
 }) {
 	const handlePasswordChangeFn = useServerFn(handlePasswordChange)
 
-	const {hasSudo} = useHasSudo()
-
-	const router = useRouter()
+	const {setSudoExpiresAt} = useHasSudo()
 
 	const queryClient = useQueryClient()
 
 	const recoverDeadSession = useDeadSessionRecovery()
 
 	const handleGetUserProfileFn = useServerFn(handleGetUserProfile)
+	const handleSessionsFn = useServerFn(handleSessionsAndClearDeadSession)
 
 	const {data: profile} = useQuery(userProfileQueryOptions({serverFn: handleGetUserProfileFn}))
 
@@ -80,24 +75,33 @@ export function ChangePasswordForm({
 	const form = useConfiguredAppForm({
 		defaultValues: {
 			password: '',
-			signOutAllSessions: false,
+			signOutAllSessions: true,
 		},
 		onSubmitSchema: PasswordChangeCredentials,
 		onSubmitTry: async ({password, signOutAllSessions}) => {
 			try {
-				await handlePasswordChangeFn({data: {password, signOutAllSessions}})
+				const result = await handlePasswordChangeFn({data: {password, signOutAllSessions}})
 
-				/** Every session was archived, including this one, so refresh app state */
-				if (signOutAllSessions) {
-					clearIdentityCache(queryClient)
-					await router.invalidate()
-				}
+				if (result.sudoExpiresAt) setSudoExpiresAt(result.sudoExpiresAt)
+
+				await Promise.all([
+					queryClient.invalidateQueries({
+						queryKey: sessionsQueryOptions({serverFn: handleSessionsFn}).queryKey,
+					}),
+					queryClient.invalidateQueries({
+						queryKey: userProfileQueryOptions({serverFn: handleGetUserProfileFn}).queryKey,
+					}),
+				])
 
 				if (closePasswordChangeDrawer) closePasswordChangeDrawer()
 				toast.add({
 					type: 'success',
-					title: 'Password updated',
-					description: signOutAllSessions ? 'You have been signed out of all sessions' : undefined,
+					title: result.firstPasswordSet ? 'Password set' : 'Password updated',
+					description: result.firstPasswordSet
+						? 'You can now sign in with your password.'
+						: result.signOutAllSessions
+							? 'Other sessions were signed out.'
+							: 'Other sessions stay signed in.',
 				})
 			} catch (error) {
 				recoverDeadSession(error)
@@ -111,113 +115,84 @@ export function ChangePasswordForm({
 	/** One settled zxcvbn result drives both the submit gate and the meter, so they cannot disagree */
 	const strength = usePasswordStrength(password, strengthContext)
 
-	/**
-	 * Always set the initial value to false so it renders closed
-	 * This provides a base so that the animate-in can function properly
-	 */
-	const [reverifyOpen, setReverifyOpen] = useState(false)
-
-	useEffect(() => {
-		/** setState in effect is necessary to allow first render to have the drawer closed */
-		// oxlint-disable-next-line react/set-state-in-effect react-hooks-js/set-state-in-effect
-		if (!hasSudo) setReverifyOpen(true)
-	}, [hasSudo])
-
-	if (!hasSudo)
-		return (
-			// No fallback because it should enter off-screen and animate in
-			<AsyncBoundary>
-				<ReverifyDrawer
-					open={reverifyOpen}
-					setOpen={setReverifyOpen}
-					closeCallerDrawer={closePasswordChangeDrawer}
-				/>
-				{!reverifyOpen && (
-					<div className="flex flex-col gap-3 text-center">
-						<p>You must reverify your account before you can change your password</p>
-						<Button
-							variant="outline"
-							onClick={() => {
-								setReverifyOpen(true)
-							}}
-						>
-							Reverify
-						</Button>
-					</div>
-				)}
-			</AsyncBoundary>
-		)
-
 	return (
-		<form.AppForm>
-			<div className="w-full max-w-sm">
-				<div className="mb-3">Set a new password</div>
+		<SudoGate
+			text="You must reverify your account before you can change your password"
+			closeCallerDrawer={closePasswordChangeDrawer}
+		>
+			<form.AppForm>
+				<div className="w-full max-w-sm">
+					<div className="mb-3">Set a new password</div>
 
-				<form
-					className="w-full max-w-sm"
-					aria-label="Change password"
-					noValidate
-					onSubmit={(e) => {
-						e.preventDefault()
-						e.stopPropagation()
-						void form.handleSubmit()
-					}}
-					action="#"
-				>
-					<FieldGroup>
-						<form.Field
-							name="password"
-							validators={[
-								validateAfterFirstSubmit(async ({value}: {value: string}) => {
-									/**
-									 * Async because the zxcvbn dictionaries lazy-load. The
-									 * client context is the masked profile email; the server
-									 * checks the real address
-									 */
-									const {isStrong, message} = await checkPasswordStrength(value, strengthUserInputs)
+					<form
+						className="w-full max-w-sm"
+						aria-label="Change password"
+						noValidate
+						onSubmit={(e) => {
+							e.preventDefault()
+							e.stopPropagation()
+							void form.handleSubmit()
+						}}
+						action="#"
+					>
+						<FieldGroup>
+							<form.Field
+								name="password"
+								validators={[
+									validateAfterFirstSubmit(async ({value}: {value: string}) => {
+										/**
+										 * Async because the zxcvbn dictionaries lazy-load. The
+										 * client context is the masked profile email; the server
+										 * checks the real address
+										 */
+										const {isStrong, message} = await checkPasswordStrength(
+											value,
+											strengthUserInputs,
+										)
 
-									if (isStrong) return undefined
+										if (isStrong) return undefined
 
-									return message
-								}),
-							]}
-						>
-							{(field) => (
-								<field.PasswordField
-									formId="password-change"
-									strength={strength}
-									autoComplete="new-password"
-								/>
-							)}
-						</form.Field>
-
-						{showSignOutAllSessions && (
-							<form.Field name="signOutAllSessions">
+										return message
+									}),
+								]}
+							>
 								{(field) => (
-									<field.CheckboxField
-										label="Sign out all sessions"
-										description="Ends every signed-in session, including this device. You will need to sign in again."
+									<field.PasswordField
+										formId="password-change"
+										strength={strength}
+										autoComplete="new-password"
 									/>
 								)}
 							</form.Field>
-						)}
 
-						<form.OnSubmitErrors />
+							{showSignOutAllSessions && profile?.hasPassword ? (
+								<form.Field name="signOutAllSessions">
+									{(field) => (
+										<field.CheckboxField
+											label="Sign out other sessions"
+											description="Other devices will need to sign in again. This device stays signed in."
+										/>
+									)}
+								</form.Field>
+							) : null}
 
-						{/**
-						 * Disabled until the password is strong; a disabled default button
-						 * also blocks implicit Enter submits. The validator covers only
-						 * the debounce race, and the server re-check stays authoritative
-						 */}
-						<form.SubmitButton
-							label="Set password"
-							labelWhileSubmitting="Updating"
-							buttonProps={{disabled: !strength?.isStrong}}
-						/>
-					</FieldGroup>
-				</form>
-			</div>
-		</form.AppForm>
+							<form.OnSubmitErrors />
+
+							{/**
+							 * Disabled until the password is strong; a disabled default button
+							 * also blocks implicit Enter submits. The validator covers only
+							 * the debounce race, and the server re-check stays authoritative
+							 */}
+							<form.SubmitButton
+								label="Set password"
+								labelWhileSubmitting="Updating"
+								buttonProps={{disabled: !strength?.isStrong}}
+							/>
+						</FieldGroup>
+					</form>
+				</div>
+			</form.AppForm>
+		</SudoGate>
 	)
 }
 

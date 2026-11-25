@@ -1,6 +1,6 @@
 import {Schema} from 'effect'
 import {ArrowUpRight, X} from 'lucide-react'
-import {useState} from 'react'
+import {type ReactNode, useState} from 'react'
 
 import {Button} from '#/components/ui/button.tsx'
 import {
@@ -66,6 +66,7 @@ export function PasscodeForm({
 	onSubmitTry,
 	email,
 	anonBound = false,
+	children,
 	passcodeRequestQueryOptions,
 	mutatePasscodeRequest,
 	mutatePasscodeRequestIsPending,
@@ -75,6 +76,8 @@ export function PasscodeForm({
 	email: string
 	/** Anon-keyed codes verify only in the browser that requested them */
 	anonBound?: boolean
+	/** Controls rendered inside the form, above its errors and submit button */
+	children?: ReactNode
 	passcodeRequestQueryOptions: PasscodeRequestQueryOptions
 	mutatePasscodeRequest: () => Promise<PasscodeRequestResult>
 	mutatePasscodeRequestIsPending: boolean
@@ -127,6 +130,8 @@ export function PasscodeForm({
 						mutationIsPending={mutatePasscodeRequestIsPending}
 						onRequestNewCode={() => form.resetField('passcode')}
 					/>
+
+					{children}
 
 					<form.OnSubmitErrors />
 

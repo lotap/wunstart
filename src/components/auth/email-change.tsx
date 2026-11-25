@@ -3,10 +3,10 @@ import {queryOptions, useQuery, useQueryClient} from '@tanstack/react-query'
 import {useServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 import {Edit} from 'lucide-react'
-import {lazy, useEffect, useState} from 'react'
+import {useEffect, useState} from 'react'
 
-import {AsyncBoundary} from '#/components/global/async-boundary.tsx'
 import {Button} from '#/components/ui/button.tsx'
+import {Checkbox} from '#/components/ui/checkbox.tsx'
 import {
 	Drawer,
 	DrawerClose,
@@ -17,7 +17,13 @@ import {
 	DrawerTitle,
 	DrawerTrigger,
 } from '#/components/ui/drawer.tsx'
-import {FieldGroup} from '#/components/ui/field.tsx'
+import {
+	Field,
+	FieldContent,
+	FieldDescription,
+	FieldGroup,
+	FieldLabel,
+} from '#/components/ui/field.tsx'
 import {toast} from '#/components/ui/toast.tsx'
 import {useHasSudo} from '#/contexts/has-sudo.tsx'
 import {useConfiguredAppForm, validateAfterFirstSubmit} from '#/hooks/use-app-form.ts'
@@ -27,15 +33,13 @@ import {handleEmailChange} from '#/server-fns/handle-email-change.ts'
 import {handleEmailRequestPasscodeForEmailChange} from '#/server-fns/handle-email-request-passcode-for-email-change.ts'
 import {handleGetUserEmail} from '#/server-fns/handle-get-user-email.ts'
 import {handleGetUserProfile} from '#/server-fns/handle-get-user-profile.ts'
+import {handleSessionsAndClearDeadSession} from '#/server-fns/handle-sessions-and-clear-dead-session.ts'
 
 import {useDeadSessionRecovery, usePasscodeRequestMutation} from './_hooks.ts'
 import {PasscodeForm} from './_passcode-form.tsx'
+import {SudoGate} from './_sudo-gate.tsx'
 import {passcodeRequestQueryOptions} from './_utils.ts'
-import {userProfileQueryOptions} from './identity-cache.ts'
-
-const ReverifyDrawer = lazy(() =>
-	import('./_reverify-drawer.tsx').then((m) => ({default: m.ReverifyDrawer})),
-)
+import {sessionsQueryOptions, userProfileQueryOptions} from './identity-cache.ts'
 
 function NewEmailForm({onCodeSent}: {onCodeSent: (email: string) => void}) {
 	const handleEmailRequestPasscodeForEmailChangeFn = useServerFn(
@@ -96,6 +100,30 @@ function NewEmailForm({onCodeSent}: {onCodeSent: (email: string) => void}) {
 	)
 }
 
+function SignOutAllSessionsField({
+	checked,
+	onCheckedChange,
+}: {
+	checked: boolean
+	onCheckedChange: (checked: boolean) => void
+}) {
+	return (
+		<Field orientation="horizontal">
+			<Checkbox
+				id="email-change-sign-out-all"
+				checked={checked}
+				onCheckedChange={onCheckedChange}
+			/>
+			<FieldContent>
+				<FieldLabel htmlFor="email-change-sign-out-all">Sign out other sessions</FieldLabel>
+				<FieldDescription>
+					Other devices will need to sign in again. This device stays signed in.
+				</FieldDescription>
+			</FieldContent>
+		</Field>
+	)
+}
+
 function VerifyNewEmailForm({
 	newEmail,
 	closeEmailChangeDrawer,
@@ -109,10 +137,15 @@ function VerifyNewEmailForm({
 
 	const handleEmailChangeFn = useServerFn(handleEmailChange)
 	const handleGetUserProfileFn = useServerFn(handleGetUserProfile)
+	const handleSessionsFn = useServerFn(handleSessionsAndClearDeadSession)
+
+	const {setSudoExpiresAt} = useHasSudo()
 
 	const queryClient = useQueryClient()
 
 	const recoverDeadSession = useDeadSessionRecovery()
+
+	const [signOutAllSessions, setSignOutAllSessions] = useState(true)
 
 	const requestServerFn = () =>
 		handleEmailRequestPasscodeForEmailChangeFn({data: {email: newEmail}})
@@ -138,15 +171,28 @@ function VerifyNewEmailForm({
 				onSubmitSchema={EmailPasscodeCredentials}
 				onSubmitTry={async ({passcode}) => {
 					try {
-						await handleEmailChangeFn({data: {email: newEmail, passcode}})
-						await queryClient.invalidateQueries({
-							queryKey: userProfileQueryOptions({serverFn: handleGetUserProfileFn}).queryKey,
+						const result = await handleEmailChangeFn({
+							data: {email: newEmail, passcode, signOutAllSessions},
 						})
+
+						if (result.sudoExpiresAt) setSudoExpiresAt(result.sudoExpiresAt)
+
+						await Promise.all([
+							queryClient.invalidateQueries({
+								queryKey: userProfileQueryOptions({serverFn: handleGetUserProfileFn}).queryKey,
+							}),
+							queryClient.invalidateQueries({
+								queryKey: sessionsQueryOptions({serverFn: handleSessionsFn}).queryKey,
+							}),
+						])
 
 						if (closeEmailChangeDrawer) closeEmailChangeDrawer()
 						toast.add({
 							type: 'success',
 							title: 'Email updated',
+							description: result.signOutAllSessions
+								? 'Other sessions were signed out.'
+								: 'Other sessions stay signed in.',
 						})
 					} catch (error) {
 						recoverDeadSession(error)
@@ -157,7 +203,12 @@ function VerifyNewEmailForm({
 				passcodeRequestQueryOptions={_passcodeRequestQueryOptions}
 				mutatePasscodeRequest={mutatePasscodeRequest}
 				mutatePasscodeRequestIsPending={passcodeRequestIsPending}
-			/>
+			>
+				<SignOutAllSessionsField
+					checked={signOutAllSessions}
+					onCheckedChange={setSignOutAllSessions}
+				/>
+			</PasscodeForm>
 		</div>
 	)
 }
@@ -204,57 +255,24 @@ export function ChangeEmailForm({closeEmailChangeDrawer}: {closeEmailChangeDrawe
 
 	const [newEmail, setNewEmail] = useState<string | null>(null)
 
-	/**
-	 * Always set the initial value to false so it renders closed
-	 * This provides a base so that the animate-in can function properly
-	 */
-	const [reverifyOpen, setReverifyOpen] = useState(false)
-
-	useEffect(() => {
-		/** setState in effect is necessary to allow first render to have the drawer closed */
-		// oxlint-disable-next-line react/set-state-in-effect react-hooks-js/set-state-in-effect
-		if (!hasSudo) setReverifyOpen(true)
-	}, [hasSudo])
-
-	if (!hasSudo)
-		return (
-			// No fallback because it should enter off-screen and animate in
-			<AsyncBoundary>
-				<ReverifyDrawer
-					open={reverifyOpen}
-					setOpen={setReverifyOpen}
-					closeCallerDrawer={closeEmailChangeDrawer}
-				/>
-				{!reverifyOpen && (
-					<div className="flex flex-col gap-3 text-center">
-						<p>You must reverify your account before you can change your email</p>
-						<Button
-							variant="outline"
-							onClick={() => {
-								setReverifyOpen(true)
-							}}
-						>
-							Reverify
-						</Button>
-					</div>
-				)}
-			</AsyncBoundary>
-		)
-
-	if (newEmail)
-		return (
-			<VerifyNewEmailForm newEmail={newEmail} closeEmailChangeDrawer={closeEmailChangeDrawer} />
-		)
-
 	return (
-		<>
-			{userEmail?.email && (
-				<p className="mb-16 text-center text-muted-foreground">
-					<strong className="text-xl dark:font-semibold">{userEmail.email}</strong>
-				</p>
+		<SudoGate
+			text="You must reverify your account before you can change your email"
+			closeCallerDrawer={closeEmailChangeDrawer}
+		>
+			{newEmail ? (
+				<VerifyNewEmailForm newEmail={newEmail} closeEmailChangeDrawer={closeEmailChangeDrawer} />
+			) : (
+				<>
+					{userEmail?.email && (
+						<p className="mb-16 text-center text-muted-foreground">
+							<strong className="text-xl dark:font-semibold">{userEmail.email}</strong>
+						</p>
+					)}
+					<NewEmailForm onCodeSent={setNewEmail} />
+				</>
 			)}
-			<NewEmailForm onCodeSent={setNewEmail} />
-		</>
+		</SudoGate>
 	)
 }
 
@@ -279,7 +297,9 @@ export function EmailChangeDrawer({triggerClassName}: {triggerClassName?: string
 				<DrawerContent className="min-h-2/3">
 					<DrawerHeader>
 						<DrawerTitle className="text-4xl font-bold">Update your email</DrawerTitle>
-						<DrawerDescription>We’ll send a code to verify the new address</DrawerDescription>
+						<DrawerDescription>
+							We’ll send a code to verify the new address. Other devices are signed out by default.
+						</DrawerDescription>
 					</DrawerHeader>
 					<div className="flex grow flex-col items-center justify-center p-4">
 						<ChangeEmailForm

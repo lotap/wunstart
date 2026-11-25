@@ -2,6 +2,18 @@ import {queryOptions, type QueryClient} from '@tanstack/react-query'
 import type {useServerFn} from '@tanstack/react-start'
 
 import type {handleGetUserProfile} from '#/server-fns/handle-get-user-profile.ts'
+import type {handleSessionsAndClearDeadSession} from '#/server-fns/handle-sessions-and-clear-dead-session.ts'
+
+/** The signed-in user’s session list. */
+export const sessionsQueryOptions = ({
+	serverFn,
+}: {
+	serverFn: ReturnType<typeof useServerFn<typeof handleSessionsAndClearDeadSession>>
+}) =>
+	queryOptions({
+		queryKey: ['sessions'],
+		queryFn: () => serverFn(),
+	})
 
 /** The signed-in user’s profile query. */
 export const userProfileQueryOptions = ({
