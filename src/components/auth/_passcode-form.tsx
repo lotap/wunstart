@@ -111,7 +111,11 @@ export function PasscodeForm({
 						{(field) => (
 							<field.PasscodeField
 								formId="email-verification"
-								onComplete={() => form.handleSubmit()}
+								/**
+								 * Extra controls (for example the sign-out policy) need a deliberate
+								 * submit, so only a bare passcode form submits on completion.
+								 */
+								onComplete={children == null ? () => form.handleSubmit() : undefined}
 							/>
 						)}
 					</form.Field>
