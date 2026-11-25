@@ -134,9 +134,11 @@ const buildEmailLayer = (chain: readonly TransportName[]): EmailLayer =>
 const configError = (message: string) => new EmailTransportConfigError({message})
 
 /**
- * Read the three fixed slots in order: the primary is required, optional slots
- * that are unset stay out of the chain. Defaults come from the registry, so a
- * stage's default transport is declared once.
+ * Read the three fixed slots in order: the primary is required and empty
+ * optional slots stay out of the chain. Empty slots remain in the intermediate
+ * result so an empty primary cannot shift a secondary into the primary
+ * position. Defaults come from the registry, so a stage's default transport is
+ * declared once.
  */
 const slotValues = (defaults: Partial<Record<(typeof TRANSPORT_SLOTS)[number]['slot'], string>>) =>
 	Effect.forEach(TRANSPORT_SLOTS, ({slot, env}) =>
@@ -144,17 +146,19 @@ const slotValues = (defaults: Partial<Record<(typeof TRANSPORT_SLOTS)[number]['s
 			Config.withDefault(defaults[slot] ?? ''),
 			Effect.map((value) => value.trim()),
 		),
-	).pipe(Effect.map((values) => values.filter((value) => value !== '')))
+	)
 
 const makeEmailLayer = (dev: boolean): EmailLayer =>
 	Layer.unwrap(
 		Effect.gen(function* () {
-			const names = yield* slotValues(dev ? emailDefaults.dev : emailDefaults.deployed)
-			const primary = names[0]
+			const values = yield* slotValues(dev ? emailDefaults.dev : emailDefaults.deployed)
+			const primary = values[0]
 
-			if (primary === undefined) {
+			if (primary === '') {
 				return yield* configError('EMAIL_TRANSPORT_PRIMARY is required')
 			}
+
+			const names = values.filter((value) => value !== '')
 
 			if (dev && primary === 'mailpit') {
 				if (names.length > 1) {
