@@ -20,8 +20,18 @@ const TOKEN_SECRET_NAMES = [
 
 type TokenSecretName = (typeof TOKEN_SECRET_NAMES)[number]
 
-/** Secrets committed to `.env.development`; any of them in a deployed set is a leak. */
-const COMMITTED_DEV_SECRETS = new Set(['access', 'bar', 'random-secret'])
+/**
+ * Secrets committed to `.env.development`. The file parser below adds every
+ * committed pair; this set keeps the guard closed if the file is missing.
+ */
+const COMMITTED_DEV_SECRETS = new Set([
+	'access',
+	'bar',
+	'random-secret',
+	'anon',
+	'refresh',
+	'grace',
+])
 
 /**
  * Matches the `randomBytes(32)` output of
@@ -77,6 +87,18 @@ const readCommittedDevEnv = (): Map<string, string> => {
  */
 export const assertDistinctTokenSecrets = Effect.gen(function* () {
 	const committed = readCommittedDevEnv()
+	const committedSecrets = new Set<string>(COMMITTED_DEV_SECRETS)
+
+	for (const name of TOKEN_SECRET_NAMES) {
+		const committedValue = committed.get(name)
+
+		if (committedValue === undefined) continue
+
+		for (const pair of yield* parsePairs(name, committedValue)) {
+			committedSecrets.add(pair.secret)
+		}
+	}
+
 	const seen = new Map<string, TokenSecretName>()
 
 	for (const name of TOKEN_SECRET_NAMES) {
@@ -88,14 +110,10 @@ export const assertDistinctTokenSecrets = Effect.gen(function* () {
 			return yield* fail(`${name} matches the committed .env.development value`)
 		}
 
-		const committedPairs =
-			committedValue === undefined ? [] : yield* parsePairs(name, committedValue)
-
-		const committedSecrets = new Set(committedPairs.map((pair) => pair.secret))
 		const pairs = yield* parsePairs(name, value)
 
 		for (const pair of pairs) {
-			if (COMMITTED_DEV_SECRETS.has(pair.secret) || committedSecrets.has(pair.secret)) {
+			if (committedSecrets.has(pair.secret)) {
 				return yield* fail(`${name} pair ${pair.kid} reuses a committed dev secret`)
 			}
 
