@@ -116,7 +116,9 @@ export function AbuseProtectionFeature() {
 					</PanelRow>
 					<PanelRow label="known IP">
 						A failed-credential ban rejects a new network but lets the account owner sign in from a
-						network already on the User. A third party cannot lock the account out.
+						network already on the User, and existing sessions keep working. A third party can still
+						deny a new network one window at a time; that is the accepted cost of rejecting before
+						hashing.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

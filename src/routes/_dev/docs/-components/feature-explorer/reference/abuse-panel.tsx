@@ -378,10 +378,9 @@ export function AbusePanel() {
 						IP.
 					</PanelRow>
 					<PanelRow label="FAILED_CREDENTIAL">
-						The email an attempt claimed. Applied only when a User exists and the request comes from
-						a new network; a known network can still sign in, so a third party cannot lock the
-						account out. The escape is per network — an IPv6 `/64` is one known network — and the
-						credential attempt row follows it; the network row never does.
+						Applied only when a User exists and the request comes from a new network; a known
+						network still signs in. A third party can deny a new network one window at a time —
+						accepted, because pre-hash rejection bounds hashing — and the escape is per network.
 					</PanelRow>
 					<PanelRow label="USER">The signed-in User.</PanelRow>
 					<PanelRow label="ANON">The anonymous identity.</PanelRow>
