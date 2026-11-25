@@ -67,7 +67,7 @@ Clone it, rename it, and start building.
 
 ### Prerequisites
 
-- A JavaScript runtime and package manager: [Bun](https://bun.sh) 1.x, the default runtime and package manager, [Nub](https://nubjs.com/docs), a runtime and package manager, or [Node](https://nodejs.org/en) 22.18+ with one of [npm](https://www.npmjs.com/), [yarn](https://yarnpkg.com/), [pnpm](https://pnpm.io/) 12.7+ (needed for build approvals), or [aube](https://aube.sh).
+- A JavaScript runtime and package manager: [Bun](https://bun.sh) 1.x, the default runtime and package manager, [Nub](https://nubjs.com/docs), a runtime and package manager, or [Node](https://nodejs.org/en) 22.22.3+ (24.11.1+, 25.1+) with one of [npm](https://www.npmjs.com/), [yarn](https://yarnpkg.com/), [pnpm](https://pnpm.io/) 12.7+ (needed for build approvals), or [aube](https://aube.sh). The setup-only scripts run from Node 22.18; `dev` and `alchemy` use Alchemy’s higher floor.
   > If you have a Bun-only setup, you will need to manually update the `opencode.json` file to use `bunx` instead of `npx` for MCP servers.
 - [Docker Engine](https://docs.docker.com/engine/install/) with [Compose](https://docs.docker.com/compose/install/) installed and running. Docker Desktop, OrbStack, or another Docker-compatible runtime works. It starts Postgres and Mailpit through `docker compose`.
 - Rust and the `wasm32-unknown-unknown` target are optional. You need them only if you edit `crates/` for the auth hasher. The compiled wasm kernel is committed, so no other build needs Rust.
@@ -188,7 +188,7 @@ The repo has some automated processes designed to make development easier. But t
 
 **On a server start.** Starting the dev server or starting a new agent server reinstalls dependencies first, so switching branches or pulling never leaves the checkout broken. Reusing a running server skips that check.
 
-**On a build.** A production build runs `vite-imagetools` and `sharp` over every `?responsive` image import and emits AVIF variants as static assets. Native `sharp` must be able to run where the build runs; it never ships to the Worker.
+**On a build.** A production build runs `vite-imagetools` and `sharp` over every `?responsive` image import and emits AVIF variants as static assets. Native `sharp` must be able to run where the build runs; it never ships to the Worker. There is no standalone build script: `bun run alchemy deploy --stage prod` is the first production build, so build-only failures surface there; `bun run check` does not build.
 
 **Config files beat exports.** The dev server and the database scripts load `.env.development` then `.env.local`, and the files win over anything exported in the shell, with `.env.local` winning between the two. `branch-env` owns the per-worktree values there, like `DATABASE_URL`, ports, and mail URLs. Anything else you add survives beside them. So a `DATABASE_URL` exported from another checkout never leaks across, and overrides belong in `.env.local`, never in exports. The one exception is the `archive-old-activities` cron job, which reads an exported `DATABASE_URL` first because production has no files.
 

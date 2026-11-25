@@ -52,7 +52,7 @@ bun run agent-dev stop --port <port>  # stop only the fresh server you started
 The sections above cover setup and dev behavior; this is the script index.
 
 - Setup/health: `app-identity <name>`, `install-deps [--pm <pm>] [--force]`, `branch-env [--yes] [--dev-port <port>]`, `validate-setup`, `validate-required-env` (env shape check), `setup:hooks`.
-- Dev/build: `dev` (Alchemy dev through the forwarder), `agent-dev start [--fresh]` / `status` / `stop --port <port>`, `dev:email` (:3001), `alchemy` (the isolated CLI; deploy is `bun run alchemy deploy --stage prod` — there is no standalone site build).
+- Dev/build: `dev` (Alchemy dev through the forwarder), `agent-dev start [--fresh]` / `status` / `stop --port <port>`, `dev:email` (:3001), `alchemy` (the isolated CLI; deploy is `bun run alchemy deploy --stage prod` — there is no standalone site build, so deploy is the first production build and build-only failures surface there).
 - Quality: `check`, `fmt`, `fmt:check`, `lint`, `lint:check`, `lint:tailwind [paths…] [--include-generated]`, `test:lint`, `bunx tsc --noEmit`. `lint:check` adds `--deny-warnings`; `lint:tailwind` defaults to `src/` and skips `ui/**`.
 - Data: `db:generate`, `db:check`, `db:migrate`, `db:migrate:prod` (break-glass: `PROD_MIGRATE_CONFIRM=1` plus an exported `DATABASE_URL`, no env-file overlay), `db:push`, `db:pull`, `db:studio`, plus `db:export`/`db:up`/`db:mcp`/`db:skills` passthroughs.
 - Other: `build:wasm`, `generate-secrets`, `archive-old-activities`, `purge-auth-attempts`, `clean:tmp`, `bunx --bun shadcn@latest add <cmp>`.

@@ -49,7 +49,7 @@ export function DeploymentPanel() {
 					<li>PlanetScale account and organization for the managed PostgreSQL database</li>
 					<li>Workers Paid for Email Sending to arbitrary recipients</li>
 					<li>A domain for production; the registrar cost is separate</li>
-					<li>Bun, or Node 22.22.3+ for the CLI fallback</li>
+					<li>Bun, or Node 22.22.3+ (24.11.1+, 25.1+) for the CLI fallback</li>
 				</DocBulletList>
 				<Prose>Profiles hold provider authentication only, never app secrets:</Prose>
 				<CodeBlock code={profileCommands} label="Alchemy profiles" />
