@@ -206,7 +206,9 @@ function startProxy(port: number): void {
 		shutdown(1)
 	})
 
-	server.listen(options.port, () => {
+	// Loopback only: the forwarder is the public dev entry point and must not be
+	// reachable from the LAN. Its upstream target is 127.0.0.1 too.
+	server.listen(options.port, '127.0.0.1', () => {
 		proxy = server
 		resetIdle()
 
