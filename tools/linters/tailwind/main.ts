@@ -45,14 +45,7 @@ type LintRow = {
 
 const root = process.cwd()
 
-const ignoredDirectories = new Set([
-	'.git',
-	'.tanstack',
-	'.tmp',
-	'.wrangler',
-	'dist',
-	'node_modules',
-])
+const ignoredDirectories = new Set(['.git', '.tanstack', '.tmp', 'dist', 'node_modules'])
 
 const ignoredFiles = new Set(['routeTree.gen.ts'])
 
