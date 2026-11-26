@@ -25,6 +25,12 @@ export default Alchemy.Stack(
 		state: Layer.unwrap(
 			Effect.gen(function* () {
 				const stage = yield* Alchemy.Stage
+				const dev = yield* Alchemy.ALCHEMY_DEV.pipe(Effect.orDie)
+
+				// `alchemy dev` only emulates providers; prod state must never see it.
+				if (stage === 'prod' && dev) {
+					return yield* Effect.die(new Error('alchemy dev may not run the prod stage'))
+				}
 
 				if (stage.startsWith('dev_')) return Alchemy.localState()
 
