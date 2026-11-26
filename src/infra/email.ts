@@ -1,14 +1,15 @@
 import * as Cloudflare from '@alchemy.run/cloudflare'
 import * as Config from 'effect/Config'
 import * as Effect from 'effect/Effect'
+import * as Option from 'effect/Option'
 
 import {
-	devTransports,
 	emailDefaults,
+	isTransport,
 	TEMPLATE_EMAIL_FROM,
 	TRANSPORT_SLOTS,
 	transports,
-	type DevTransportName,
+	validateTransportSelection,
 	type TransportName,
 	type TransportSlot,
 } from '#/email/transports/registry.ts'
@@ -32,11 +33,6 @@ type UnionToIntersection<U> = (U extends unknown ? (k: U) => void : never) exten
 /** Every provider's env map merged; `Partial` below keeps it one object shape. */
 type EmailProviderEnv = UnionToIntersection<(typeof providerEnv)[TransportName]>
 
-const isTransport = (name: string): name is TransportName => Object.hasOwn(transports, name)
-
-const isDevTransport = (name: string): name is DevTransportName =>
-	Object.hasOwn(devTransports, name)
-
 const slotValue = (name: string, defaultValue: string) =>
 	Config.String(name).pipe(Config.withDefault(defaultValue))
 
@@ -48,6 +44,16 @@ const slotValue = (name: string, defaultValue: string) =>
  */
 export const emailEnv = (input: {dev: boolean}) =>
 	Effect.gen(function* () {
+		for (const name of ['EMAIL_TRANSPORT', 'EMAIL_FALLBACK'] as const) {
+			const legacy = yield* Config.option(Config.String(name))
+
+			if (Option.isSome(legacy)) {
+				return yield* Effect.die(
+					new Error(`${name} is retired; use EMAIL_TRANSPORT_PRIMARY, _SECONDARY, or _TERTIARY`),
+				)
+			}
+		}
+
 		const defaults = input.dev ? emailDefaults.dev : emailDefaults.deployed
 
 		const entries = yield* Effect.forEach(TRANSPORT_SLOTS, ({slot, env}) =>
@@ -59,42 +65,16 @@ export const emailEnv = (input: {dev: boolean}) =>
 		// SAFETY: TRANSPORT_SLOTS declares every TransportSlot key, one row per entry.
 		const slots = Object.fromEntries(entries) as Record<TransportSlot, string>
 
-		const primary = slots.primary
-		const selected = TRANSPORT_SLOTS.map(({slot}) => slots[slot]).filter((name) => name !== '')
+		const selection = validateTransportSelection(
+			TRANSPORT_SLOTS.map(({slot}) => slots[slot]),
+			input.dev,
+		)
 
-		if (primary === '') {
-			return yield* Effect.die(new Error('EMAIL_TRANSPORT_PRIMARY is required'))
+		if (!selection.ok) {
+			return yield* Effect.die(new Error(selection.message))
 		}
 
-		for (const {slot} of TRANSPORT_SLOTS) {
-			const name = slots[slot]
-
-			if (name === '') continue
-
-			const deployed = isTransport(name)
-
-			if (!deployed && !isDevTransport(name)) {
-				return yield* Effect.die(new Error(`unknown email transport: ${name}`))
-			}
-
-			if (!input.dev && !deployed) {
-				return yield* Effect.die(new Error(`${name} is a local-only email transport`))
-			}
-
-			if (slot !== 'primary' && name === 'mailpit') {
-				return yield* Effect.die(new Error('mailpit may only be the primary transport'))
-			}
-		}
-
-		if (new Set(selected).size !== selected.length) {
-			return yield* Effect.die(new Error('email transport slots must be distinct'))
-		}
-
-		if (primary === 'mailpit' && selected.length > 1) {
-			return yield* Effect.die(
-				new Error('mailpit is the whole local service; clear the other slots'),
-			)
-		}
+		const selected = selection.names
 
 		const from = (yield* Config.String('EMAIL_FROM').pipe(
 			Config.withDefault(input.dev ? TEMPLATE_EMAIL_FROM : ''),

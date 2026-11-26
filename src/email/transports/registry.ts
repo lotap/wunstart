@@ -20,6 +20,64 @@ export type TransportName = keyof typeof transports
 
 export type DevTransportName = keyof typeof devTransports
 
+export const isTransport = (name: string): name is TransportName => Object.hasOwn(transports, name)
+
+const isDevTransport = (name: string): name is DevTransportName =>
+	Object.hasOwn(devTransports, name)
+
+export type SelectedTransport = TransportName | DevTransportName
+
+export type TransportSelection =
+	| {readonly ok: true; readonly names: readonly SelectedTransport[]}
+	| {readonly ok: false; readonly message: string}
+
+/**
+ * Validate the ordered slot values. Deploy-time bindings and the runtime layer
+ * call this, so a new slot rule lands in one place.
+ */
+export function validateTransportSelection(
+	values: readonly string[],
+	dev: boolean,
+): TransportSelection {
+	if ((values[0] ?? '') === '') {
+		return {ok: false, message: 'EMAIL_TRANSPORT_PRIMARY is required'}
+	}
+
+	const names: Array<SelectedTransport> = []
+
+	for (const [index, value] of values.entries()) {
+		if (value === '') continue
+
+		if (isTransport(value)) {
+			names.push(value)
+			continue
+		}
+
+		if (isDevTransport(value)) {
+			if (!dev) return {ok: false, message: `${value} is a local-only email transport`}
+
+			if (index !== 0) {
+				return {ok: false, message: 'mailpit may only be the primary transport'}
+			}
+
+			names.push(value)
+			continue
+		}
+
+		return {ok: false, message: `unknown email transport: ${value}`}
+	}
+
+	if (new Set(names).size !== names.length) {
+		return {ok: false, message: 'email transport slots must be distinct'}
+	}
+
+	if (names[0] === 'mailpit' && names.length > 1) {
+		return {ok: false, message: 'mailpit is the whole local service; clear the other slots'}
+	}
+
+	return {ok: true, names}
+}
+
 /**
  * Fixed selection slots. Workers env is static, so this is a constant, not a
  * discovery mechanism: a fourth slot is one entry here plus one binding in

@@ -4,11 +4,10 @@ import {EmailConfig, EmailSendError, EmailService} from './service.ts'
 import type {EmailMessage} from './service.ts'
 import {BrevoEmail, brevoLayer} from './transports/brevo.ts'
 import {
-	devTransports,
 	emailDefaults,
+	isTransport,
 	TRANSPORT_SLOTS,
-	transports,
-	type DevTransportName,
+	validateTransportSelection,
 	type TransportName,
 } from './transports/registry.ts'
 import {SendEmail, sendEmailLayer} from './transports/send-email.ts'
@@ -29,11 +28,6 @@ class EmailTransportConfigError extends Schema.TaggedError<
 	EmailTransportConfigError,
 	{readonly brand: unique symbol}
 >()('EmailTransportConfigError', {message: Schema.String}) {}
-
-const isTransport = (name: string): name is TransportName => Object.hasOwn(transports, name)
-
-const isDevTransport = (name: string): name is DevTransportName =>
-	Object.hasOwn(devTransports, name)
 
 /**
  * The failure reported once every transport in the chain has been tried.
@@ -152,19 +146,15 @@ const makeEmailLayer = (dev: boolean): EmailLayer =>
 	Layer.unwrap(
 		Effect.gen(function* () {
 			const values = yield* slotValues(dev ? emailDefaults.dev : emailDefaults.deployed)
-			const primary = values[0]
+			const selection = validateTransportSelection(values, dev)
 
-			if (primary === '') {
-				return yield* configError('EMAIL_TRANSPORT_PRIMARY is required')
+			if (!selection.ok) {
+				return yield* configError(selection.message)
 			}
 
-			const names = values.filter((value) => value !== '')
+			const names = selection.names
 
-			if (dev && primary === 'mailpit') {
-				if (names.length > 1) {
-					return yield* configError('mailpit is the whole local service; clear the other slots')
-				}
-
+			if (dev && names[0] === 'mailpit') {
 				const {mailpitLayer} = yield* Effect.tryPromise({
 					try: () => import('./transports/mailpit.ts'),
 					catch: (cause: unknown) =>
@@ -180,20 +170,8 @@ const makeEmailLayer = (dev: boolean): EmailLayer =>
 			const chain: TransportName[] = []
 
 			for (const name of names) {
-				if (name === 'mailpit') {
-					return yield* configError('mailpit may only be the primary transport')
-				}
-
 				if (!isTransport(name)) {
-					if (isDevTransport(name)) {
-						return yield* configError(`${name} is a local-only email transport`)
-					}
-
-					return yield* configError(`unknown email transport: ${name}`)
-				}
-
-				if (chain.includes(name)) {
-					return yield* configError('email transport slots must be distinct')
+					return yield* configError(`${name} is a local-only email transport`)
 				}
 
 				chain.push(name)
