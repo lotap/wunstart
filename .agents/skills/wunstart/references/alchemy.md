@@ -36,6 +36,9 @@ Only `dev_*` and `prod` exist. The selector fails closed:
   cloudflare` (no `--stage`; the `--backend` form avoids building the
   fail-closed stage selector at the placeholder stage). After bootstrap,
   `plan` is read-only.
+- `alchemy dev` refuses `prod`: the state layer dies before
+  `Cloudflare.state()` because dev providers are emulated and must never write
+  prod rows.
 - Any other stage dies in the state layer and again in the stack effect. Adding
   staging or previews is a deliberate selector branch plus one resource
   factory; previews use a `PostgresBranch` of a staging database, never
