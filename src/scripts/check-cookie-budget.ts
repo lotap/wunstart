@@ -1,0 +1,158 @@
+import {ConfigProvider, DateTime, Effect, Layer} from 'effect'
+
+import {
+	CITY_MAX_LENGTH,
+	COUNTRY_MAX_LENGTH,
+	REGION_MAX_LENGTH,
+	USER_AGENT_MAX_LENGTH,
+} from '#/db/helpers/validators.ts'
+import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
+import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
+import {ANON_METADATA_COOKIE_CAPS, generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
+import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
+
+/**
+ * Cookie-budget gate for the access, refresh, and Anon cookies.
+ *
+ * Browsers silently drop a cookie over ~4 KB, so an over-budget token would
+ * break auth in a way that is hard to diagnose. This mints each token at its
+ * maximum payload and asserts the serialized cookie stays under the limit; it
+ * fails the check, never truncates a token at request time.
+ *
+ * Runs through `check:cookies` and the full `check` gate. Test secrets are
+ * supplied in-process, so it needs no database or `.env` values.
+ */
+
+/** Browsers' practical per-cookie limit; a cookie at or over this is dropped. */
+const COOKIE_SIZE_LIMIT_BYTES = 4096
+
+/**
+ * Worst-case bytes outside the token value: the longest production name,
+ * `Expires`, `Path`, `HttpOnly`, `SameSite`, `Secure`, and a 253-byte `Domain`
+ * for the opt-in shared-cookie case. Mirrors the option set written by
+ * `_set-auth-cookies.ts` and `_set-anon-cookie.ts`; update it when an attribute
+ * is added.
+ */
+const COOKIE_ENVELOPE_BUDGET_BYTES = 384
+
+/**
+ * S9 adds a UUID `sessionId` to the access JWE. This reserves the encoded
+ * ciphertext cost until that claim exists; S9 replaces the reserve with the
+ * real claim and re-runs this check.
+ */
+const ACCESS_SESSION_ID_CLAIM_RESERVE_BYTES = 72
+
+/** A max-length valid UUID; the schemas do not accept longer ids. */
+const MAX_UUID = '00000000-0000-4000-8000-000000000000'
+
+/** Longest pure-hex IPv6 spelling accepted by `IpAddress` (39 characters). */
+const MAX_IPV6 = '2001:0db8:85a3:0000:0000:8a2e:0370:7334'
+
+/** The real refresh nonce is 32 random bytes encoded as base64url. */
+const REFRESH_NONCE_LENGTH = 43
+
+/** A UUID-sized `kid`; production ids are operator-chosen and the JWT header is not encrypted. */
+const TEST_KID = 'k'.repeat(36)
+
+const TEST_SECRETS = `${TEST_KID}:test-secret`
+
+const configLayer = ConfigProvider.layer(
+	ConfigProvider.fromUnknown({
+		ACCESS_TOKEN_SECRETS: TEST_SECRETS,
+		ANON_TOKEN_SECRETS: TEST_SECRETS,
+		REFRESH_GRACE_TOKEN_SECRETS: TEST_SECRETS,
+		REFRESH_TOKEN_SECRETS: TEST_SECRETS,
+	}),
+)
+
+const program = Effect.gen(function* () {
+	const now = yield* DateTime.now
+
+	const access = yield* generateAccessToken({
+		userId: MAX_UUID,
+		sudoExpiresAt: DateTime.add(now, {minutes: 5}),
+	})
+
+	const refreshToken = yield* generateRefreshToken({
+		exp: DateTime.add(now, {days: 30}),
+		sessionId: MAX_UUID,
+		generation: Number.MAX_SAFE_INTEGER,
+		nonce: 'a'.repeat(REFRESH_NONCE_LENGTH),
+	})
+
+	const anon = yield* generateAnonToken({
+		id: MAX_UUID,
+		createdAt: now,
+		ipAddresses: Array.from({length: ANON_METADATA_COOKIE_CAPS.ipAddresses}, () => MAX_IPV6),
+		userAgents: Array.from({length: ANON_METADATA_COOKIE_CAPS.userAgents}, () =>
+			'a'.repeat(USER_AGENT_MAX_LENGTH),
+		),
+		countries: Array.from({length: ANON_METADATA_COOKIE_CAPS.countries}, () =>
+			'X'.repeat(COUNTRY_MAX_LENGTH),
+		),
+		cities: Array.from({length: ANON_METADATA_COOKIE_CAPS.cities}, () =>
+			'a'.repeat(CITY_MAX_LENGTH),
+		),
+		regions: Array.from({length: ANON_METADATA_COOKIE_CAPS.regions}, () =>
+			'a'.repeat(REGION_MAX_LENGTH),
+		),
+		registered: true,
+	})
+
+	return {accessToken: access.token, refreshToken, anonToken: anon.token}
+})
+
+type BudgetRow = {
+	label: string
+	tokenBytes: number
+	reserveBytes: number
+}
+
+async function main() {
+	try {
+		const tokens = await Effect.runPromise(
+			program.pipe(Effect.provide(authLayer.pipe(Layer.provide(configLayer)))),
+		)
+
+		const rows: BudgetRow[] = [
+			{
+				label: 'access (+ S9 sessionId reserve)',
+				tokenBytes: Buffer.byteLength(tokens.accessToken),
+				reserveBytes: ACCESS_SESSION_ID_CLAIM_RESERVE_BYTES,
+			},
+			{
+				label: 'refresh',
+				tokenBytes: Buffer.byteLength(tokens.refreshToken),
+				reserveBytes: 0,
+			},
+			{label: 'anon', tokenBytes: Buffer.byteLength(tokens.anonToken), reserveBytes: 0},
+		]
+
+		let exceeded = false
+
+		console.log(
+			`cookie budget: ${COOKIE_SIZE_LIMIT_BYTES} bytes per cookie (value + name + attributes)`,
+		)
+
+		for (const row of rows) {
+			const total = row.tokenBytes + row.reserveBytes + COOKIE_ENVELOPE_BUDGET_BYTES
+			const headroom = COOKIE_SIZE_LIMIT_BYTES - total
+
+			console.log(
+				`${row.label.padEnd(28)} token ${String(row.tokenBytes).padStart(5)} + reserve ${String(row.reserveBytes).padStart(2)} + envelope ${COOKIE_ENVELOPE_BUDGET_BYTES} = ${String(total).padStart(5)}  headroom ${String(headroom).padStart(4)}`,
+			)
+
+			if (total >= COOKIE_SIZE_LIMIT_BYTES) exceeded = true
+		}
+
+		if (exceeded) {
+			console.error('cookie budget exceeded')
+			process.exitCode = 1
+		}
+	} catch (error) {
+		console.error(error)
+		process.exitCode = 1
+	}
+}
+
+void main()
