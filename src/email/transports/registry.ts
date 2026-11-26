@@ -57,7 +57,7 @@ export function validateTransportSelection(
 			if (!dev) return {ok: false, message: `${value} is a local-only email transport`}
 
 			if (index !== 0) {
-				return {ok: false, message: 'mailpit may only be the primary transport'}
+				return {ok: false, message: `${value} may only be the primary transport`}
 			}
 
 			names.push(value)
