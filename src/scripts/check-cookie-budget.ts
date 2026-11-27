@@ -35,13 +35,6 @@ const COOKIE_SIZE_LIMIT_BYTES = 4096
  */
 const COOKIE_ENVELOPE_BUDGET_BYTES = 384
 
-/**
- * S9 adds a UUID `sessionId` to the access JWE. This reserves the encoded
- * ciphertext cost until that claim exists; S9 replaces the reserve with the
- * real claim and re-runs this check.
- */
-const ACCESS_SESSION_ID_CLAIM_RESERVE_BYTES = 72
-
 /** A max-length valid UUID; the schemas do not accept longer ids. */
 const MAX_UUID = '00000000-0000-4000-8000-000000000000'
 
@@ -70,6 +63,7 @@ const program = Effect.gen(function* () {
 
 	const access = yield* generateAccessToken({
 		userId: MAX_UUID,
+		sessionId: MAX_UUID,
 		sudoExpiresAt: DateTime.add(now, {minutes: 5}),
 	})
 
@@ -105,7 +99,6 @@ const program = Effect.gen(function* () {
 type BudgetRow = {
 	label: string
 	tokenBytes: number
-	reserveBytes: number
 }
 
 async function main() {
@@ -116,16 +109,14 @@ async function main() {
 
 		const rows: BudgetRow[] = [
 			{
-				label: 'access (+ S9 sessionId reserve)',
+				label: 'access',
 				tokenBytes: Buffer.byteLength(tokens.accessToken),
-				reserveBytes: ACCESS_SESSION_ID_CLAIM_RESERVE_BYTES,
 			},
 			{
 				label: 'refresh',
 				tokenBytes: Buffer.byteLength(tokens.refreshToken),
-				reserveBytes: 0,
 			},
-			{label: 'anon', tokenBytes: Buffer.byteLength(tokens.anonToken), reserveBytes: 0},
+			{label: 'anon', tokenBytes: Buffer.byteLength(tokens.anonToken)},
 		]
 
 		let exceeded = false
@@ -135,11 +126,11 @@ async function main() {
 		)
 
 		for (const row of rows) {
-			const total = row.tokenBytes + row.reserveBytes + COOKIE_ENVELOPE_BUDGET_BYTES
+			const total = row.tokenBytes + COOKIE_ENVELOPE_BUDGET_BYTES
 			const headroom = COOKIE_SIZE_LIMIT_BYTES - total
 
 			console.log(
-				`${row.label.padEnd(28)} token ${String(row.tokenBytes).padStart(5)} + reserve ${String(row.reserveBytes).padStart(2)} + envelope ${COOKIE_ENVELOPE_BUDGET_BYTES} = ${String(total).padStart(5)}  headroom ${String(headroom).padStart(4)}`,
+				`${row.label.padEnd(28)} token ${String(row.tokenBytes).padStart(5)} + envelope ${COOKIE_ENVELOPE_BUDGET_BYTES} = ${String(total).padStart(5)}  headroom ${String(headroom).padStart(4)}`,
 			)
 
 			if (total >= COOKIE_SIZE_LIMIT_BYTES) exceeded = true

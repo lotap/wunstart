@@ -210,34 +210,43 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		 */
 		const sessionResult = yield* retryTransientOrArchiveRace(
 			db.transaction((tx) =>
-				/** Concurrently create a session, archive the anon token if it exists, and generate an access token. */
-				Effect.all(
-					[
-						createSession(
-							{
-								userId,
-								ipAddress,
-								userAgent,
-								country,
-								city,
-								region,
-								nonce,
-								nonceHash,
-								expectedSessionGeneration: sessionGeneration,
-							},
-							tx,
-						),
-						generateAccessToken({
-							userId,
-							sudoExpiresAt: DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW}),
-						}),
-						retireAnon(
-							{tokenData: anonTokenPayload, userId, ipAddress, userAgent, country, city, region},
-							tx,
-						),
-					],
-					{concurrency: 'unbounded'},
-				),
+				Effect.gen(function* () {
+					/**
+					 * Create the session and archive the Anon token concurrently; the
+					 * access token needs the committed session id.
+					 */
+					const [session, retiredAnon] = yield* Effect.all(
+						[
+							createSession(
+								{
+									userId,
+									ipAddress,
+									userAgent,
+									country,
+									city,
+									region,
+									nonce,
+									nonceHash,
+									expectedSessionGeneration: sessionGeneration,
+								},
+								tx,
+							),
+							retireAnon(
+								{tokenData: anonTokenPayload, userId, ipAddress, userAgent, country, city, region},
+								tx,
+							),
+						],
+						{concurrency: 'unbounded'},
+					)
+
+					const access = yield* generateAccessToken({
+						userId,
+						sessionId: session.id,
+						sudoExpiresAt: DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW}),
+					})
+
+					return {session, access, retiredAnon}
+				}),
 			),
 		).pipe(
 			Effect.catchTag('SessionGenerationChangedError', () =>
@@ -252,7 +261,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 			),
 		)
 
-		const [session, access, retiredAnon] = sessionResult
+		const {session, access, retiredAnon} = sessionResult
 
 		/**
 		 * Send a notification email as a side-effect

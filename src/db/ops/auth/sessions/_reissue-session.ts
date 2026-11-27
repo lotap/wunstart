@@ -61,7 +61,7 @@ export const reissueSession = Effect.fn('reissueSession')(function* (
 		milliseconds: SUDO_EXPIRATION_WINDOW,
 	})
 
-	const access = yield* generateAccessToken({userId, sudoExpiresAt})
+	const access = yield* generateAccessToken({userId, sessionId: session.id, sudoExpiresAt})
 
 	return {session, access, sudoExpiresAt}
 })

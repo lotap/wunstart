@@ -33,7 +33,8 @@ export type RefreshSessionResolution =
 /**
  * Read the refresh token and load the session it names.
  *
- * The access token says who the caller is, not which session. It is verified
+ * The access token names the session, and `verifyAuth` requires it to match the
+ * refresh JWS, but neither reads the session row. The access token is verified
  * without a database lookup, so it keeps working for up to 15 minutes after the
  * session was ended on another device (sign out all, password change). Without
  * this check such a device could still change the password or keep ending the

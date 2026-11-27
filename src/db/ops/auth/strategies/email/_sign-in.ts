@@ -60,8 +60,11 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 						tx,
 					})
 
-					/** Concurrently create a session, generate an access token, and archive the anon token if it exists. */
-					const [_session, _access, _retiredAnon] = yield* Effect.all(
+					/**
+					 * Create the session and archive the Anon token concurrently; the
+					 * access token needs the committed session id.
+					 */
+					const [createdSession, anonArchive] = yield* Effect.all(
 						[
 							createSession(
 								{
@@ -77,12 +80,6 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 								},
 								tx,
 							),
-							generateAccessToken({
-								userId,
-								sudoExpiresAt: DateTime.add(now, {
-									milliseconds: SUDO_EXPIRATION_WINDOW,
-								}),
-							}),
 							retireAnon(
 								{tokenData: anonTokenPayload, userId, ipAddress, userAgent, country, city, region},
 								tx,
@@ -91,7 +88,15 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 						{concurrency: 'unbounded'},
 					)
 
-					return {session: _session, access: _access, retiredAnon: _retiredAnon}
+					const accessToken = yield* generateAccessToken({
+						userId,
+						sessionId: createdSession.id,
+						sudoExpiresAt: DateTime.add(now, {
+							milliseconds: SUDO_EXPIRATION_WINDOW,
+						}),
+					})
+
+					return {session: createdSession, access: accessToken, retiredAnon: anonArchive}
 				}),
 			),
 		).pipe(

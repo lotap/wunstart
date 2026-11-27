@@ -17,6 +17,8 @@ const enc = 'A256GCM'
 const AccessTokenPayload = Schema.Struct({
 	exp: DateTimeUtcFromSeconds,
 	userId: UUID,
+	/** The session this access token was minted for; must match the refresh JWS */
+	sessionId: UUID,
 	sudoExpiresAt: Schema.optional(Schema.DateTimeUtcFromString),
 })
 
@@ -27,6 +29,7 @@ const AccessTokenPayload = Schema.Struct({
  */
 export const generateAccessToken = Effect.fn('generateAccessToken')(function* ({
 	userId,
+	sessionId,
 	sudoExpiresAt,
 }: Omit<(typeof AccessTokenPayload)['Type'], 'exp'>) {
 	const {secretsEntries} = yield* AccessTokenSecretsConfig
@@ -39,6 +42,7 @@ export const generateAccessToken = Effect.fn('generateAccessToken')(function* ({
 		try: () =>
 			new EncryptJWT({
 				userId,
+				sessionId,
 				sudoExpiresAt: sudoExpiresAt ? DateTime.formatIso(sudoExpiresAt) : undefined,
 			})
 				.setProtectedHeader({alg, enc, kid, s: salt})

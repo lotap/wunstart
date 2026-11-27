@@ -39,7 +39,8 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 	 * a device evicted by `signOutAll` could renew its access token indefinitely
 	 * with the password and never create a session row to revoke.
 	 */
-	yield* verifyLiveSession({refreshToken, userId})
+	/** The live refresh session is the only session this device may extend */
+	const session = yield* verifyLiveSession({refreshToken, userId})
 
 	/** Before processing, check if the ip address or user should be ratelimited */
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
@@ -118,9 +119,10 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 						milliseconds: SUDO_EXPIRATION_WINDOW,
 					})
 
-					/** Generate a new access token with verifiedAt set to now */
+					/** Generate a new access token for the live session with verifiedAt set to now */
 					const tokenData = yield* generateAccessToken({
 						userId,
+						sessionId: session.id,
 						sudoExpiresAt,
 					})
 

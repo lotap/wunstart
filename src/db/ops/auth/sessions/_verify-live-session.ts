@@ -13,10 +13,10 @@ import {decodeRefreshSession} from './_refresh-session.ts'
  * minutes after `signOutAll` archives the session row. Any action that mutates
  * account state, sends account email, or mints a replacement token calls this
  * before acting; `signOutAll` does the equivalent check alongside its nonce
- * work. The refresh token is signed and carries the sessionId; a plain PK
- * lookup is enough here. `decodeRefreshSession` verifies the refresh JWS
- * signature itself
- * (`verifyAuth` only verifies the access token); only the nonce hash is skipped:
+ * work. The refresh token is signed and carries the sessionId; `verifyAuth`
+ * pairs it with the access token without reading the row, so this plain PK
+ * lookup is what proves the session is still live. `decodeRefreshSession`
+ * verifies the refresh JWS signature itself; only the nonce hash is skipped:
  * that costs an Argon2 DO round-trip, and no path here rotates the session.
  */
 export const verifyLiveSession = Effect.fn('verifyLiveSession')(function* ({
@@ -79,4 +79,6 @@ export const verifyLiveSession = Effect.fn('verifyLiveSession')(function* ({
 			rateAllowance: Infinity,
 			message: SESSION_EXPIRED_MESSAGE,
 		})
+
+	return session
 })

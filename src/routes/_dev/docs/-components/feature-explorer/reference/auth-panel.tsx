@@ -76,10 +76,10 @@ const passwordSignInChart = `flowchart LR
 
 const verifyAccessChart = `flowchart LR
   request(["HTTP request"]) -->|"auth middleware"| verify["verifyAuth"]
-  cookie[/"access cookie"/] -->|"JWE"| verify
+  cookie[/"access + refresh cookies"/] -->|"JWE + JWS"| verify
   verify -->|"runOp"| op["verifyAccess"]
-  op -->|"decrypt / validate"| secrets{{"authLayer secrets"}}
-  op -->|"userId · sudoExpiresAt"| context["server fn context"]`
+  op -->|"decrypt access · verify refresh pair"| secrets{{"authLayer secrets"}}
+  op -->|"userId · sessionId · sudoExpiresAt"| context["server fn context"]`
 
 const refreshChart = `flowchart LR
   request(["HTTP request"]) -->|"invalid access"| verify["verifyAuth"]
@@ -213,10 +213,11 @@ const authFlows: FeatureFlow[] = [
 			{label: 'Refresh fallback', source: refreshChart},
 		],
 		notes: [
-			'Valid access tokens are decrypted and checked with no Postgres round trip.',
+			'Valid access tokens are decrypted, paired with the refresh JWS by session id, and checked with no Postgres round trip.',
 			'Refresh runs only when the access cookie is missing or invalid. The current generation rotates the session nonce and both token cookies, and records a short-lived grace token on the session for retries.',
 			'A one-generation-old refresh token replays through the grace token. Older tokens revoke the session and notify the account owner.',
 			'A future-generation refresh token is rejected without revoking the session.',
+			'A valid access token with an unusable or differently paired refresh token clears both cookies immediately.',
 			'Definitive token failures clear both cookies. Rate-limit rejections keep them and fall through to an Anon. Infrastructure failures surface as a 503.',
 		],
 	},
@@ -365,8 +366,9 @@ export function AuthPanel() {
 						JWE, {accessTokenMinutes} minutes (
 						<InlineCode>ACCESS_TOKEN_EXPIRATION_MILLISECONDS</InlineCode> in{' '}
 						<InlineCode>src/db/ops/auth/tokens/consts.ts</InlineCode>). Carries{' '}
-						<InlineCode>userId</InlineCode> and the optional sudo expiry, and is verified by
-						decryption with no Postgres round trip.
+						<InlineCode>userId</InlineCode>, its <InlineCode>sessionId</InlineCode>, and the
+						optional sudo expiry. It is verified by decryption with no Postgres round trip, then
+						paired with the refresh JWS.
 					</PanelRow>
 					<PanelRow label="refresh">
 						JWS, tied to the Session lifetime: the sliding <InlineCode>expiresAt</InlineCode>{' '}

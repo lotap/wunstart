@@ -136,7 +136,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 
 	const [access, newRefreshToken] = yield* Effect.all(
 		[
-			generateAccessToken({userId: rowData.userId}),
+			generateAccessToken({userId: rowData.userId, sessionId: rowData.id}),
 			generateRefreshToken({
 				exp: sessionExpiresAt,
 				sessionId: rowData.id,
@@ -338,7 +338,7 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 
 	const [access, newRefreshToken] = yield* Effect.all(
 		[
-			generateAccessToken({userId}),
+			generateAccessToken({userId, sessionId: id}),
 			generateRefreshToken({
 				exp: sessionExpiresAt,
 				sessionId: id,

@@ -5,7 +5,7 @@ import type {Effect} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
 import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
-import {AuthTokenError} from '#/db/ops/auth/tokens/token-error.ts'
+import {AuthTokenError, DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
 import type {verifyAccess as verifyAccessOpType} from '#/db/ops/auth/tokens/verify-access'
 import {RateLimitError} from '#/db/ops/rate-limit-error.ts'
 import {emailLayer} from '#/email/layer.ts'
@@ -57,7 +57,7 @@ export const verifyAuth = createMiddleware()
 			try {
 				const tokenData = await runOp({
 					op: verifyAccess,
-					data: {token: accessToken, ipAddress},
+					data: {token: accessToken, refreshToken, ipAddress},
 					layers: [authLayer, dbLayer],
 				})
 
@@ -71,6 +71,19 @@ export const verifyAuth = createMiddleware()
 			} catch (error) {
 				/** 429 from the rate limiter. Propagate untouched */
 				if (error instanceof KnownServerError) throw error
+
+				/**
+				 * The access token is valid but its refresh pair is unusable or
+				 * names a different session. Do not fall back to refresh: clear both
+				 * cookies and continue as an anonymous request.
+				 */
+				if (Schema.is(DeadSessionError)(error)) {
+					deleteCookie(ACCESS_TOKEN_COOKIE_NAME, authCookiesConfig)
+					deleteCookie(REFRESH_TOKEN_COOKIE_NAME, authCookiesConfig)
+
+					// SAFETY: a dead pair authorizes nothing; null is the cleared-identity context.
+					return next({context: {auth: null} as AuthContext})
+				}
 
 				/** Infrastructure failure. Never treat an outage as an invalid token */
 				if (!Schema.is(AuthTokenError)(error) && !Schema.is(RateLimitError)(error)) {
