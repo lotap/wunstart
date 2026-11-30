@@ -63,6 +63,9 @@ export const extractAccessTokenPayload = Effect.fn('extractAccessTokenPayload')(
 	const {payload} = yield* Effect.tryPromise({
 		try: () =>
 			jwtDecrypt(token, getKeyFromSecretsMap(secretsMap, 'access'), {
+				// One contract with the mint: `alg` is `dir` and `enc` is `A256GCM`.
+				// Decrypt must accept only those, so a forged header cannot pick another.
+				keyManagementAlgorithms: ['dir'],
 				contentEncryptionAlgorithms: [enc],
 			}),
 		catch: (cause) => new JwtHandlerError({operation: 'decrypt', cause}),

@@ -75,6 +75,9 @@ export const extractRefreshGraceToken = Effect.fn('extractRefreshGraceToken')(fu
 	const {payload} = yield* Effect.tryPromise({
 		try: () =>
 			jwtDecrypt(token, getKeyFromSecretsMap(secretsMap, 'refresh-grace'), {
+				// One contract with the mint: `alg` is `dir` and `enc` is `A256GCM`.
+				// Decrypt must accept only those, so a forged header cannot pick another.
+				keyManagementAlgorithms: ['dir'],
 				contentEncryptionAlgorithms: [enc],
 			}),
 		catch: (cause) => new JwtHandlerError({operation: 'decrypt', cause}),
