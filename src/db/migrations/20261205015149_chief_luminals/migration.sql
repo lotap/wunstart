@@ -1,0 +1,1 @@
+ALTER TABLE "email_verifications" ALTER COLUMN "expires_at" SET DEFAULT now() + '10 minutes';
