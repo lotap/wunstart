@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c5c022af-9857-40b0-9203-9b6f7294de98",
+  "prevIds": [
+    "64af6ad6-fe7d-46c0-b1cb-fdcda8e83221"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "email_verifications",
+        "expires_at"
+      ],
+      "writes": [
+        "s|colprop|public.email_verifications.expires_at.default"
+      ],
+      "reads": [
+        "n|tbl|public.email_verifications",
+        "n|sch|public",
+        "n|col|public.email_verifications.expires_at"
+      ],
+      "sqlHash": "155970a70ad6d261"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"email_verifications\",\"expires_at\"]",
+      "set": {
+        "default": "now() + '10 minutes'"
+      }
+    }
+  ]
+}
