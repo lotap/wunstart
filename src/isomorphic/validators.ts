@@ -29,12 +29,16 @@ export const Password = Schema.String.pipe(
 	 */
 	Schema.check(Schema.isMinLength(8, {message: 'Passwords need at least 8 characters.'})),
 	/**
-	 * The `normalize` transformation is used to ensure consistent unicode support.
-	 * Read more about unicode normalization [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/normalize#description)
+	 * NFC is required by RFC 8265’s OpaqueString profile and recommended by
+	 * [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html).
+	 * This schema and the Rust hasher both apply it: the layers must agree or
+	 * every non-ASCII password stops verifying.
+	 *
+	 * [RFC 8265](https://www.rfc-editor.org/rfc/rfc8265)
 	 */
 	Schema.decode(
 		SchemaTransformation.transform({
-			decode: (s: string) => s.normalize('NFKC'),
+			decode: (s: string) => s.normalize('NFC'),
 			encode: (s) => s,
 		}),
 	),
