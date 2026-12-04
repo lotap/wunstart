@@ -5,7 +5,13 @@
  * typecheck here instead of spreading through the mail code.
  */
 import {Config, Effect, Layer, Schema} from 'effect'
-import {FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {
+	FetchHttpClient,
+	HttpClient,
+	HttpClientError,
+	HttpClientRequest,
+	HttpClientResponse,
+} from 'effect/http'
 
 import {
 	EmailConfig,
@@ -68,15 +74,21 @@ export const mailpitLayer = Layer.effect(
 					// @effect-diagnostics-next-line unstableApiUsage:off
 					Effect.flatMap(HttpClientResponse.filterStatusOk),
 					Effect.asVoid,
-					Effect.mapError(
-						(error) =>
-							new EmailSendError({
-								transport: 'mailpit',
-								code: '',
-								kind: 'ambiguous',
-								message: `to=${message.to} from=${from} subject=${message.subject} body=${message.text} error=${String(error)}`,
-							}),
-					),
+					Effect.mapError((error) => {
+						const status =
+							// @effect-diagnostics-next-line unstableApiUsage:off
+							HttpClientError.isHttpClientError(error) ? error.response?.status : undefined
+
+						return new EmailSendError({
+							transport: 'mailpit',
+							code: status === undefined ? 'transport' : String(status),
+							kind: 'ambiguous',
+							message:
+								status === undefined
+									? 'mailpit send failed before a response'
+									: `mailpit send failed with status ${status}`,
+						})
+					}),
 				)
 			}),
 		})
