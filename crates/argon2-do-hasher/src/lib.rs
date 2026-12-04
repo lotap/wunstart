@@ -79,7 +79,7 @@ fn run_hash(
 		return Err(format!("Argon2 salt must be {SALT_LEN} bytes."));
 	}
 
-	let normalized = password.nfkc().collect::<String>();
+	let normalized = password.nfc().collect::<String>();
 	let params = Argon2Params::new(m, t, p, Some(dk_len as usize))
 		.map_err(|e| format!("Invalid Argon2id parameters: {e}"))?;
 	let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
@@ -130,7 +130,7 @@ fn run_verify(
 		return Err("Unsupported password hash format.".into());
 	}
 
-	let normalized = password.nfkc().collect::<String>();
+	let normalized = password.nfc().collect::<String>();
 	let parsed = PasswordHash::new(&hash)
 		.map_err(|e| format!("Invalid Argon2id hash: {e}"))?;
 

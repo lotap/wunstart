@@ -4,8 +4,7 @@ import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
-import {retryTransientDb} from '#/db/ops/_retry.ts'
-import {hashTarget, verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
@@ -17,6 +16,7 @@ import {PasswordCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {needsRehash} from './_check-rehash.ts'
 import {PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
+import {rehashPassword} from './_rehash-password.ts'
 
 /**
  * Verify a signed-in user's password.
@@ -86,20 +86,10 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 				message: PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE,
 			})
 
-		/** Update the password hash if the hash config has changed */
+		/** Best-effort: a rehash failure must not block the mint below */
 		if (needsRehash(passwordHash)) {
-			const newHash = yield* hashTarget(password)
-			/**
-			 * Compare-and-swap on the hash that was just verified: if a concurrent
-			 * password change committed a newer hash in the meantime, the update
-			 * matches zero rows and the newer password stays authoritative
-			 */
-			yield* retryTransientDb(
-				usersQueries.updatePasswordHashIfMatches({
-					id: userId,
-					passwordHash,
-					newHash,
-				}),
+			yield* rehashPassword({userId, password, passwordHash}).pipe(
+				Effect.catchCause(() => Effect.logWarning('Failed to rehash the password after reverify')),
 			)
 		}
 
