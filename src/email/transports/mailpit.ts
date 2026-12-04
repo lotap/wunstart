@@ -7,7 +7,13 @@
 import {Config, Effect, Layer, Schema} from 'effect'
 import {FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
-import {EmailConfig, EmailSendError, EmailService, type EmailMessage} from '#/email/service.ts'
+import {
+	EmailConfig,
+	EmailSendError,
+	EmailService,
+	emailUrlViolation,
+	type EmailMessage,
+} from '#/email/service.ts'
 
 const MailpitBody = Schema.Struct({
 	To: Schema.Array(
@@ -40,6 +46,10 @@ export const mailpitLayer = Layer.effect(
 			from,
 			appUrl,
 			send: Effect.fn('Mailpit.send')(function* (message: EmailMessage) {
+				const violation = emailUrlViolation(message.html, appUrl, 'mailpit')
+
+				if (violation) return yield* violation
+
 				const body = {
 					To: [{Email: message.to, Name: ''}],
 					From: {Email: from, Name: ''},
