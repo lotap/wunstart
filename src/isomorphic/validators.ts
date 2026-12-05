@@ -1,7 +1,15 @@
 import {Schema, SchemaTransformation} from 'effect'
 
-// From: https://github.com/open-circle/valibot/blob/main/library/src/regex.ts
-const EMAIL_REGEX = /^[\w+-]+(?:\.[\w+-]+)*@[\da-z]+(?:[.-][\da-z]+)*\.[a-z]{2,}$/iu
+/**
+ * ASCII-only on purpose: under the `u` flag, `\w` Unicode-folds U+017F (long s)
+ * to `s`, so an NFKC-normalizing mail provider could deliver one account string
+ * to the same inbox as its ASCII spelling. Input is trimmed and lowercased
+ * first, so Kelvin sign (U+212A) arrives here as ASCII `k`; everything still
+ * non-ASCII is rejected.
+ *
+ * From: https://github.com/open-circle/valibot/blob/main/library/src/regex.ts
+ */
+const EMAIL_REGEX = /^[\w+-]+(?:\.[\w+-]+)*@[\da-z]+(?:[.-][\da-z]+)*\.[a-z]{2,}$/i
 
 export const Email = Schema.String.pipe(
 	// trim() to handle common input quirks with leading/trailing whitespace

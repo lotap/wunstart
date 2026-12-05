@@ -85,16 +85,11 @@ export const brevoLayer = Layer.effect(
 				const response = yield* sendRequest(Redacted.value(apiKey.value), from, message)
 
 				if (!response.ok) {
-					const body = yield* Effect.tryPromise({
-						try: () => response.text(),
-						catch: (cause) => toEmailSendError('brevo', cause),
-					}).pipe(Effect.orElseSucceed(() => ''))
-
 					return yield* new EmailSendError({
 						transport: 'brevo',
 						code: String(response.status),
 						kind: statusKind(response.status),
-						message: body.slice(0, 200),
+						message: `brevo refused the message with status ${response.status}`,
 					})
 				}
 			}),

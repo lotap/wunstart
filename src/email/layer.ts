@@ -1,6 +1,6 @@
 import {Config, Effect, Layer, Schema, Schedule, SchemaGetter} from 'effect'
 
-import {EmailConfig, EmailSendError, EmailService} from './service.ts'
+import {EmailConfig, EmailSendError, EmailService, emailUrlViolation} from './service.ts'
 import type {EmailMessage} from './service.ts'
 import {BrevoEmail, brevoLayer} from './transports/brevo.ts'
 import {SendEmail, sendEmailLayer} from './transports/send-email.ts'
@@ -104,8 +104,12 @@ const emailServiceLayer = (chain: readonly TransportName[]): EmailLayer =>
 					return EmailService.of({
 						from,
 						appUrl,
-						send: Effect.fn('EmailService.send')((message: EmailMessage) =>
-							tryProviders(chain, senders, [], message).pipe(
+						send: Effect.fn('EmailService.send')((message: EmailMessage) => {
+							const violation = emailUrlViolation(message.html, appUrl, 'email')
+
+							if (violation) return Effect.fail(violation)
+
+							return tryProviders(chain, senders, [], message).pipe(
 								/**
 								 * One whole-chain retry after a brief pause, and only when
 								 * every hop provably did not accept the message (config skips
@@ -118,8 +122,8 @@ const emailServiceLayer = (chain: readonly TransportName[]): EmailLayer =>
 									schedule: Schedule.spaced('250 millis'),
 									while: (error) => error.kind === 'transient',
 								}),
-							),
-						),
+							)
+						}),
 					})
 				}),
 			),
