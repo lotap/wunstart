@@ -16,6 +16,7 @@ import {
 	type PasscodeRequestQueryOptions,
 } from './_utils.ts'
 import {clearIdentityCache} from './identity-cache.ts'
+import {LAST_USED_EMAIL_STORAGE_KEY} from './last-used-email.ts'
 
 /**
  * Recover the client after a protected mutation finds the session gone.
@@ -48,7 +49,10 @@ export function useDeadSessionRecovery() {
 }
 
 export function useLocalStorageEmail() {
-	const queries = useLocalStorageQuery({key: 'auth-email', schema: LocalStorageEmailSchema})
+	const queries = useLocalStorageQuery({
+		key: LAST_USED_EMAIL_STORAGE_KEY,
+		schema: LocalStorageEmailSchema,
+	})
 
 	return queries
 }

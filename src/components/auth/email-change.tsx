@@ -40,6 +40,7 @@ import {PasscodeForm} from './_passcode-form.tsx'
 import {SudoGate} from './_sudo-gate.tsx'
 import {passcodeRequestQueryOptions} from './_utils.ts'
 import {sessionsQueryOptions, userProfileQueryOptions} from './identity-cache.ts'
+import {clearLastUsedEmail} from './last-used-email.ts'
 
 function NewEmailForm({onCodeSent}: {onCodeSent: (email: string) => void}) {
 	const handleEmailRequestPasscodeForEmailChangeFn = useServerFn(
@@ -179,6 +180,8 @@ function VerifyNewEmailForm({
 						})
 
 						if (result.sudoExpiresAt) setSudoExpiresAt(result.sudoExpiresAt)
+
+						clearLastUsedEmail(queryClient)
 
 						await Promise.all([
 							queryClient.invalidateQueries({
