@@ -3,6 +3,7 @@ import {useRouter} from '@tanstack/react-router'
 import {useServerFn} from '@tanstack/react-start'
 
 import {clearIdentityCache} from '#/components/auth/identity-cache.ts'
+import {clearLastUsedEmail} from '#/components/auth/last-used-email.ts'
 import {toast} from '#/components/ui/toast.tsx'
 import {handleSignOut} from '#/server-fns/handle-sign-out.ts'
 
@@ -14,6 +15,7 @@ export function useSignOut() {
 	return async () => {
 		try {
 			await signOutFn()
+			clearLastUsedEmail(queryClient)
 			clearIdentityCache(queryClient)
 			await router.invalidate()
 		} catch (error) {

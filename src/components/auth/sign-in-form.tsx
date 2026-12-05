@@ -23,6 +23,7 @@ import {
 	useLocalStorageEmail,
 } from './_hooks.ts'
 import {PasscodeForm} from './_passcode-form.tsx'
+import {safeRedirectTarget} from './_safe-redirect.ts'
 import {clearIdentityCache} from './identity-cache.ts'
 
 const LinkToSignUp = () => (
@@ -30,22 +31,6 @@ const LinkToSignUp = () => (
 		Don’t have an account?
 	</Link>
 )
-
-/** Same-origin redirect targets only; anything else falls back to the dashboard */
-function safeRedirectTarget(raw?: string) {
-	if (raw) {
-		try {
-			const url = new URL(raw, window.location.origin)
-
-			if (url.origin === window.location.origin) return `${url.pathname}${url.search}${url.hash}`
-		} catch {
-			// Adversarial or malformed params (e.g. `redirect=https://[`) can throw here;
-			// fall through to the dashboard rather than failing the sign-in
-		}
-	}
-
-	return '/'
-}
 
 function SignInFormSkeleton() {
 	return (
@@ -109,7 +94,7 @@ export function SignInForm() {
 				await handlePasswordSignInFn({data: {email, password}})
 				clearIdentityCache(queryClient)
 				removeLocalStorageSignInState()
-				router.history.push(safeRedirectTarget(redirect))
+				router.history.push(safeRedirectTarget(redirect, window.location.origin))
 			} else if (branchRef.current === 'passcode-send') {
 				await mutatePasscodeRequest()
 				setStep(1)
@@ -340,7 +325,7 @@ export function SignInForm() {
 							await handleEmailVerifyPasscodeFn({data: {email, passcode}})
 							clearIdentityCache(queryClient)
 							removeLocalStorageSignInState()
-							router.history.push(safeRedirectTarget(redirect))
+							router.history.push(safeRedirectTarget(redirect, window.location.origin))
 						}}
 						email={email}
 						anonBound

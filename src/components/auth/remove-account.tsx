@@ -20,6 +20,7 @@ import {handleRemoveUser} from '#/server-fns/handle-remove-user.ts'
 import {useDeadSessionRecovery} from './_hooks.ts'
 import {SudoGate} from './_sudo-gate.tsx'
 import {clearIdentityCache} from './identity-cache.ts'
+import {clearLastUsedEmail} from './last-used-email.ts'
 
 function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: () => void}) {
 	const handleRemoveUserFn = useServerFn(handleRemoveUser)
@@ -56,6 +57,7 @@ function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: 
 
 								try {
 									await handleRemoveUserFn()
+									clearLastUsedEmail(queryClient)
 									clearIdentityCache(queryClient)
 									/** The account is gone, so leave the protected area before refreshing auth state */
 									await router.navigate({to: '/', replace: true})
