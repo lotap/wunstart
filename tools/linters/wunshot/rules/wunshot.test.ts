@@ -1,6 +1,7 @@
 import {RuleTester} from 'oxlint/plugins-dev'
 
 import {noCatchArchiveCountMismatchInTxRule} from './no-catch-archive-count-mismatch-in-tx.ts'
+import {noDynamicSqlFragmentRule} from './no-dynamic-sql-fragment.ts'
 import {noFailedCredentialInDenialRule} from './no-failed-credential-in-denial.ts'
 import {noPgTableDirectRule} from './no-pgtable-direct.ts'
 import {noReexportRule} from './no-reexport.ts'
@@ -175,6 +176,70 @@ tester.run('wunshot/no-catch-archive-count-mismatch-in-tx', noCatchArchiveCountM
 		{
 			code: 'const archiveFn = (input, {tx: transaction}) => childArchive(input, {transaction}).pipe(Effect.catchTags({ArchiveCountMismatchError: () => Effect.void}))',
 			errors: [{messageId: 'archiveMismatchInTx'}],
+		},
+	],
+})
+
+tester.run('wunshot/no-dynamic-sql-fragment', noDynamicSqlFragmentRule, {
+	valid: [
+		"import {sql} from 'drizzle-orm'; const QUERY = 'select 1'; sql.raw(QUERY);",
+		"import {sql} from 'drizzle-orm'; sql.raw('select 1');",
+		"import {sql} from 'drizzle-orm'; sql.raw(`select 1`);",
+		"import {sql} from 'drizzle-orm'; import {PASSCODE_EXPIRATION} from './consts.ts'; sql.raw(`now() + '${PASSCODE_EXPIRATION}'::interval`);",
+		"import {sql} from 'drizzle-orm'; import {PENALTY_INTERVAL_INITIAL} from './consts.ts'; sql.raw(PENALTY_INTERVAL_INITIAL);",
+		"import {sql} from 'drizzle-orm'; sql.identifier('users');",
+		"import {sql as drizzleSql} from 'drizzle-orm'; const COLUMN = 'email'; drizzleSql.identifier(COLUMN);",
+		"import * as drizzle from 'drizzle-orm'; const COLUMN = 'email'; drizzle.sql.identifier(COLUMN);",
+		"const drizzle = await import('drizzle-orm'); const COLUMN = 'email'; drizzle.sql.identifier(COLUMN);",
+		// An unrelated local `sql` object is not drizzle's.
+		'const sql = {raw: (value: string) => value}; sql.raw(userInput);',
+		// Only `raw` and `identifier` splice text; other builders stay allowed.
+		"import {sql} from 'drizzle-orm'; sql.mapWith(() => userInput);",
+	],
+	invalid: [
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw(req.body.column);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.identifier(req.body.column);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const VALUE = 'x'; function run(VALUE: string) { sql.raw(VALUE); }",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const VALUE = 'x'; function run() { const VALUE = 'y'; sql.raw(VALUE); }",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw(`select ${userInput}`);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw(getValue());",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; let VALUE = 'x'; sql.raw(VALUE);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'; drizzle.sql.raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql as drizzleSql} from 'drizzle-orm'; drizzleSql.identifier(req.body.column);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "const drizzle = await import('drizzle-orm'); drizzle.sql.raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
 		},
 	],
 })
