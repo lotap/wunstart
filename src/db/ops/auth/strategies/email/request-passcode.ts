@@ -12,6 +12,7 @@ import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and
 import {extractPgCode, extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
+import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {ANON_SESSION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
@@ -160,25 +161,8 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 			message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
 		})
 
-	/**
-	 * Generate a uniform 6-digit verification code. Rejection sampling keeps
-	 * the draw unbiased: 2^32 is not divisible by 10^6, so samples from the
-	 * trailing partial cycle are redrawn instead of folded into the leading digits.
-	 */
-	const CODE_LIMIT = 1_000_000
-	const unbiasedBound = 2 ** 32 - (2 ** 32 % CODE_LIMIT)
-	const buffer = new Uint32Array(1)
-
-	const nextDraw = () => {
-		crypto.getRandomValues(buffer)
-
-		return buffer[0]
-	}
-
-	let draw = nextDraw()
-
-	while (draw === undefined || draw >= unbiasedBound) draw = nextDraw()
-	const code = (draw % CODE_LIMIT).toString().padStart(6, '0')
+	/** Generate a uniform 6-digit verification code. */
+	const code = generateNumericCode(6)
 
 	return yield* Effect.gen(function* () {
 		/** Hash the passcode using Argon2id */
