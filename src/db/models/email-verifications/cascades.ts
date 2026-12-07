@@ -32,3 +32,10 @@ export const archiveByUser = createArchiveFn({
 	activeTable,
 	archiveTable,
 })
+
+export const archiveByEmail = createArchiveFn({
+	selectFn: queries.selectByEmail,
+	selectBy: 'email',
+	activeTable,
+	archiveTable,
+})

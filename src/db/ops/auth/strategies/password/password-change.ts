@@ -6,6 +6,7 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
+import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
@@ -62,14 +63,15 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 		const db = yield* DB
 
 		/**
-		 * Update the hash, bump the identity generation, and, unless this is a
-		 * first-time set or `signOutAllSessions` is false, archive every session and
-		 * reissue this device in one transaction. The bump rejects a sign-in that
-		 * verified the old password before this commit; the archive removes every
-		 * session that already existed. A concurrent archive can make the delete
-		 * remove fewer rows than the select found; `retryTransientOrArchiveRace`
-		 * retries that mismatch in a fresh transaction instead of committing a
-		 * duplicate
+		 * Update the hash, bump the identity generation, archive every outstanding
+		 * email passcode, and, unless this is a first-time set or
+		 * `signOutAllSessions` is false, archive every session and reissue this
+		 * device in one transaction. The bump rejects a sign-in that verified the
+		 * old password before this commit; the session archive removes every session
+		 * that already existed; the passcode archive makes a code minted before the
+		 * change unredeemable. A concurrent archive can make a delete remove fewer
+		 * rows than its select found; `retryTransientOrArchiveRace` retries that
+		 * mismatch in a fresh transaction instead of committing a duplicate
 		 */
 		const {updatedUser, reissued} = yield* retryTransientOrArchiveRace(
 			db.transaction((tx) =>
@@ -94,6 +96,9 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 
 					if (!generation)
 						return yield* Effect.die(new Error('Problem incrementing session generation'))
+
+					/** Every outstanding code dies with the password, whether or not sessions do */
+					yield* retireUserPasscodes({userId, emails: [updated.email]}, {tx})
 
 					const replacement = sessionNonce
 						? yield* reissueSession(

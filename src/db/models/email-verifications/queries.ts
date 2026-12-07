@@ -75,6 +75,16 @@ export const selectByUser = createPreparedQuery({
 			.prepare(`${labelPrefix}_select_by_user`),
 })
 
+export const selectByEmail = createPreparedQuery({
+	vSchema: V.ByEmail,
+	stmtFn: (qx) =>
+		qx
+			.select(nonsensitiveCols)
+			.from(activeTable)
+			.where(sql`lower(${email}) = lower(${sql.placeholder('email')})`)
+			.prepare(`${labelPrefix}_select_by_email`),
+})
+
 export const selectFromUnexpiredByEmailAndEntityId = createPreparedQuery({
 	vSchema: V.ByEmailAndEntityId,
 	stmtFn: (qx) =>

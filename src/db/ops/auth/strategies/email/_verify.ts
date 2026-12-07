@@ -15,7 +15,7 @@ import {
 } from './_messages.ts'
 import {PASSCODE_MAX_ATTEMPTS} from './consts.ts'
 
-const archiveWithPasscode = (input: {id: string; passcodeHash: string}) =>
+const retireWithPasscode = (input: {id: string; passcodeHash: string}) =>
 	emailVerificationsCascades.archiveWithPasscode(input).pipe(
 		retryTransientDb,
 		Effect.catchTags({
@@ -79,7 +79,7 @@ export const verify = Effect.fn('emailVerify')(function* (
 		 * reset cannot be clobbered. This runs in its own transaction and no caller
 		 * transaction is open at this point. Absence is not an error
 		 */
-		yield* archiveWithPasscode({id, passcodeHash})
+		yield* retireWithPasscode({id, passcodeHash})
 
 		return yield* opsFailure({
 			...entityIds,
@@ -137,7 +137,7 @@ export const verify = Effect.fn('emailVerify')(function* (
 				 * so a concurrent reset cannot be clobbered. A concurrent correct submission
 				 * may have burned it first, so its absence is not an error
 				 */
-				yield* archiveWithPasscode({id, passcodeHash})
+				yield* retireWithPasscode({id, passcodeHash})
 
 				return yield* opsFailure({
 					...entityIds,

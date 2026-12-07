@@ -5,6 +5,7 @@ import {archiveByUser} from '#/db/models/sessions/cascades.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {verifyRefreshNonce} from '#/db/ops/auth/tokens/_verify-refresh-nonce.ts'
 import {
@@ -114,22 +115,29 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 		})
 
 	/**
-	 * Bump the identity generation and archive all of the user's sessions in
-	 * one transaction. The bump rejects a sign-in that verified before this
-	 * point but has not inserted its session yet; archiving handles every
-	 * session that already existed. A concurrent sign-out may have archived
-	 * some rows, which is an expected no-op here
+	 * Bump the identity generation, archive all of the user's sessions, and
+	 * retire every outstanding email passcode in one transaction. The bump
+	 * rejects a sign-in that verified before this point but has not inserted its
+	 * session yet; archiving handles every session that already existed, and the
+	 * passcode sweep kills user-keyed codes plus anon-keyed sign-in codes for the
+	 * user's email. A concurrent sign-out may have archived some rows, which is an
+	 * expected no-op here
 	 */
 	const db = yield* DB
 
 	yield* retryTransientOrArchiveRace(
 		db.transaction((tx) =>
 			Effect.gen(function* () {
+				/** A missing user leaves only the user sweep; the email is unavailable */
+				const [user] = yield* usersQueries.select({id: sessionUserId}, tx)
+
 				yield* usersQueries.incrementSessionGeneration({id: sessionUserId}, tx)
 
 				yield* archiveByUser({userId: sessionUserId}, {tx}).pipe(
 					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
 				)
+
+				yield* retireUserPasscodes({userId: sessionUserId, emails: user ? [user.email] : []}, {tx})
 			}),
 		),
 	)
