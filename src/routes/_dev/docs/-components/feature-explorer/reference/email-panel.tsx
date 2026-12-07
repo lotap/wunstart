@@ -54,6 +54,13 @@ export function EmailPanel() {
 						A valid code creates the User or signs in, then archives the burnt intent. Sign-in sends
 						the notification after commit.
 					</PanelRow>
+					<PanelRow label="Recovery mail" labelVariant="text">
+						The first forward email change sends an 8-digit recovery code to the address the account
+						left; later changes send that anchor an informational notice, and the previous address
+						gets a notice only when it is not the anchor. The code mail is best-effort after commit:
+						a send failure leaves the anchor resendable and never fails the change. The old-address
+						notice no longer offers passcode recovery.
+					</PanelRow>
 				</PanelList>
 			</PanelSection>
 
@@ -72,8 +79,9 @@ export function EmailPanel() {
 						fresh one.
 					</PanelRow>
 					<PanelRow label="Notifications" labelVariant="text">
-						Sign-in, password-change, email-change, and session-reuse notices. Send them best-effort
-						after commit; failures are logged and never fail the op.
+						Sign-in, password-change, email-change, email-change recovery, and session-reuse
+						notices. Send them best-effort after commit; failures are logged and never fail the op.
+						Recovery codes are hashed at rest and never appear in a notice or an activity.
 					</PanelRow>
 					<PanelRow label="No outbox" labelVariant="text">
 						Notifications are not persisted or retried. Codes are hashed, and bodies or tokens never

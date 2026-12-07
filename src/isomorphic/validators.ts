@@ -71,3 +71,12 @@ export const Passcode = Schema.String.pipe(
 		}),
 	),
 )
+
+/** The emailed email-change recovery code. Distinct from a six-digit passcode. */
+export const RecoveryCode = Schema.String.pipe(
+	Schema.check(
+		Schema.isPattern(/^\d{8}$/, {
+			message: 'That code should be 8 digits. Check the email we sent.',
+		}),
+	),
+)

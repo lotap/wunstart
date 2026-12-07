@@ -11,7 +11,6 @@ import {
 	Drawer,
 	DrawerClose,
 	DrawerContent,
-	DrawerDescription,
 	DrawerFooter,
 	DrawerHeader,
 	DrawerTitle,
@@ -26,6 +25,7 @@ import {
 } from '#/components/ui/field.tsx'
 import {toast} from '#/components/ui/toast.tsx'
 import {useHasSudo} from '#/contexts/has-sudo.tsx'
+import {RECOVERY_WINDOW} from '#/db/models/email-change-recoveries/consts.ts'
 import {useConfiguredAppForm, validateAfterFirstSubmit} from '#/hooks/use-app-form.ts'
 import {EmailCredentials, EmailPasscodeCredentials} from '#/isomorphic/validations/auth.ts'
 import {Email} from '#/isomorphic/validators.ts'
@@ -271,10 +271,15 @@ export function ChangeEmailForm({closeEmailChangeDrawer}: {closeEmailChangeDrawe
 			) : (
 				<>
 					{userEmail?.email && (
-						<p className="mb-16 text-center text-muted-foreground">
+						<p className="mb-6 text-center text-muted-foreground">
 							<strong className="text-xl dark:font-semibold">{userEmail.email}</strong>
 						</p>
 					)}
+					<p className="mb-8 w-full max-w-sm text-sm leading-relaxed text-muted-foreground">
+						We’ll send a code to the new address to verify it. The first time you change your email,
+						we’ll also send a recovery code to the address you’re leaving, so you can undo the
+						change for {RECOVERY_WINDOW}. Other devices are signed out by default.
+					</p>
 					<NewEmailForm onCodeSent={setNewEmail} />
 				</>
 			)}
@@ -303,11 +308,8 @@ export function EmailChangeDrawer({triggerClassName}: {triggerClassName?: string
 				<DrawerContent className="min-h-2/3">
 					<DrawerHeader>
 						<DrawerTitle className="text-4xl font-bold">Update your email</DrawerTitle>
-						<DrawerDescription>
-							We’ll send a code to verify the new address. Other devices are signed out by default.
-						</DrawerDescription>
 					</DrawerHeader>
-					<div className="flex grow flex-col items-center justify-center p-4">
+					<div className="flex min-h-0 grow flex-col items-center justify-start overflow-y-auto p-4">
 						<ChangeEmailForm
 							closeEmailChangeDrawer={() => {
 								setOpen(false)

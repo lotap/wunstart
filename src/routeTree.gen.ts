@@ -16,6 +16,7 @@ import { Route as AuthProtectedRouteRouteImport } from './routes/_auth-protected
 import { Route as DevRouteRouteImport } from './routes/_dev/route'
 import { Route as AuthAnonLandingPageRouteRouteImport } from './routes/_auth-anon/landing-page/route'
 import { Route as AuthAnonPricingRouteRouteImport } from './routes/_auth-anon/pricing/route'
+import { Route as AuthGatewayRecoverEmailRouteRouteImport } from './routes/_auth-gateway/recover-email/route'
 import { Route as AuthGatewaySignInRouteImport } from './routes/_auth-gateway/sign-in'
 import { Route as AuthGatewaySignUpRouteImport } from './routes/_auth-gateway/sign-up'
 import { Route as AuthProtectedSettingsRouteRouteImport } from './routes/_auth-protected/settings/route'
@@ -57,6 +58,12 @@ const AuthAnonPricingRouteRoute = AuthAnonPricingRouteRouteImport.update({
   path: '/pricing',
   getParentRoute: () => AuthAnonRouteRoute,
 } as any)
+const AuthGatewayRecoverEmailRouteRoute =
+  AuthGatewayRecoverEmailRouteRouteImport.update({
+    id: '/recover-email',
+    path: '/recover-email',
+    getParentRoute: () => AuthGatewayRouteRoute,
+  } as any)
 const AuthGatewaySignInRoute = AuthGatewaySignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
@@ -108,6 +115,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthDynamichomeIndexRoute
   '/landing-page': typeof AuthAnonLandingPageRouteRoute
   '/pricing': typeof AuthAnonPricingRouteRoute
+  '/recover-email': typeof AuthGatewayRecoverEmailRouteRoute
   '/settings': typeof AuthProtectedSettingsRouteRoute
   '/docs': typeof DevDocsRouteRoute
   '/status-pages': typeof DevStatusPagesRouteRouteWithChildren
@@ -121,6 +129,7 @@ export interface FileRoutesByTo {
   '/': typeof AuthDynamichomeIndexRoute
   '/landing-page': typeof AuthAnonLandingPageRouteRoute
   '/pricing': typeof AuthAnonPricingRouteRoute
+  '/recover-email': typeof AuthGatewayRecoverEmailRouteRoute
   '/settings': typeof AuthProtectedSettingsRouteRoute
   '/docs': typeof DevDocsRouteRoute
   '/sign-in': typeof AuthGatewaySignInRoute
@@ -138,6 +147,7 @@ export interface FileRoutesById {
   '/_dev': typeof DevRouteRouteWithChildren
   '/_auth-anon/landing-page': typeof AuthAnonLandingPageRouteRoute
   '/_auth-anon/pricing': typeof AuthAnonPricingRouteRoute
+  '/_auth-gateway/recover-email': typeof AuthGatewayRecoverEmailRouteRoute
   '/_auth-protected/settings': typeof AuthProtectedSettingsRouteRoute
   '/_dev/docs': typeof DevDocsRouteRoute
   '/_dev/status-pages': typeof DevStatusPagesRouteRouteWithChildren
@@ -154,6 +164,7 @@ export interface FileRouteTypes {
     | '/'
     | '/landing-page'
     | '/pricing'
+    | '/recover-email'
     | '/settings'
     | '/docs'
     | '/status-pages'
@@ -167,6 +178,7 @@ export interface FileRouteTypes {
     | '/'
     | '/landing-page'
     | '/pricing'
+    | '/recover-email'
     | '/settings'
     | '/docs'
     | '/sign-in'
@@ -183,6 +195,7 @@ export interface FileRouteTypes {
     | '/_dev'
     | '/_auth-anon/landing-page'
     | '/_auth-anon/pricing'
+    | '/_auth-gateway/recover-email'
     | '/_auth-protected/settings'
     | '/_dev/docs'
     | '/_dev/status-pages'
@@ -252,6 +265,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/pricing'
       preLoaderRoute: typeof AuthAnonPricingRouteRouteImport
       parentRoute: typeof AuthAnonRouteRoute
+    }
+    '/_auth-gateway/recover-email': {
+      id: '/_auth-gateway/recover-email'
+      path: '/recover-email'
+      fullPath: '/recover-email'
+      preLoaderRoute: typeof AuthGatewayRecoverEmailRouteRouteImport
+      parentRoute: typeof AuthGatewayRouteRoute
     }
     '/_auth-gateway/sign-in': {
       id: '/_auth-gateway/sign-in'
@@ -345,11 +365,13 @@ const AuthDynamicRouteRouteWithChildren =
   AuthDynamicRouteRoute._addFileChildren(AuthDynamicRouteRouteChildren)
 
 interface AuthGatewayRouteRouteChildren {
+  AuthGatewayRecoverEmailRouteRoute: typeof AuthGatewayRecoverEmailRouteRoute
   AuthGatewaySignInRoute: typeof AuthGatewaySignInRoute
   AuthGatewaySignUpRoute: typeof AuthGatewaySignUpRoute
 }
 
 const AuthGatewayRouteRouteChildren: AuthGatewayRouteRouteChildren = {
+  AuthGatewayRecoverEmailRouteRoute: AuthGatewayRecoverEmailRouteRoute,
   AuthGatewaySignInRoute: AuthGatewaySignInRoute,
   AuthGatewaySignUpRoute: AuthGatewaySignUpRoute,
 }

@@ -4,6 +4,7 @@ import {appInfo} from '#/app-info.ts'
 
 import {EmailText} from '../components/email-typography.tsx'
 import {emailPreview} from '../preview.ts'
+import {recoveryUrl} from '../recovery-url.ts'
 import {
 	SecurityDetailRows,
 	SecurityNotificationLayout,
@@ -25,13 +26,20 @@ export default function EmailChangeConfirmation({
 		<SecurityNotificationLayout
 			appUrl={appUrl}
 			preview={`Your ${appInfo.name} email was changed`}
-			heading="You’ve changed your email"
+			heading="Your account email was changed"
 		>
 			<SecurityDetailRows occurredAt={occurredAt} {...context} />
 
-			<EmailText className="mb-4">If this was you, there’s nothing else you need to do.</EmailText>
+			<EmailText className="mb-4">
+				This email address is no longer on your {appInfo.name} account.
+			</EmailText>
 
-			<EmailText>Otherwise, sign in with a passcode to recover your account.</EmailText>
+			<EmailText className="mb-4">If you made this change, you can ignore this email.</EmailText>
+
+			<EmailText>
+				If you didn’t, you can undo it. Go to {recoveryUrl(appUrl)} and enter the email address you
+				used before these changes. We’ll send a code there.
+			</EmailText>
 		</SecurityNotificationLayout>
 	)
 }

@@ -53,6 +53,24 @@ export const selectByEmail = createPreparedQuery({
 })
 
 /**
+ * Locks the user row and returns the identity fields a caller must read and
+ * mutate atomically. The recovery revert uses the current email for its
+ * removed-address notice and whether a password is set, because it clears that
+ * password in the same transaction.
+ */
+export const selectForUpdate = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({id, email, updatedAt, passwordHash})
+			.from(activeTable)
+			.where(eq(id, sql.placeholder('id')))
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_select_for_update`),
+})
+
+/**
  * Locks the user row and returns the committed identity generation. Session
  * creation compares it against the value read before credential verification,
  * which serializes the insert against revocation and identity changes.
@@ -117,6 +135,21 @@ export const updatePasswordHashIfMatches = createPreparedQuery({
 			.where(and(eq(id, sql.placeholder('id')), eq(passwordHash, sql.placeholder('passwordHash'))))
 			.returning({email, updatedAt})
 			.prepare(`${labelPrefix}_update_password_hash_if_matches`),
+})
+
+/**
+ * Removes the password as part of an identity recovery. The owner returns
+ * through an email passcode and sets a new one.
+ */
+export const clearPasswordHash = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.update(activeTable)
+			.set({passwordHash: null})
+			.where(eq(id, sql.placeholder('id')))
+			.returning({id})
+			.prepare(`${labelPrefix}_clear_password_hash`),
 })
 
 export const updateEmail = createPreparedQuery({

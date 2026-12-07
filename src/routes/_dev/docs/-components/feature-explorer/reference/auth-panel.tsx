@@ -3,6 +3,11 @@
  * link. Name the code path behind a behavioral claim.
  * Rules: .agents/skills/wunstart/references/docs.md § Policy prose.
  */
+import {
+	RECOVERY_CODE_EXPIRATION,
+	RECOVERY_RESEND_FLOOR,
+	RECOVERY_WINDOW,
+} from '#/db/models/email-change-recoveries/consts.ts'
 import {PASSCODE_EXPIRATION} from '#/db/models/email-verifications/consts.ts'
 import {
 	SESSION_ABSOLUTE_EXPIRATION_DAYS,
@@ -133,6 +138,24 @@ const passwordChangeChart = `flowchart LR
   changeOp -->|"log"| logs
   changeFn -.->|"reissued pair · fresh sudo"| access`
 
+const recoverEmailChart = `flowchart LR
+  page(["/recover-email"]) -->|"email + 8-digit code"| fn["handleRecoverEmailChange"]
+  fn -->|"rate limit + requireAnon"| mw["rateLimit · requireAnon"] -->|"runOp"| op["recoverEmailChange"]
+  op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
+  op -->|"lookup anchor"| anchors[("email_change_recoveries")]
+  op -->|"verify code"| hash{{"AuthHasher DO"}}
+  op -->|"restore email · clear password · bump generation"| users[("users")]
+  op -->|"archive all sessions"| sessions[("sessions · sessions_archive")]
+  op -->|"retire passcodes"| verifications[("email_verifications · email_verifications_archive")]
+  op -->|"archive anchor"| archive[("email_change_recoveries_archive")]
+  op -->|"notify"| mail{{"EmailService"}}
+  op -->|"log"| logs
+  page -->|"resend"| resendFn["handleResendEmailChangeRecovery"]
+  resendFn -->|"rate limit + requireAnon"| resendMw["rateLimit · requireAnon"] -->|"runOp"| resendOp["resendEmailChangeRecovery"]
+  resendOp -->|"rotate code"| anchors
+  resendOp -->|"send code"| mail
+  resendOp -->|"log"| logs`
+
 const authFlows: FeatureFlow[] = [
 	{
 		key: 'create-account',
@@ -247,6 +270,34 @@ const authFlows: FeatureFlow[] = [
 			'Stale sudo fails before any update; new passwords are strength-checked in the handler.',
 		],
 	},
+	{
+		key: 'recover-email',
+		name: 'Recover a changed email',
+		routes: ['/recover-email'],
+		serverFunctions: ['handleRecoverEmailChange', 'handleResendEmailChangeRecovery'],
+		ops: ['recoverEmailChange', 'resendEmailChangeRecovery'],
+		models: [
+			'email_change_recoveries',
+			'email_change_recoveries_archive',
+			'users',
+			'sessions',
+			'sessions_archive',
+			'email_verifications',
+			'email_verifications_archive',
+			'activities',
+			'activities_archive',
+			'bans',
+			'bans_archive',
+		],
+		charts: [{source: recoverEmailChart}],
+		notes: [
+			'The page is signed out only. A wrong code gets the same generic error as a missing, expired, or ambiguous anchor, and the anchor is never retired by guesses.',
+			'A successful revert restores the anchor address, clears any password, bumps the identity generation, archives every Session, and archives the anchor. It never arms another code; only the removed address gets a notice.',
+			'Resend rotates the code and restarts its two-hour clock, but not the 15-day window. More than one active anchor for the address sends nothing.',
+			'If another account holds the anchor address when a correct code arrives, the revert fails closed. Support verifies the account owner and restores the address manually.',
+		],
+		mailpit: true,
+	},
 ]
 
 const references = [
@@ -260,6 +311,63 @@ const references = [
 	},
 	{label: 'RFC 9106: Argon2', href: 'https://www.rfc-editor.org/rfc/rfc9106'},
 ]
+
+/** The email-change anchor and signed-out revert, split out to keep the panel component readable. */
+function EmailChangeRecoverySection() {
+	return (
+		<PanelSection id="auth-email-recovery" title="Email-change recovery">
+			<Prose>
+				Changing the account email is the one identity change a password cannot undo. The first
+				forward change therefore arms a recovery anchor: the address the account had before the
+				change, held for {RECOVERY_WINDOW}. A signed-out code to that address restores it.
+			</Prose>
+			<PanelList>
+				<PanelRow label="anchor">
+					One active row per User in <InlineCode>email_change_recoveries</InlineCode> (
+					<InlineCode>email_change_recoveries_archive</InlineCode> keeps the record). A later
+					forward change keeps the anchor and never extends its window; changing back to the anchor
+					clears it without arming a code.
+				</PanelRow>
+				<PanelRow label="code">
+					An 8-digit code, valid {RECOVERY_CODE_EXPIRATION}, single use, Argon2id hashed. It is sent
+					only to the anchor. Nothing usable is ever sent to the address a change added.
+				</PanelRow>
+				<PanelRow label="revert">
+					The signed-out page takes the anchor address and code. Success restores the address,
+					clears any password, bumps <InlineCode>sessionGeneration</InlineCode>, archives every
+					Session, and archives the anchor in one transaction. It never arms another code; only the
+					removed address gets a notice.
+				</PanelRow>
+				<PanelRow label="resend">
+					Resend rotates the code and restarts its {RECOVERY_CODE_EXPIRATION} clock, at most once
+					per {RECOVERY_RESEND_FLOOR}, without extending the window. The response is identical
+					whether or not an anchor exists; more than one active anchor for the address sends
+					nothing.
+				</PanelRow>
+				<PanelRow label="limits">
+					Wrong codes reserve an attempt and are audited, but never retire the anchor. The auth
+					attempt allowance per network and anchor address, plus failure-weighted bans, are the
+					durable bound. The recovery page returns one generic failure for every sensitive branch.
+				</PanelRow>
+				<PanelRow label="expiry">
+					The {RECOVERY_WINDOW} window is absolute from the first change. An expired anchor is
+					unusable and is archived lazily by the next recovery, resend, or forward change that names
+					its address; after expiry, support handles the tail.
+				</PanelRow>
+				<PanelRow label="taken address">
+					If the anchor address is held by another account when a correct code arrives, the revert
+					fails closed with the same generic message. Support verifies the account owner and
+					restores the address manually; do not weaken the unique index.
+				</PanelRow>
+				<PanelRow label="ambiguous address">
+					If more than one active anchor shares the address, recovery and resend send nothing
+					instead of guessing which account a code belongs to. Support resolves the account by other
+					means.
+				</PanelRow>
+			</PanelList>
+		</PanelSection>
+	)
+}
 
 /** Topic docs for accounts, sessions, and the identity they produce. */
 export function AuthPanel() {
@@ -344,13 +452,15 @@ export function AuthPanel() {
 						One active row exists per email and identity. Sign-up and sign-in share the Anon’s code;
 						reverify uses the User’s row. Anon-keyed codes verify only in the browser that requested
 						them; User-keyed codes work from any signed-in device. A code stays valid until it is
-						burned or expires.
+						burned, expires, or a credential change archives it.
 					</PanelRow>
 					<PanelRow label="delivery">
 						Development sends to Mailpit. Production uses the configured email transport.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>
+
+			<EmailChangeRecoverySection />
 
 			<PanelSection id="auth-flows" title="Flows">
 				<Prose>
@@ -387,12 +497,13 @@ export function AuthPanel() {
 						future generation is rejected without revoking.
 					</PanelRow>
 					<PanelRow label="identity generation">
-						Each User carries a monotonic generation that password change, email change, and
-						sign-out-all bump. Session creation locks the User row and re-checks the generation the
-						caller observed, so a verified sign-in cannot insert a session after those ops commit.
-						Reverify runs the same check before minting sudo. Password change on an existing
-						password and email change also sign out other sessions and reissue the current device by
-						default; unchecking the option, or a first-time password set, leaves sessions live.
+						Each User carries a monotonic generation that password change, email change,
+						email-change recovery revert, and sign-out-all bump. Session creation locks the User row
+						and re-checks the generation the caller observed, so a verified sign-in cannot insert a
+						session after those ops commit. Reverify runs the same check before minting sudo.
+						Password change on an existing password and email change also sign out other sessions
+						and reissue the current device by default; unchecking the option, or a first-time
+						password set, leaves sessions live.
 					</PanelRow>
 					<PanelRow label="cookies">
 						<InlineCode>access</InlineCode>, <InlineCode>refresh</InlineCode>, and{' '}

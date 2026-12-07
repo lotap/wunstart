@@ -205,15 +205,21 @@ export function PasswordChangeDrawer({
 }) {
 	const [open, setOpen] = useState(false)
 
+	const handleGetUserProfileFn = useServerFn(handleGetUserProfile)
+	const {data: profile} = useQuery(userProfileQueryOptions({serverFn: handleGetUserProfileFn}))
+	const hasPassword = profile?.hasPassword === true
+
 	return (
 		<Drawer showSwipeHandle open={open} onOpenChange={setOpen}>
 			<DrawerTrigger render={<Button variant={triggerVariant} className={triggerClassName} />}>
-				Change password
+				{hasPassword ? 'Change password' : 'Set password'}
 			</DrawerTrigger>
 			<DrawerPrimitive.VirtualKeyboardProvider>
 				<DrawerContent className="min-h-2/3">
 					<DrawerHeader>
-						<DrawerTitle className="text-4xl font-bold">Update your password</DrawerTitle>
+						<DrawerTitle className="text-4xl font-bold">
+							{hasPassword ? 'Update your password' : 'Set your password'}
+						</DrawerTitle>
 						<DrawerDescription>Changes will take effect immediately</DrawerDescription>
 					</DrawerHeader>
 					<div className="flex grow flex-col items-center justify-center p-4">

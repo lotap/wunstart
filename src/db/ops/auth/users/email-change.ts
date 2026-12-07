@@ -6,8 +6,10 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
+import {hashTarget} from '#/db/ops/auth/_hashing.ts'
+import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
+import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
-import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {EMAIL_UNCHANGED_MESSAGE, GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {reissueSession} from '#/db/ops/auth/sessions/_reissue-session.ts'
 import {burnPasscode} from '#/db/ops/auth/strategies/email/_burn-passcode.ts'
@@ -15,9 +17,14 @@ import {verify} from '#/db/ops/auth/strategies/email/_verify.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
-import {EmailRenderError, EmailService} from '#/email/service.ts'
-import {renderEmailChangeConfirmation} from '#/email/templates/email-change-confirmation.tsx'
 import {EmailChangeCredentials} from '#/isomorphic/validations/auth.ts'
+
+import {applyEmailChangeAnchor} from './_email-change-anchor.ts'
+import {
+	sendEmailChangeConfirmation,
+	sendEmailChangeRecoveryCode,
+	sendEmailChangeRecoveryNotice,
+} from './_email-change-notifications.ts'
 
 const _emailChange = Effect.fn('emailChange')(function* ({
 	input: {email: newEmail, passcode, signOutAllSessions},
@@ -78,7 +85,16 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 	return yield* Effect.gen(function* () {
 		const sessionNonce = signOutAll ? yield* generateNonce() : null
 
-		return yield* retryTransientOrArchiveRace(
+		/**
+		 * Hash the recovery code before the transaction opens. The code is only
+		 * used when this change arms a new anchor, but the hash must not hold a
+		 * transaction across the Durable Object round-trip. A kept anchor discards
+		 * it; a post-commit send failure leaves the anchor resendable.
+		 */
+		const recoveryCode = generateNumericCode(8)
+		const recoveryCodeHash = yield* hashTarget(recoveryCode)
+
+		const result = yield* retryTransientOrArchiveRace(
 			db.transaction((tx) =>
 				Effect.gen(function* () {
 					/** A revocation or identity change that committed after the read wins */
@@ -119,6 +135,22 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 							message: GENERIC_AUTH_FAILURE_MESSAGE,
 						})
 
+					/** Every remaining code for the user or either address — including the old one — dies with the change */
+					yield* retireUserPasscodes({userId, emails: [user.email, newEmail]}, {tx})
+
+					/**
+					 * Arm, keep, or clear the recovery anchor in the same transaction as
+					 * the address change. It is anchored to the pre-change address, never
+					 * to the address this change adds
+					 */
+					const anchor = yield* applyEmailChangeAnchor({
+						userId,
+						previousEmail: user.email,
+						newEmail,
+						codeHash: recoveryCodeHash,
+						tx,
+					})
+
 					/**
 					 * Identity changed: bump the generation so a sign-in that verified the
 					 * old address before this commit cannot insert a session afterwards,
@@ -146,41 +178,13 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 							)
 						: null
 
-					/**
-					 * Notify the OLD address as a side-effect so a takeover victim learns
-					 * the account moved. Don't fail the operation on missend, but log it
-					 */
-					yield* Effect.gen(function* () {
-						const {send, appUrl} = yield* EmailService
-
-						const {html, text, subject} = yield* Effect.tryPromise({
-							try: () =>
-								renderEmailChangeConfirmation({
-									appUrl,
-									ipAddress,
-									occurredAt: rowData.updatedAt,
-									country,
-									city,
-									region,
-									timezone,
-									device: formatUserAgent(userAgent),
-								}),
-							catch: (cause) =>
-								new EmailRenderError({
-									message: cause instanceof Error ? cause.message : String(cause),
-								}),
-						})
-
-						yield* send({to: user.email, subject, html, text})
-					}).pipe(
-						Effect.ignore({log: true, message: 'Failed to dispatch the email change confirmation'}),
-					)
-
 					return {
 						email: rowData.email,
+						previousEmail: user.email,
+						updatedAt: rowData.updatedAt,
+						anchor,
 						reissued,
 						signOutAllSessions: signOutAll,
-						logging: {meta: {signOutAllSessions: signOutAll}},
 					}
 				}),
 			),
@@ -194,6 +198,73 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 				}),
 			),
 		)
+
+		const context = {
+			occurredAt: result.updatedAt,
+			ipAddress,
+			userAgent,
+			country,
+			city,
+			region,
+			timezone,
+		}
+
+		/**
+		 * The previous address learns the account moved, but it is never the
+		 * anchor here: the anchor is the pre-change address and receives its own
+		 * message. A send failure never fails the change; the anchor stays
+		 * resendable from the recovery page.
+		 */
+		if (result.previousEmail.toLowerCase() !== result.anchor.anchorEmail.toLowerCase())
+			yield* sendEmailChangeConfirmation({to: result.previousEmail, ...context}).pipe(
+				Effect.ignore({log: true, message: 'Failed to dispatch the email change confirmation'}),
+			)
+
+		switch (result.anchor.kind) {
+			case 'created':
+				yield* sendEmailChangeRecoveryCode({
+					to: result.anchor.anchorEmail,
+					code: recoveryCode,
+					windowExpiresAt: result.anchor.windowExpiresAt,
+					timezone,
+				}).pipe(
+					Effect.ignore({
+						log: true,
+						message: 'Failed to dispatch the email change recovery code',
+					}),
+				)
+				break
+			case 'kept':
+				yield* sendEmailChangeRecoveryNotice({
+					to: result.anchor.anchorEmail,
+					windowExpiresAt: result.anchor.windowExpiresAt,
+					...context,
+				}).pipe(
+					Effect.ignore({
+						log: true,
+						message: 'Failed to dispatch the email change recovery notice',
+					}),
+				)
+				break
+			case 'cleared':
+				/**
+				 * The new address already received the 6-digit verification email, and
+				 * the previous address got its notice above. No extra recovery mail.
+				 */
+				break
+		}
+
+		return {
+			email: result.email,
+			reissued: result.reissued,
+			signOutAllSessions: result.signOutAllSessions,
+			logging: {
+				meta: {
+					signOutAllSessions: result.signOutAllSessions,
+					recoveryAnchor: result.anchor.kind,
+				},
+			},
+		}
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
 		Effect.provide(HashingStub.layer(userId)),

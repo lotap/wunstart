@@ -1,0 +1,656 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "eb03fb56-c515-4e71-8fdc-f1893f736ef1",
+  "prevIds": [
+    "c5c022af-9857-40b0-9203-9b6f7294de98"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "email_change_recoveries"
+      ],
+      "writes": [
+        "s|tbl|public.email_change_recoveries",
+        "n|tbl|public.email_change_recoveries",
+        "e|tbl|public.email_change_recoveries",
+        "n|rel|public.email_change_recoveries",
+        "n|type|public.email_change_recoveries",
+        "n|rel|public.email_change_recoveries_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "email_change_recoveries_archive"
+      ],
+      "writes": [
+        "s|tbl|public.email_change_recoveries_archive",
+        "n|tbl|public.email_change_recoveries_archive",
+        "e|tbl|public.email_change_recoveries_archive",
+        "n|rel|public.email_change_recoveries_archive",
+        "n|type|public.email_change_recoveries_archive",
+        "n|rel|public.email_change_recoveries_archive_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "email_change_recoveries",
+        "email_change_recoveries_user_unique"
+      ],
+      "writes": [
+        "s|idx|public.email_change_recoveries_user_unique",
+        "n|idx|public.email_change_recoveries_user_unique",
+        "e|idx|public.email_change_recoveries_user_unique",
+        "n|rel|public.email_change_recoveries_user_unique"
+      ],
+      "reads": [
+        "n|tbl|public.email_change_recoveries",
+        "n|sch|public",
+        "n|col|public.email_change_recoveries.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "email_change_recoveries",
+        "email_change_recoveries_anchor_email_lower_idx"
+      ],
+      "writes": [
+        "s|idx|public.email_change_recoveries_anchor_email_lower_idx",
+        "n|idx|public.email_change_recoveries_anchor_email_lower_idx",
+        "e|idx|public.email_change_recoveries_anchor_email_lower_idx",
+        "n|rel|public.email_change_recoveries_anchor_email_lower_idx"
+      ],
+      "reads": [
+        "n|tbl|public.email_change_recoveries",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "email_change_recoveries"
+      ],
+      "writes": [
+        "s|fk|public.email_change_recoveries.email_change_recoveries_user_id_users_id_fkey",
+        "n|fk|public.email_change_recoveries.email_change_recoveries_user_id_users_id_fkey",
+        "e|fk|public.email_change_recoveries.email_change_recoveries_user_id_users_id_fkey",
+        "n|con|public.email_change_recoveries.email_change_recoveries_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.email_change_recoveries",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.email_change_recoveries.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "email_change_recoveries_archive"
+      ],
+      "writes": [
+        "s|fk|public.email_change_recoveries_archive.email_change_recoveries_archive_user_id_users_id_fkey",
+        "n|fk|public.email_change_recoveries_archive.email_change_recoveries_archive_user_id_users_id_fkey",
+        "e|fk|public.email_change_recoveries_archive.email_change_recoveries_archive_user_id_users_id_fkey",
+        "n|con|public.email_change_recoveries_archive.email_change_recoveries_archive_user_id_users_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.email_change_recoveries_archive",
+        "n|sch|public",
+        "n|tbl|public.users",
+        "n|sch|public",
+        "n|col|public.email_change_recoveries_archive.user_id",
+        "n|col|public.users.id",
+        "e|uniqueness|public.users.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "email_change_recoveries_archive"
+      ],
+      "writes": [
+        "s|fk|public.email_change_recoveries_archive.email_change_recoveries_archive_O6U7rw18SuHJ_fkey",
+        "n|fk|public.email_change_recoveries_archive.email_change_recoveries_archive_O6U7rw18SuHJ_fkey",
+        "e|fk|public.email_change_recoveries_archive.email_change_recoveries_archive_O6U7rw18SuHJ_fkey",
+        "n|con|public.email_change_recoveries_archive.email_change_recoveries_archive_O6U7rw18SuHJ_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.email_change_recoveries_archive",
+        "n|sch|public",
+        "n|tbl|public.users_archive",
+        "n|sch|public",
+        "n|col|public.email_change_recoveries_archive.users_archive_id",
+        "n|col|public.users_archive.archive_id",
+        "e|uniqueness|public.users_archive.archive_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "email_change_recoveries",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "email_change_recoveries_archive",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "anchor_email",
+        "type": "varchar(254)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "code_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "code_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "window_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "attempts",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "last_sent_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "archive_id",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": {
+          "type": "byDefault",
+          "name": "email_change_recoveries_archive_archive_id_seq",
+          "increment": "1",
+          "startWith": "1",
+          "minValue": "1",
+          "maxValue": "9223372036854775807",
+          "cache": 1,
+          "cycle": false
+        },
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "archived_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "users_archive_id",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "anchor_email",
+        "type": "varchar(254)",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "window_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "attempts",
+        "type": "smallint",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "last_sent_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "email_change_recoveries_user_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "email_change_recoveries_anchor_email_lower_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "lower(\"anchor_email\")",
+            "isExpression": true,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "email_change_recoveries_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "email_change_recoveries_archive_user_id_users_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "user_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "email_change_recoveries_archive_O6U7rw18SuHJ_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "users_archive_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users_archive",
+        "columnsTo": [
+          "archive_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries",
+        "name": "email_change_recoveries_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "email_change_recoveries_archive_pkey",
+        "columns": [
+          "archive_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

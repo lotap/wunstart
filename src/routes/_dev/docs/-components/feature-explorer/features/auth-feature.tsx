@@ -26,6 +26,12 @@ const actions = [
 	},
 	{label: 'Sign in', description: 'Use your email and password.', href: '/sign-in'},
 	{
+		label: 'Recover email',
+		description:
+			'Changed your email by mistake? Undo it with the code we sent to your old address.',
+		href: '/recover-email',
+	},
+	{
 		label: 'Settings',
 		description: 'Change email or password, review sessions, or remove your account.',
 		href: '/settings',
@@ -93,6 +99,12 @@ export function AuthFeature() {
 						Change it in Settings → Profile. Verify a code sent to the new address; the old address
 						stops working once the change lands. Other sessions are signed out by default; clear the
 						checkbox to keep them, and this device stays signed in either way.
+					</PanelRow>
+					<PanelRow label="Email recovery">
+						The first time you change your email, we send a recovery code to the address you’re
+						leaving. If someone changes your email without your permission, open Recover email,
+						enter that old address and the code, and sign in again. You can request a new code there
+						if you need one. Details in the Auth reference.
 					</PanelRow>
 					<PanelRow label="Sessions">
 						Settings → Access & security lists active sessions with device and location. Sign out

@@ -43,6 +43,10 @@ The app’s no-hard-delete guarantee: removed data leaves the live tables for an
 **Email verification**:
 Verify-before-create: a six-digit passcode authorizes User creation, so every User is verified by construction.
 
+**Recovery anchor**:
+The email address an account had before its first forward email change, held for a 15-day recovery window. A signed-out 8-digit code sent to that address restores it. One active anchor per User; a revert clears it instead of arming another.
+_Avoid_: Backup email, recovery email
+
 **Static image**:
 A committed raster image imported with `?responsive` and emitted as AVIF variants at build time. Shared images live in `src/assets/images/<domain>`; private ones live in `-images` beside their owner.
 _Avoid_: Image asset

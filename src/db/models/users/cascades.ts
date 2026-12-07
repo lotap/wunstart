@@ -8,6 +8,8 @@ import {
 } from '#/db/models/activities/schemas.ts'
 import {archiveTable as anonsArchive} from '#/db/models/anons/schemas.ts'
 import {activeTable as bans, archiveTable as bansArchive} from '#/db/models/bans/schemas.ts'
+import * as emailChangeRecoveriesCascades from '#/db/models/email-change-recoveries/cascades.ts'
+import {archiveTable as emailChangeRecoveriesArchive} from '#/db/models/email-change-recoveries/schemas.ts'
 import * as emailVerificationsCascades from '#/db/models/email-verifications/cascades.ts'
 import {archiveTable as emailVerificationsArchive} from '#/db/models/email-verifications/schemas.ts'
 import * as sessionsCascades from '#/db/models/sessions/cascades.ts'
@@ -48,6 +50,13 @@ export const archive = createArchiveFn({
 					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
 				),
 
+			emailChangeRecoveriesCascades
+				.archiveByUser({userId: id}, {tx, extraData: {usersArchiveId: archiveId}})
+				.pipe(
+					// A User without an active recovery anchor has nothing to cascade
+					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
+				),
+
 			// The archived twins still reference users.id (rows may have been
 			// written before their user's deletion or by the child archivals
 			// above). Runs last so it sweeps everything, and pairs each row's
@@ -76,6 +85,11 @@ export const archive = createArchiveFn({
 				.update(emailVerificationsArchive)
 				.set({usersArchiveId: archiveId, userId: null})
 				.where(eq(emailVerificationsArchive.userId, id)),
+
+			tx
+				.update(emailChangeRecoveriesArchive)
+				.set({usersArchiveId: archiveId, userId: null})
+				.where(eq(emailChangeRecoveriesArchive.userId, id)),
 		]
 	},
 })

@@ -7,7 +7,7 @@
 
 import {Schema, Tuple} from 'effect'
 
-import {Email, Passcode, Password} from '#/isomorphic/validators.ts'
+import {Email, Passcode, Password, RecoveryCode} from '#/isomorphic/validators.ts'
 
 export const PasscodeCredentials = Schema.Struct({
 	passcode: Passcode,
@@ -39,6 +39,15 @@ export const EmailChangeCredentials = Schema.Struct({
 export const EmailPasswordCredentials = Schema.Struct({
 	email: Email,
 	password: Password,
+})
+
+/**
+ * Signed-out email-change recovery. The email is the anchor’s address, which
+ * may no longer be on any account, and the code is the 8-digit recovery code.
+ */
+export const EmailChangeRecoveryCredentials = Schema.Struct({
+	email: Email,
+	code: RecoveryCode,
 })
 
 const RequestPasscodeOriginator = Schema.Literals(['sign-up', 'sign-in'])
