@@ -1,9 +1,9 @@
-import {DateTime, Effect} from 'effect'
+import {Effect, type DateTime} from 'effect'
 
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
-import {GENERIC_AUTH_FAILURE_MESSAGE, VERIFICATION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {assertSudoLease} from '#/db/ops/auth/_assert-sudo-lease.ts'
+import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
-import {opsFailure} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 
 /**
@@ -22,13 +22,7 @@ export const assertAccountChangeAllowed = Effect.fn('assertAccountChangeAllowed'
 	sudoExpiresAt?: DateTime.Utc
 }) {
 	yield* verifyLiveSession({refreshToken, userId})
-
-	if (!sudoExpiresAt || DateTime.isPastUnsafe(sudoExpiresAt))
-		return yield* opsFailure({
-			failureCause: 'STALE_VERIFICATION',
-			userId,
-			message: VERIFICATION_EXPIRED_MESSAGE,
-		})
+	yield* assertSudoLease({userId, sudoExpiresAt})
 
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
 		ipAddress,

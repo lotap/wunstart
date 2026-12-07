@@ -1,8 +1,9 @@
-import {DateTime, Effect} from 'effect'
+import {Effect, type DateTime} from 'effect'
 
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {GENERIC_AUTH_FAILURE_MESSAGE, VERIFICATION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {assertSudoLease} from '#/db/ops/auth/_assert-sudo-lease.ts'
+import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 
 const _getUserEmail = Effect.fn('getUserEmail')(function* ({
@@ -13,13 +14,7 @@ const _getUserEmail = Effect.fn('getUserEmail')(function* ({
 	sudoExpiresAt?: DateTime.Utc
 }) {
 	/** The full address is only served to a freshly verified session */
-	if (!sudoExpiresAt || DateTime.isPastUnsafe(sudoExpiresAt)) {
-		return yield* opsFailure({
-			failureCause: 'STALE_VERIFICATION',
-			userId,
-			message: VERIFICATION_EXPIRED_MESSAGE,
-		})
-	}
+	yield* assertSudoLease({userId, sudoExpiresAt})
 
 	const [user] = yield* usersQueries.select({id: userId})
 
