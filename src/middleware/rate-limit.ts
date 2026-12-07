@@ -149,8 +149,7 @@ export function addRateLimitEvent({
  * Sign-out attempts allowed per network per minute. Sign-out runs the Argon2 nonce
  * check but cannot guess a credential, and one shared egress can legitimately
  * produce several sign-outs at once. Its own lane keeps a sign-out burst from
- * spending the 5/min credential budget; the global limiter stays the outer
- * bound.
+ * spending the shared auth budget; the global limiter stays the outer bound.
  */
 const SIGN_OUT_ATTEMPTS_PER_MINUTE = 30
 
@@ -180,12 +179,11 @@ export function createRateLimit(max: number, scope?: string) {
 }
 
 /**
- * Default: 5 requests per minute per network. This is the first bound on an
- * auth burst; the durable auth attempt allowance
- * (`db/models/auth-attempts/consts.ts`) must stay above it, so the lane caps a
- * burst and the allowance remains the backstop rather than the first cap.
+ * Auth lane: 10 requests per minute per network. It caps a short burst; the
+ * durable auth attempt allowance (12 credential / 60 network per 10 minutes)
+ * bounds sustained presentations.
  */
-export const rateLimit = createRateLimit(5)
+export const rateLimit = createRateLimit(10)
 
 /**
  * Sign-out lane: 30 requests per minute per network, keyed `sign-out|<network>`.
