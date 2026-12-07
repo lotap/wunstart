@@ -1,0 +1,51 @@
+import {defineRule} from '@oxlint/plugins'
+import type {ESTree} from '@oxlint/plugins'
+
+function isModelConstsFile(filename: string): boolean {
+	return /(?:^|\/)models\/[^/]+\/consts\.ts$/u.test(filename.replaceAll('\\', '/'))
+}
+
+/** True when every specifier is an inline `type` import (erased at compile, so no runtime dependency). */
+function isTypeOnlyImport(node: ESTree.ImportDeclaration): boolean {
+	if (node.importKind === 'type') return true
+
+	return (
+		node.specifiers.length > 0 &&
+		node.specifiers.every((s) => s.type === 'ImportSpecifier' && s.importKind === 'type')
+	)
+}
+
+/**
+ * Model `consts.ts` is a dependency-free value module: any layer may import it,
+ * including client components, email templates, and docs (wunshot skill). A
+ * value that needs a runtime import is not a constant; compute it where the
+ * import is needed. Type-only imports are erased and stay allowed.
+ *
+ * Re-exports are rejected separately by `wunshot/no-reexport`.
+ */
+export const noConstsImportsRule = defineRule({
+	meta: {
+		type: 'problem',
+		docs: {
+			description:
+				'Disallow runtime imports in model consts.ts; the file is a dependency-free value module.',
+		},
+		messages: {
+			constsImport:
+				'Model `consts.ts` must stay dependency-free. A value that needs a runtime import is not a constant; compute it where the import is needed. Type-only imports are allowed.',
+		},
+	},
+	create(context) {
+		if (!isModelConstsFile(context.filename)) return {}
+
+		return {
+			ImportDeclaration(node) {
+				if (isTypeOnlyImport(node)) return
+				context.report({node: node.source, messageId: 'constsImport'})
+			},
+			ImportExpression(node) {
+				context.report({node: node.source, messageId: 'constsImport'})
+			},
+		}
+	},
+})

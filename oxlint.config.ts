@@ -80,6 +80,7 @@ const config = defineConfig({
 		'wunshot/no-zod-valibot': 'error',
 		'wunshot/no-failed-credential-in-denial': 'error',
 		'wunshot/no-catch-archive-count-mismatch-in-tx': 'error',
+		'wunshot/no-consts-imports': 'error',
 		'wunshot/no-dynamic-sql-fragment': 'error',
 		'wunstart/no-static-workers-import-in-middleware': 'error',
 		'wunstart/no-single-session-revoke': 'error',

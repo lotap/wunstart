@@ -1,6 +1,7 @@
 import {RuleTester} from 'oxlint/plugins-dev'
 
 import {noCatchArchiveCountMismatchInTxRule} from './no-catch-archive-count-mismatch-in-tx.ts'
+import {noConstsImportsRule} from './no-consts-imports.ts'
 import {noDynamicSqlFragmentRule} from './no-dynamic-sql-fragment.ts'
 import {noFailedCredentialInDenialRule} from './no-failed-credential-in-denial.ts'
 import {noPgTableDirectRule} from './no-pgtable-direct.ts'
@@ -295,6 +296,73 @@ tester.run('wunshot/no-reexport', noReexportRule, {
 		{
 			code: "import {value} from './value.ts'; export {value as renamed};",
 			errors: [{messageId: 'forwardingReexport'}],
+		},
+	],
+})
+
+tester.run('wunshot/no-consts-imports', noConstsImportsRule, {
+	valid: [
+		{
+			code: "import type {Shape} from './shape.ts';",
+			filename: 'src/db/models/users/consts.ts',
+		},
+		{
+			code: "import {type Shape} from './shape.ts';",
+			filename: 'src/db/models/users/consts.ts',
+		},
+		{
+			code: 'export const LIMIT = 10;',
+			filename: 'src/db/models/users/consts.ts',
+		},
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/users/schemas.ts',
+		},
+	],
+	invalid: [
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import value from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import * as values from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import './side-effect.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import {} from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import {type Shape, value} from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "async function load() { return import('./value.ts'); }",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/activities---bans/consts.ts',
+			errors: [{messageId: 'constsImport'}],
 		},
 	],
 })

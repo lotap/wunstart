@@ -1,6 +1,7 @@
 import {eslintCompatPlugin} from '@oxlint/plugins'
 
 import {noCatchArchiveCountMismatchInTxRule} from './rules/no-catch-archive-count-mismatch-in-tx.ts'
+import {noConstsImportsRule} from './rules/no-consts-imports.ts'
 import {noDynamicSqlFragmentRule} from './rules/no-dynamic-sql-fragment.ts'
 import {noFailedCredentialInDenialRule} from './rules/no-failed-credential-in-denial.ts'
 import {noPgTableDirectRule} from './rules/no-pgtable-direct.ts'
@@ -21,6 +22,7 @@ const wunshotPlugin = eslintCompatPlugin({
 		'no-reexport': noReexportRule,
 		'no-failed-credential-in-denial': noFailedCredentialInDenialRule,
 		'no-catch-archive-count-mismatch-in-tx': noCatchArchiveCountMismatchInTxRule,
+		'no-consts-imports': noConstsImportsRule,
 		'no-dynamic-sql-fragment': noDynamicSqlFragmentRule,
 	},
 })

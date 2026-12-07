@@ -61,7 +61,9 @@ Import rules (model files stay self-contained):
 | `validations.ts` | `drizzle-orm/effect-schema`, `effect`, `RefinementsFor` from `db/helpers/types.ts`, shared refinements from `db/helpers/validators.ts` (+ client-shared shapes from your app's shared validators), `./schemas.ts` |
 | `queries.ts` | `drizzle-orm` operators, `createPreparedQuery` / `createQueryFn` from `db/helpers/query-fns.ts`, `./schemas.ts`, `./validations.ts`, `./views` (when the model has one) (+ connected models' schemas/validations/consts in `---` dirs) |
 | `cascades.ts` | `createArchiveFn` from `db/helpers/archive-fns.ts`, `./queries.ts`, `./schemas.ts` (+ other models' schemas/cascades for re-pointing) |
-| `consts.ts` | — (`UPPER_SNAKE` model constants consumed by ops / other models) |
+| `consts.ts` | — (dependency-free `UPPER_SNAKE` model constants; any layer may import them) |
+
+`consts.ts` is a dependency-free value module: it has no runtime imports, and any layer may import it — client components, email templates, and docs included. A value that needs a runtime import is not a constant; compute it where it is used.
 
 Cross-domain joins use `---` dirs, alphabetical (`activities---bans`): queries + validations, never tables of their own. A shared enum may live in their `schemas.ts` (e.g. `banScopes`). Never add `relations()` calls — the Drizzle init (`db/index.ts`) carries no schema object, so the relational Query API is unavailable; cross-model reads go in `---` dirs with explicit joins.
 
