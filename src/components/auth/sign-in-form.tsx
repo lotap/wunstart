@@ -25,6 +25,7 @@ import {
 import {PasscodeForm} from './_passcode-form.tsx'
 import {safeRedirectTarget} from './_safe-redirect.ts'
 import {clearIdentityCache} from './identity-cache.ts'
+import {SIGN_IN_FORM_STATE_KEY} from './sign-in-form-storage.ts'
 
 const LinkToSignUp = () => (
 	<Link to="/sign-up" className="mt-10 font-bold text-muted-foreground hover:underline">
@@ -67,9 +68,8 @@ export function SignInForm() {
 		step,
 		setStep,
 		isPending: localStorageSignInStateIsPending,
-		remove: removeLocalStorageSignInState,
 	} = useLocalStorageAuthFormState({
-		key: 'sign-in-state',
+		key: SIGN_IN_FORM_STATE_KEY,
 	})
 
 	const [branch, setBranch] = useState<'password' | 'passcode-send' | 'passcode-skip'>('password')
@@ -93,7 +93,7 @@ export function SignInForm() {
 			if (branchRef.current === 'password') {
 				await handlePasswordSignInFn({data: {email, password}})
 				clearIdentityCache(queryClient)
-				removeLocalStorageSignInState()
+				setStep(0)
 				router.history.push(safeRedirectTarget(redirect, window.location.origin))
 			} else if (branchRef.current === 'passcode-send') {
 				await mutatePasscodeRequest()
@@ -324,7 +324,7 @@ export function SignInForm() {
 						onSubmitTry={async ({passcode}) => {
 							await handleEmailVerifyPasscodeFn({data: {email, passcode}})
 							clearIdentityCache(queryClient)
-							removeLocalStorageSignInState()
+							setStep(0)
 							router.history.push(safeRedirectTarget(redirect, window.location.origin))
 						}}
 						email={email}
