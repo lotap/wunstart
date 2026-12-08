@@ -1,0 +1,355 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "1d16c90f-a501-403c-8e6b-1fec45176354",
+  "prevIds": [
+    "eb03fb56-c515-4e71-8fdc-f1893f736ef1"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "restore_grant_kinds"
+      ],
+      "writes": [
+        "s|enum|public.restore_grant_kinds",
+        "n|enum|public.restore_grant_kinds",
+        "e|enum|public.restore_grant_kinds",
+        "n|type|public.restore_grant_kinds"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "user_restore_grants"
+      ],
+      "writes": [
+        "s|tbl|public.user_restore_grants",
+        "n|tbl|public.user_restore_grants",
+        "e|tbl|public.user_restore_grants",
+        "n|rel|public.user_restore_grants",
+        "n|type|public.user_restore_grants",
+        "n|rel|public.user_restore_grants_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.restore_grant_kinds"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "user_restore_grants",
+        "user_restore_grants_users_archive_kind_unique"
+      ],
+      "writes": [
+        "s|idx|public.user_restore_grants_users_archive_kind_unique",
+        "n|idx|public.user_restore_grants_users_archive_kind_unique",
+        "e|idx|public.user_restore_grants_users_archive_kind_unique",
+        "n|rel|public.user_restore_grants_users_archive_kind_unique"
+      ],
+      "reads": [
+        "n|tbl|public.user_restore_grants",
+        "n|sch|public",
+        "n|col|public.user_restore_grants.users_archive_id",
+        "n|col|public.user_restore_grants.kind"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "user_restore_grants"
+      ],
+      "writes": [
+        "s|fk|public.user_restore_grants.user_restore_grants_jPBpLQcJomOb_fkey",
+        "n|fk|public.user_restore_grants.user_restore_grants_jPBpLQcJomOb_fkey",
+        "e|fk|public.user_restore_grants.user_restore_grants_jPBpLQcJomOb_fkey",
+        "n|con|public.user_restore_grants.user_restore_grants_jPBpLQcJomOb_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.user_restore_grants",
+        "n|sch|public",
+        "n|tbl|public.users_archive",
+        "n|sch|public",
+        "n|col|public.user_restore_grants.users_archive_id",
+        "n|col|public.users_archive.archive_id",
+        "e|uniqueness|public.users_archive.archive_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "user_restore_grants",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "restore_grant_kinds",
+        "values": [
+          "CURRENT",
+          "ANCHOR"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "users_archive_id",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "kind",
+        "type": "restore_grant_kinds",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "email",
+        "type": "varchar(254)",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "code_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "code_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "last_sent_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "window_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "restored_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "user_restore_grants_users_archive_kind_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "users_archive_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "kind",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "user_restore_grants_jPBpLQcJomOb_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "users_archive_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "users_archive",
+        "columnsTo": [
+          "archive_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_restore_grants",
+        "name": "user_restore_grants_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}
