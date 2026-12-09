@@ -1,5 +1,5 @@
 import {createInsertSchema, createSelectSchema} from 'drizzle-orm/effect-schema'
-import {Struct} from 'effect'
+import {Schema, Struct} from 'effect'
 
 import type {RefinementsFor} from '#/db/helpers/types.ts'
 import {Argon2Hash, UUID} from '#/db/helpers/validators.ts'
@@ -33,6 +33,10 @@ export const ByUser = selectPrimitive
 export const ByAnchorEmail = selectPrimitive.mapFields(Struct.pick(['anchorEmail']))
 
 export const WithCode = selectPrimitive.mapFields(Struct.pick(['id', 'codeHash']))
+
+/// ARCHIVE ///
+
+export const ByUsersArchiveId = Schema.Struct({usersArchiveId: Schema.BigInt})
 
 /// UPDATE ///
 

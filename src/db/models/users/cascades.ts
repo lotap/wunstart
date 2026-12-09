@@ -1,7 +1,8 @@
-import {eq} from 'drizzle-orm'
+import {eq, sql} from 'drizzle-orm'
 import {Effect} from 'effect'
 
 import {createArchiveFn} from '#/db/helpers/archive-fns.ts'
+import {createRestoreFn} from '#/db/helpers/restore-fns.ts'
 import {
 	activeTable as activities,
 	archiveTable as activitiesArchive,
@@ -92,4 +93,76 @@ export const archive = createArchiveFn({
 				.where(eq(emailChangeRecoveriesArchive.userId, id)),
 		]
 	},
+})
+
+/// RESTORE ///
+
+/** The restored identity and the anchor code hashed before the transaction */
+type RestoreInput = {
+	archiveId: bigint
+	email: string
+	/** `null` when the restore did not use the CURRENT grant or no anchor was live */
+	anchorCodeHash: string | null
+}
+
+/**
+ * Re-inserts a removed User and re-points the active rows that the archive
+ * cascade had redirected at `usersArchiveId`.
+ *
+ * The restored row reuses the archived id and creation time but takes the
+ * grant's email, has no password, and starts at identity generation
+ * zero. Activities and bans come back to `userId` in place; their archive twins
+ * stay archived, because those rows are history, not the User's live state.
+ * Sessions, verification codes and the archived anchor also stay archived.
+ *
+ * When the restore used the CURRENT grant and the archived anchor is still
+ * inside its window, the anchor is re-armed with a fresh code delivered after
+ * the transaction. Restoring through the ANCHOR grant does not re-arm it.
+ *
+ * App models that opt into removal recovery restore after this one in the same
+ * transaction, keyed by `usersArchiveId`, then the caller closes the grant
+ * group. There is no registry; the restore op imports them.
+ */
+export const restore = createRestoreFn<
+	RestoreInput,
+	(typeof archiveTable)['$inferSelect'],
+	typeof activeTable
+>({
+	selectFn: queries.archiveSelect,
+	activeTable,
+	archiveTable,
+	toActiveRow: (archived, input) => ({
+		id: archived.id,
+		createdAt: archived.createdAt,
+		updatedAt: sql`now()`,
+		email: input.email,
+		passwordHash: null,
+		sessionGeneration: 0,
+	}),
+	cascades: (tx, [archived], input) => [
+		tx
+			.update(activities)
+			.set({usersArchiveId: null, userId: archived.id})
+			.where(eq(activities.usersArchiveId, input.archiveId)),
+
+		tx
+			.update(bans)
+			.set({usersArchiveId: null, userId: archived.id})
+			.where(eq(bans.usersArchiveId, input.archiveId)),
+
+		input.anchorCodeHash === null
+			? Effect.void
+			: emailChangeRecoveriesCascades
+					.restoreByUsersArchiveId(
+						{
+							usersArchiveId: input.archiveId,
+							userId: archived.id,
+							codeHash: input.anchorCodeHash,
+						},
+						{tx},
+					)
+					// The anchor's window can close between the notice and the restore;
+					// a restore without a live anchor is still a complete restore.
+					.pipe(Effect.catchTag('RestoreNotFoundError', () => Effect.void)),
+	],
 })

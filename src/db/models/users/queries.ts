@@ -183,6 +183,21 @@ const {id: activeId, archiveId} = getColumns(archiveTable)
 
 /// SELECT ///
 
+/**
+ * The archived row a restore grant names, read for restoration. The archive is
+ * never mutated; the caller maps this row into a fresh active row.
+ */
+export const archiveSelect = createPreparedQuery({
+	vSchema: V.ByArchive,
+	stmtFn: (qx) =>
+		qx
+			.select()
+			.from(archiveTable)
+			.where(eq(archiveId, sql.placeholder('archiveId')))
+			.limit(1)
+			.prepare(`${labelPrefix}_archive_select`),
+})
+
 export const archiveSelectByActiveId = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>

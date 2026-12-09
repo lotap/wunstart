@@ -1,9 +1,9 @@
-import {and, eq, getColumns, sql} from 'drizzle-orm'
+import {and, eq, getColumns, isNotNull, sql} from 'drizzle-orm'
 
 import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
 import {RECOVERY_CODE_EXPIRATION, RECOVERY_RESEND_FLOOR, RECOVERY_WINDOW} from './consts.ts'
-import {activeTable, tableName} from './schemas.ts'
+import {activeTable, archiveTable, tableName} from './schemas.ts'
 import * as V from './validations.ts'
 
 /// PRIMITIVES ///
@@ -178,4 +178,38 @@ export const incrementAttempts = createPreparedQuery({
 			)
 			.returning({attempts: activeTable.attempts})
 			.prepare(`${labelPrefix}_increment_attempts`),
+})
+
+/// ARCHIVE ///
+
+/**
+ * The live archived anchor for a restore grant's user. A restore re-arms it on
+ * the old address only while its own window is still open; an anchor whose
+ * window closed at any point during the removal stays archived.
+ *
+ * The projection asserts the non-null side of the two PII columns the active
+ * anchor requires: the query filters both, and `window_expires_at > now()`
+ * excludes a null window a second time.
+ */
+export const archiveSelectLiveByUsersArchiveId = createPreparedQuery({
+	vSchema: V.ByUsersArchiveId,
+	stmtFn: (qx) =>
+		qx
+			.select({
+				id: archiveTable.id,
+				createdAt: archiveTable.createdAt,
+				anchorEmail: sql<string>`${archiveTable.anchorEmail}`.as('anchor_email'),
+				windowExpiresAt: sql<Date>`${archiveTable.windowExpiresAt}`.as('window_expires_at'),
+			})
+			.from(archiveTable)
+			.where(
+				and(
+					eq(archiveTable.usersArchiveId, sql.placeholder('usersArchiveId')),
+					isNotNull(archiveTable.anchorEmail),
+					isNotNull(archiveTable.windowExpiresAt),
+					sql`${archiveTable.windowExpiresAt} > now()`,
+				),
+			)
+			.limit(1)
+			.prepare(`${labelPrefix}_archive_select_live_by_users_archive_id`),
 })

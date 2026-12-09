@@ -28,6 +28,10 @@ export const Select = selectPrimitive.mapFields(Struct.pick(['id']))
 
 export const ByEmail = selectPrimitive.mapFields(Struct.pick(['email']))
 
+/// ARCHIVE ///
+
+export const ByArchive = Schema.Struct({archiveId: Schema.BigInt})
+
 /// UPDATE ///
 
 export const UpdatePasswordHash = selectPrimitive
