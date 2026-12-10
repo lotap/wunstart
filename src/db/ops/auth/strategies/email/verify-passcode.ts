@@ -8,12 +8,12 @@ import {
 	enforceAuthAttemptAllowance,
 	skipsCredentialAttempt,
 } from '#/db/ops/auth/_attempt-allowance.ts'
+import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {UserAlreadyExistsError} from '#/db/ops/auth/users/_create-user.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import type {EmailPasscodeCredentials} from '#/isomorphic/validations/auth.ts'
 
-import {EMAIL_VERIFY_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
 import {signInWithVerifiedCode} from './_sign-in.ts'
 import {signUpWithVerifiedCode} from './_sign-up.ts'
 import type {VerifyPasscodeContext} from './_verify-passcode-context.ts'
@@ -62,7 +62,7 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 			.length
 	)
 		return yield* rateLimitFailure({
-			message: EMAIL_VERIFY_GENERIC_FAILURE_MESSAGE,
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
@@ -84,7 +84,7 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 			!skipsCredentialAttempt({user, ipAddress})
 		)
 			return yield* rateLimitFailure({
-				message: EMAIL_VERIFY_GENERIC_FAILURE_MESSAGE,
+				message: formatBanRetryWait(currentBansAndExcessiveActivities),
 				/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 				meta: {credential: email},
 				anonId: registeredAnonId,
@@ -96,7 +96,7 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 		 * set to bypass with yet
 		 */
 		return yield* rateLimitFailure({
-			message: EMAIL_VERIFY_GENERIC_FAILURE_MESSAGE,
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,

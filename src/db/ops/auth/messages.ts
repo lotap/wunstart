@@ -21,6 +21,9 @@ export const GENERIC_AUTH_FAILURE_MESSAGE = 'Something went wrong. Please try ag
 export const AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE =
 	'Too many attempts. Give it a few minutes and try again.'
 
+/** A credential-only ban refusal; no cross-address wait is disclosed. */
+export const BAN_RETRY_GENERIC_MESSAGE = 'Too many attempts. Try again later.'
+
 /** The sudo lease behind a protected action has lapsed. */
 export const VERIFICATION_EXPIRED_MESSAGE =
 	'Your verification has expired. Re-verify, then try again.'

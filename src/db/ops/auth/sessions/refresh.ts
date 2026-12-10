@@ -5,6 +5,7 @@ import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
@@ -25,7 +26,7 @@ import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
 import {renderSessionEndedNotification} from '#/email/templates/session-ended-notification.tsx'
-import {SESSION_EXPIRED_MESSAGE, SESSION_REFUSED_MESSAGE} from '#/isomorphic/auth-messages.ts'
+import {SESSION_EXPIRED_MESSAGE} from '#/isomorphic/auth-messages.ts'
 
 import {decodeRefreshSession} from './_refresh-session.ts'
 import {REFRESH_GRACE_SECONDS} from './consts.ts'
@@ -523,7 +524,10 @@ const _refresh = Effect.fn('refresh')(function* ({
 	 * would let a recovery hook evict a session that may still be live
 	 */
 	if (currentBansAndExcessiveActivities.length)
-		return yield* rateLimitFailure({message: SESSION_REFUSED_MESSAGE, userId: session.userId})
+		return yield* rateLimitFailure({
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			userId: session.userId,
+		})
 
 	return yield* resolveSession({
 		tokenData,

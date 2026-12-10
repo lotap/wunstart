@@ -2,7 +2,7 @@ import {Effect, type DateTime} from 'effect'
 
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {assertSudoLease} from '#/db/ops/auth/_assert-sudo-lease.ts'
-import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 
@@ -30,5 +30,8 @@ export const assertAccountChangeAllowed = Effect.fn('assertAccountChangeAllowed'
 	})
 
 	if (currentBansAndExcessiveActivities.length)
-		return yield* rateLimitFailure({message: GENERIC_AUTH_FAILURE_MESSAGE, userId})
+		return yield* rateLimitFailure({
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			userId,
+		})
 })

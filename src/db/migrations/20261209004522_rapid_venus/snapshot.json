@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "5dc9c532-6117-40c6-a77f-f29a76dbdd91",
+  "prevIds": [
+    "1d16c90f-a501-403c-8e6b-1fec45176354"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "bans",
+        "expires_at"
+      ],
+      "writes": [
+        "s|colprop|public.bans.expires_at.default"
+      ],
+      "reads": [
+        "n|tbl|public.bans",
+        "n|sch|public",
+        "n|col|public.bans.expires_at"
+      ],
+      "sqlHash": "c48d6ad3cd0e5372"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"bans\",\"expires_at\"]",
+      "set": {
+        "default": "now() + '1 minute'"
+      }
+    }
+  ]
+}

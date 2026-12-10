@@ -125,6 +125,54 @@ const tokenFailureGroups = [
 	{label: 'Anon JWS', rows: toTokenFailureRows(ANON_TOKEN_FAILURES, ['expired'])},
 ]
 
+/** The ban scopes and penalty curve, split out to keep the panel component readable. */
+function BansSection() {
+	return (
+		<PanelSection id="abuse-bans" title="Bans">
+			<Prose>
+				A ban is one temporary block on one scope. Credential ops check the current bans and the
+				recent weighted activity before they do any work. An IP, User, or Anon match rejects
+				immediately; a failed-credential match follows the known-IP rule below, compared by network.
+			</Prose>
+			<PanelList>
+				<PanelRow label="IP_ADDRESS">
+					The request IP network: a <InlineCode>/64</InlineCode> for IPv6, so a client rotating
+					addresses inside its own allocation cannot reset the ban, and a{' '}
+					<InlineCode>/32</InlineCode> for IPv4, which keys the exact address instead of catching
+					unrelated neighbours behind the same provider or office egress.{' '}
+					<InlineCode>IP_NETWORK_PREFIX</InlineCode> in{' '}
+					<InlineCode>src/db/helpers/ip-network.ts</InlineCode> owns the mask. Applies to every op
+					that receives an IP address; the boundary rejects a request without a resolvable client
+					IP.
+				</PanelRow>
+				<PanelRow label="FAILED_CREDENTIAL">
+					Applied only when a User exists and the request comes from a new network; a known network
+					still signs in. A third party can deny a new network one window at a time — accepted,
+					because pre-hash rejection bounds hashing — and the escape is per network.
+				</PanelRow>
+				<PanelRow label="USER">The signed-in User.</PanelRow>
+				<PanelRow label="ANON">The anonymous identity.</PanelRow>
+				<PanelRow label="ARCHIVED_*">
+					The archive twins. Activities and bans follow a retired Anon or User so the history still
+					applies.
+				</PanelRow>
+			</PanelList>
+			<Prose>
+				The window is {EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL} and the threshold is {threshold} per
+				scope (<InlineCode>src/db/models/activities/consts.ts</InlineCode>). A new ban starts at{' '}
+				{PENALTY_INTERVAL_INITIAL} at 1× the threshold and doubles: 1, 2, 4, 8, 16, 32, 64, then{' '}
+				{PENALTY_INTERVAL_MAX_QTY} {PENALTY_INTERVAL_UNIT} at eight times and above (
+				<InlineCode>src/db/models/bans/consts.ts</InlineCode> and{' '}
+				<InlineCode>calculatePenaltyTime</InlineCode>). A later activity extends only bans of its
+				own scope (<InlineCode>implicatesScope</InlineCode> in{' '}
+				<InlineCode>logActivityAndHandleBans</InlineCode>), so a denied request cannot compound an
+				unrelated ban. A refusal while a ban is active still carries full weight and extends it; the
+				ban is never frozen.
+			</Prose>
+		</PanelSection>
+	)
+}
+
 /** Topic docs for rate limits, activity weights, and bans. */
 export function AbusePanel() {
 	return (
@@ -203,7 +251,7 @@ export function AbusePanel() {
 						<InlineCode>createRateLimit(150)</InlineCode> in <InlineCode>src/start.ts</InlineCode>.
 					</PanelRow>
 					<PanelRow label="rateLimit">
-						The auth limiter: 5 requests per minute per network (<InlineCode>rateLimit</InlineCode>{' '}
+						The auth limiter: 10 requests per minute per network (<InlineCode>rateLimit</InlineCode>{' '}
 						in <InlineCode>src/middleware/rate-limit.ts</InlineCode>). Attach it to sign-up,
 						sign-in, and passcode functions. It shares the global key, so a request that passes both
 						limits consumes both weights from one budget.
@@ -262,10 +310,13 @@ export function AbusePanel() {
 						Each successful passcode request spends an equal share of the threshold (
 						<InlineCode>allowRatePerWindow(PASSCODE_SENDS_PER_WINDOW)</InlineCode> in{' '}
 						<InlineCode>src/db/ops/auth/strategies/email/request-passcode.ts</InlineCode>), so{' '}
-						{PASSCODE_SENDS_PER_WINDOW} sends in one activity window reach it. The weight applies to
-						the IP plus the identity on the row; a shared NAT, and on a signed-in send the account
-						itself, can be banned. A refusal inside the reset window (
-						<InlineCode>resetFromExpiringByEmail</InlineCode> in{' '}
+						{PASSCODE_SENDS_PER_WINDOW} sends in one activity window reach it at{' '}
+						{allowRatePerWindow(PASSCODE_SENDS_PER_WINDOW)} each. The weight applies to the IP plus
+						the identity on the row; a shared NAT, and on a signed-in send the account itself, can
+						be banned. The first ban is one minute; a refusal while it is active carries its full
+						weight and extends it, and the 429 carries the remaining wait for the caller’s network
+						or identity ban; a credential-only refusal is generic. A refusal inside the reset window
+						(<InlineCode>resetFromExpiringByEmail</InlineCode> in{' '}
 						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>) mails nothing,
 						carries no weight, and reports <InlineCode>TOO_SOON_SINCE_LAST_RESET</InlineCode>.
 					</PanelRow>
@@ -275,8 +326,10 @@ export function AbusePanel() {
 						passwords, unknown emails, and bad codes share one generic message.
 					</PanelRow>
 					<PanelRow label="rate-limit denial">
-						Carries the full {threshold}. A denied attempt is enough to keep the subject banned on
-						its own.
+						Carries the full {threshold}. A denied attempt while a ban is active extends it, so a
+						retry cannot shorten the wait; the response is a direct 429 with the remaining wait for
+						the caller’s network or identity ban, or a generic message when only a credential ban is
+						active.
 					</PanelRow>
 					<PanelRow label="auth attempt allowance denial">
 						Zero. The auth attempt allowance bounds pre-hash work and is audited; the denial adds no
@@ -359,47 +412,7 @@ export function AbusePanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="abuse-bans" title="Bans">
-				<Prose>
-					A ban is one temporary block on one scope. Credential ops check the current bans and the
-					recent weighted activity before they do any work. An IP, User, or Anon match rejects
-					immediately; a failed-credential match follows the known-IP rule below, compared by
-					network.
-				</Prose>
-				<PanelList>
-					<PanelRow label="IP_ADDRESS">
-						The request IP network: a <InlineCode>/64</InlineCode> for IPv6, so a client rotating
-						addresses inside its own allocation cannot reset the ban, and a{' '}
-						<InlineCode>/32</InlineCode> for IPv4, which keys the exact address instead of catching
-						unrelated neighbours behind the same provider or office egress.{' '}
-						<InlineCode>IP_NETWORK_PREFIX</InlineCode> in{' '}
-						<InlineCode>src/db/helpers/ip-network.ts</InlineCode> owns the mask. Applies to every op
-						that receives an IP address; the boundary rejects a request without a resolvable client
-						IP.
-					</PanelRow>
-					<PanelRow label="FAILED_CREDENTIAL">
-						Applied only when a User exists and the request comes from a new network; a known
-						network still signs in. A third party can deny a new network one window at a time —
-						accepted, because pre-hash rejection bounds hashing — and the escape is per network.
-					</PanelRow>
-					<PanelRow label="USER">The signed-in User.</PanelRow>
-					<PanelRow label="ANON">The anonymous identity.</PanelRow>
-					<PanelRow label="ARCHIVED_*">
-						The archive twins. Activities and bans follow a retired Anon or User so the history
-						still applies.
-					</PanelRow>
-				</PanelList>
-				<Prose>
-					The window is {EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL} and the threshold is {threshold} per
-					scope (<InlineCode>src/db/models/activities/consts.ts</InlineCode>). A new ban starts at{' '}
-					{PENALTY_INTERVAL_INITIAL} when the total weight is exactly at the threshold, grows with
-					the accumulated weight, and caps at {PENALTY_INTERVAL_MAX_QTY} {PENALTY_INTERVAL_UNIT} (
-					<InlineCode>src/db/models/bans/consts.ts</InlineCode>). A later activity extends only bans
-					of its own scope (<InlineCode>implicatesScope</InlineCode> in{' '}
-					<InlineCode>logActivityAndHandleBans</InlineCode>), so a denied request cannot compound an
-					unrelated ban.
-				</Prose>
-			</PanelSection>
+			<BansSection />
 
 			<PanelSection id="abuse-responses" title="What the caller sees">
 				<PanelList>
@@ -408,8 +421,11 @@ export function AbusePanel() {
 						function.
 					</PanelRow>
 					<PanelRow label="Ops rejection" labelVariant="text">
-						HTTP 429. <InlineCode>runOp</InlineCode> forwards a ban refusal to the limiter; an
-						allowance denial is answered directly (see the allowance row above).
+						HTTP 429 carrying the op’s message. <InlineCode>runOp</InlineCode> answers both a ban
+						refusal and an allowance denial directly; neither is charged to the in-memory limiter. A
+						ban refusal’s message is “Too many attempts. Try again in …” with the wait for the
+						caller’s network or identity ban, rounded up to whole minutes; a credential-only refusal
+						is generic. The request lanes keep the limiter’s “Slow down a bit” response.
 					</PanelRow>
 					<PanelRow label="Anticipated failure" labelVariant="text">
 						HTTP 422 with the op’s client-safe message. Credential failures deliberately share one

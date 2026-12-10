@@ -83,6 +83,8 @@ export const InsertMany = Schema.Array(Insert)
 
 export const Select = selectPrimitive.mapFields(Struct.pick(['id']))
 
+export const ByUser = Schema.Struct({userId: UUID})
+
 /// UPDATE ///
 
 export const ExtendMany = Schema.Struct({

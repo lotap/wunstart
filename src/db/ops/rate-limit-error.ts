@@ -4,10 +4,11 @@ import {createOpsFailure, OpsErrorSchema, type OpsFailureFields} from '#/db/ops/
 
 /**
  * Framework control error: the caller was rejected by ban/rate-limit logic.
- * The class is the control signal: `runOp` forwards a refusal to the
- * rate limiter, which answers with a 429. The persisted audit row keeps its
- * `failureCause` by convention. Construct via {@link rateLimitFailure}; the
- * auth attempt allowance has its own class, so this stays single-meaning.
+ * The class is the control signal: `runOp` answers the refusal directly with a
+ * 429 carrying this failure's message, without charging the in-memory limiter.
+ * The persisted audit row keeps its `failureCause` by convention. Construct via
+ * {@link rateLimitFailure}; the auth attempt allowance has its own class, so
+ * this stays single-meaning.
  */
 export class RateLimitError extends Schema.TaggedError<
 	RateLimitError,

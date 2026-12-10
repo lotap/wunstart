@@ -11,6 +11,7 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {extractPgCode, extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
+import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {ANON_SESSION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
@@ -130,7 +131,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,

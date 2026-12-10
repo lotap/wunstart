@@ -49,7 +49,7 @@ export function AbuseProtectionFeature() {
 						<InlineCode>createRateLimit(150)</InlineCode> in <InlineCode>src/start.ts</InlineCode>.
 					</PanelRow>
 					<PanelRow label="Auth functions">
-						Defaults to 5 requests per minute (<InlineCode>rateLimit</InlineCode> in{' '}
+						Defaults to 10 requests per minute (<InlineCode>rateLimit</InlineCode> in{' '}
 						<InlineCode>src/middleware/rate-limit.ts</InlineCode>), on top of the global limit.
 						Attach <InlineCode>rateLimit</InlineCode> to sign-up, sign-in, and passcode functions.
 					</PanelRow>

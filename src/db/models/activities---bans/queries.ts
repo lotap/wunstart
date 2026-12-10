@@ -85,6 +85,7 @@ const excessiveArm = (
 			),
 			scope: sql<V.BanScope>`${scope}::ban_scopes`.as('scope'),
 			totalWeight: sql<bigint>`sum(${activityWeight})`.as('total_weight'),
+			expiresAt: sql<Date | null>`null`.as('expires_at'),
 			source: sql<Source>`'excessive_activities'`.as('source'),
 		})
 		.from(activities)
@@ -119,6 +120,7 @@ const bansArm = (qx: QueryExecutor, targetColumn: PgColumn, placeholderName: str
 			anonsArchiveId: sql<bigint | null>`${banAnonsArchiveId}`.as('anons_archive_id'),
 			scope: sql<V.BanScope>`${banScope}`.as('scope'),
 			totalWeight: sql<bigint>`${banTotalWeight}`.as('total_weight'),
+			expiresAt: sql<Date | null>`${banExpiresAt}`.as('expires_at'),
 			source: sql<Source>`'active_bans'`.as('source'),
 		})
 		.from(bans)

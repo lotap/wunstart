@@ -4,6 +4,7 @@ import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
@@ -48,7 +49,10 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 	})
 
 	if (currentBansAndExcessiveActivities.length)
-		return yield* rateLimitFailure({message: GENERIC_AUTH_FAILURE_MESSAGE, userId})
+		return yield* rateLimitFailure({
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			userId,
+		})
 
 	/** Find the user by id */
 	const [user] = yield* usersQueries.select({id: userId})

@@ -1,9 +1,13 @@
-import {getColumns, sql} from 'drizzle-orm'
+import {and, desc, eq, getColumns, gte, sql} from 'drizzle-orm'
 
 import {createPreparedQuery, createQueryFn} from '#/db/helpers/query-fns.ts'
 import {EXCESSIVE_ACTIVITIES_THRESHOLD} from '#/db/models/activities/consts.ts'
 
-import {PENALTY_INTERVAL_INITIAL_QTY, PENALTY_INTERVAL_MAX_QTY} from './consts.ts'
+import {
+	PENALTY_EXPONENT_GUARD,
+	PENALTY_INTERVAL_INITIAL_QTY,
+	PENALTY_INTERVAL_MAX_QTY,
+} from './consts.ts'
 import {activeTable, tableName} from './schemas.ts'
 import * as V from './validations.ts'
 
@@ -112,12 +116,35 @@ export const insertOrMergeMany = createQueryFn({
 
 /// SELECT ///
 
+/**
+ * The latest live ban targeting a User. A restore re-points archived bans back
+ * to `userId`; this is the post-restore check that withholds a session while
+ * the ban still runs. The projection types `expiresAt` non-null because the
+ * predicate excludes a null expiry.
+ */
+export const selectActiveByUser = createPreparedQuery({
+	vSchema: V.ByUser,
+	stmtFn: (qx) =>
+		qx
+			.select({expiresAt: sql<Date>`${activeTable.expiresAt}`})
+			.from(activeTable)
+			.where(
+				and(
+					eq(activeTable.userId, sql.placeholder('userId')),
+					gte(activeTable.expiresAt, sql`now()`),
+				),
+			)
+			.orderBy(desc(activeTable.expiresAt))
+			.limit(1)
+			.prepare(`${labelPrefix}_select_active_by_user`),
+})
+
 /// UPDATE ///
 
 /**
  * Touches every listed ban in ONE statement: appends the new activity's id, adds
  * its weight to the ban's total_weight accumulator, and pushes the expiry out by
- * a penalty derived from the ban's own pre-update total when that weight is
+ * a penalty derived from the ban's post-incoming total when that weight is
  * positive.
  *
  * A zero delta records the activity and leaves the expiry alone. Weight-0 rows
@@ -126,13 +153,16 @@ export const insertOrMergeMany = createQueryFn({
  * penalty on every one of them, so an unweighted request could keep a ban alive
  * indefinitely. Only weighted activity moves the expiry.
  *
- * The per-ban interval is computed inside SQL from `total_weight`. An
- * UPDATE's SET clause sees pre-update values, which matches
- * calculatePenaltyTime semantics (extension math uses the accumulated weight
- * excluding the incoming activity). This is a deliberate SQL port of that
- * function; change them together. GREATEST keeps extensions convergent under
- * concurrency: racing transactions can never shorten a ban, the larger
- * penalty wins regardless of commit order.
+ * The per-ban interval is computed inside SQL from the post-incoming total:
+ * the SET clause reads pre-update values, so the incoming weight is added
+ * explicitly. That matches the seeded total at creation and lets a
+ * full-threshold refusal double the active ban. The guard inside `power` keeps
+ * the exponent bounded so `power(2, huge)` cannot error before the duration
+ * cap binds; the duration cap then compares doubles, and one `::int` after
+ * `LEAST` feeds `make_interval`. This is a deliberate SQL port of
+ * calculatePenaltyTime; change them together. GREATEST keeps extensions
+ * convergent under concurrency: racing transactions can never shorten a ban,
+ * the larger penalty wins regardless of commit order.
  */
 export const extendMany = createPreparedQuery({
 	vSchema: V.ExtendMany,
@@ -149,12 +179,12 @@ export const extendMany = createPreparedQuery({
 							ceil(${PENALTY_INTERVAL_INITIAL_QTY}::double precision * power(
 								2::double precision,
 								LEAST(
-									${activeTable.totalWeight}::double precision / ${EXCESSIVE_ACTIVITIES_THRESHOLD}::double precision - 1,
-									5::double precision
+									(${activeTable.totalWeight} + ${sql.placeholder('weightDelta')})::double precision / ${EXCESSIVE_ACTIVITIES_THRESHOLD}::double precision - 1,
+									${PENALTY_EXPONENT_GUARD}::double precision
 								)
-							))::int,
-							${PENALTY_INTERVAL_MAX_QTY}
-						))
+							)),
+							${PENALTY_INTERVAL_MAX_QTY}::double precision
+						)::int)
 					)
 					ELSE ${activeTable.expiresAt}
 				END`,

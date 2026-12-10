@@ -10,6 +10,7 @@ import {
 	enforceAuthAttemptAllowance,
 	skipsCredentialAttempt,
 } from '#/db/ops/auth/_attempt-allowance.ts'
+import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {DUMMY_ARGON2_HASH, verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
@@ -116,7 +117,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 			.length
 	)
 		return yield* rateLimitFailure({
-			message: PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE,
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
@@ -139,7 +140,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		!skipsCredentialAttempt({user, ipAddress})
 	)
 		return yield* rateLimitFailure({
-			message: PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE,
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
