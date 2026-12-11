@@ -23,6 +23,7 @@ import { Route as AuthProtectedSettingsRouteRouteImport } from './routes/_auth-p
 import { Route as DevDocsRouteRouteImport } from './routes/_dev/docs/route'
 import { Route as DevStatusPagesRouteRouteImport } from './routes/_dev/status-pages/route'
 import { Route as AuthDynamichomeIndexRouteImport } from './routes/_auth-dynamic/(home)/index'
+import { Route as AuthGatewayReactivateAccountGrantIdRouteRouteImport } from './routes/_auth-gateway/reactivate-account/$grantId/route'
 import { Route as DevStatusPagesIndexRouteImport } from './routes/_dev/status-pages/index'
 import { Route as DevStatusPagesErrorRouteImport } from './routes/_dev/status-pages/error'
 import { Route as DevStatusPagesThrowRouteImport } from './routes/_dev/status-pages/throw'
@@ -95,6 +96,12 @@ const AuthDynamichomeIndexRoute = AuthDynamichomeIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthDynamicRouteRoute,
 } as any)
+const AuthGatewayReactivateAccountGrantIdRouteRoute =
+  AuthGatewayReactivateAccountGrantIdRouteRouteImport.update({
+    id: '/reactivate-account/$grantId',
+    path: '/reactivate-account/$grantId',
+    getParentRoute: () => AuthGatewayRouteRoute,
+  } as any)
 const DevStatusPagesIndexRoute = DevStatusPagesIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -121,6 +128,7 @@ export interface FileRoutesByFullPath {
   '/status-pages': typeof DevStatusPagesRouteRouteWithChildren
   '/sign-in': typeof AuthGatewaySignInRoute
   '/sign-up': typeof AuthGatewaySignUpRoute
+  '/reactivate-account/$grantId': typeof AuthGatewayReactivateAccountGrantIdRouteRoute
   '/status-pages/error': typeof DevStatusPagesErrorRoute
   '/status-pages/throw': typeof DevStatusPagesThrowRoute
   '/status-pages/': typeof DevStatusPagesIndexRoute
@@ -134,6 +142,7 @@ export interface FileRoutesByTo {
   '/docs': typeof DevDocsRouteRoute
   '/sign-in': typeof AuthGatewaySignInRoute
   '/sign-up': typeof AuthGatewaySignUpRoute
+  '/reactivate-account/$grantId': typeof AuthGatewayReactivateAccountGrantIdRouteRoute
   '/status-pages/error': typeof DevStatusPagesErrorRoute
   '/status-pages/throw': typeof DevStatusPagesThrowRoute
   '/status-pages': typeof DevStatusPagesIndexRoute
@@ -153,6 +162,7 @@ export interface FileRoutesById {
   '/_dev/status-pages': typeof DevStatusPagesRouteRouteWithChildren
   '/_auth-gateway/sign-in': typeof AuthGatewaySignInRoute
   '/_auth-gateway/sign-up': typeof AuthGatewaySignUpRoute
+  '/_auth-gateway/reactivate-account/$grantId': typeof AuthGatewayReactivateAccountGrantIdRouteRoute
   '/_dev/status-pages/error': typeof DevStatusPagesErrorRoute
   '/_dev/status-pages/throw': typeof DevStatusPagesThrowRoute
   '/_auth-dynamic/(home)/': typeof AuthDynamichomeIndexRoute
@@ -170,6 +180,7 @@ export interface FileRouteTypes {
     | '/status-pages'
     | '/sign-in'
     | '/sign-up'
+    | '/reactivate-account/$grantId'
     | '/status-pages/error'
     | '/status-pages/throw'
     | '/status-pages/'
@@ -183,6 +194,7 @@ export interface FileRouteTypes {
     | '/docs'
     | '/sign-in'
     | '/sign-up'
+    | '/reactivate-account/$grantId'
     | '/status-pages/error'
     | '/status-pages/throw'
     | '/status-pages'
@@ -201,6 +213,7 @@ export interface FileRouteTypes {
     | '/_dev/status-pages'
     | '/_auth-gateway/sign-in'
     | '/_auth-gateway/sign-up'
+    | '/_auth-gateway/reactivate-account/$grantId'
     | '/_dev/status-pages/error'
     | '/_dev/status-pages/throw'
     | '/_auth-dynamic/(home)/'
@@ -315,6 +328,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthDynamichomeIndexRouteImport
       parentRoute: typeof AuthDynamicRouteRoute
     }
+    '/_auth-gateway/reactivate-account/$grantId': {
+      id: '/_auth-gateway/reactivate-account/$grantId'
+      path: '/reactivate-account/$grantId'
+      fullPath: '/reactivate-account/$grantId'
+      preLoaderRoute: typeof AuthGatewayReactivateAccountGrantIdRouteRouteImport
+      parentRoute: typeof AuthGatewayRouteRoute
+    }
     '/_dev/status-pages/': {
       id: '/_dev/status-pages/'
       path: '/'
@@ -368,12 +388,15 @@ interface AuthGatewayRouteRouteChildren {
   AuthGatewayRecoverEmailRouteRoute: typeof AuthGatewayRecoverEmailRouteRoute
   AuthGatewaySignInRoute: typeof AuthGatewaySignInRoute
   AuthGatewaySignUpRoute: typeof AuthGatewaySignUpRoute
+  AuthGatewayReactivateAccountGrantIdRouteRoute: typeof AuthGatewayReactivateAccountGrantIdRouteRoute
 }
 
 const AuthGatewayRouteRouteChildren: AuthGatewayRouteRouteChildren = {
   AuthGatewayRecoverEmailRouteRoute: AuthGatewayRecoverEmailRouteRoute,
   AuthGatewaySignInRoute: AuthGatewaySignInRoute,
   AuthGatewaySignUpRoute: AuthGatewaySignUpRoute,
+  AuthGatewayReactivateAccountGrantIdRouteRoute:
+    AuthGatewayReactivateAccountGrantIdRouteRoute,
 }
 
 const AuthGatewayRouteRouteWithChildren =

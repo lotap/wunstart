@@ -58,6 +58,21 @@ export const skipsCredentialAttempt = ({
 }) => user !== undefined && isClientIpAddress(ipAddress) && user.hasKnownIp
 
 /**
+ * Charges the client network's fixed-window allowance. Used on its own when a
+ * request has no credential to key (an unknown restore grant), and composed
+ * by {@link enforceAuthAttemptAllowance} as the durable backstop.
+ */
+export const enforceNetworkAuthAttemptAllowance = Effect.fn('enforceNetworkAuthAttemptAllowance')(
+	function* ({ipAddress}: {ipAddress: string}) {
+		return yield* upsertAuthAttemptAndGetAllowed({
+			scope: 'NETWORK',
+			target: ipNetwork(ipAddress),
+			allowance: AUTH_ATTEMPT_ALLOWANCE.network,
+		})
+	},
+)
+
+/**
  * Enforces the auth attempt allowance for an unauthenticated credential
  * presentation, against the client network and, unless the
  * known-network escape applies, the claimed email.
@@ -78,11 +93,7 @@ export const enforceAuthAttemptAllowance = Effect.fn('enforceAuthAttemptAllowanc
 	email: string
 	user: {hasKnownIp: boolean} | undefined
 }) {
-	const networkAttempt = yield* upsertAuthAttemptAndGetAllowed({
-		scope: 'NETWORK',
-		target: ipNetwork(ipAddress),
-		allowance: AUTH_ATTEMPT_ALLOWANCE.network,
-	})
+	const networkAttempt = yield* enforceNetworkAuthAttemptAllowance({ipAddress})
 
 	if (!networkAttempt.allowed) return {allowed: false}
 

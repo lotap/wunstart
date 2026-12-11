@@ -1,0 +1,243 @@
+import type {FieldWithValue} from '@tanstack/react-form'
+import {useQueryClient} from '@tanstack/react-query'
+import {useRouter} from '@tanstack/react-router'
+import {useServerFn} from '@tanstack/react-start'
+import {Schema} from 'effect'
+import {REGEXP_ONLY_DIGITS} from 'input-otp'
+import {RotateCw} from 'lucide-react'
+import {useState} from 'react'
+
+import {clearIdentityCache} from '#/components/auth/identity-cache.ts'
+import {FormError} from '#/components/form-fields/form-error.tsx'
+import {RouterButton} from '#/components/global/router-button.tsx'
+import {Button} from '#/components/ui/button.tsx'
+import {Field, FieldDescription, FieldGroup, FieldLabel} from '#/components/ui/field.tsx'
+import {InputOTP, InputOTPGroup, InputOTPSlot} from '#/components/ui/input-otp.tsx'
+import {toast} from '#/components/ui/toast.tsx'
+import {
+	RESTORE_CODE_EXPIRATION,
+	RESTORE_RESEND_FLOOR,
+} from '#/db/models/user-restore-grants/consts.ts'
+import {useConfiguredAppForm, validateAfterFirstSubmit} from '#/hooks/use-app-form.ts'
+import {RestoreUserCredentials} from '#/isomorphic/validations/auth.ts'
+import {RecoveryCode} from '#/isomorphic/validators.ts'
+import {handleResendRestoreCode} from '#/server-fns/handle-resend-restore-code.ts'
+import {handleRestoreUser} from '#/server-fns/handle-restore-user.ts'
+
+const bannedDateFormatter = new Intl.DateTimeFormat(undefined, {
+	dateStyle: 'long',
+	timeStyle: 'short',
+})
+
+type TerminalState = {
+	kind: 'link_expired' | 'already_restored'
+	message: string
+}
+
+function RestoreCodeField({
+	field,
+	onComplete,
+}: {
+	field: FieldWithValue<string>
+	onComplete: () => void
+}) {
+	const isInvalid = field.meta.isTouched && !field.meta.isValid
+	const id = 'restore-user-code'
+	const descriptionId = `${id}-description`
+	const errorId = `${id}-error`
+
+	return (
+		<Field data-invalid={isInvalid}>
+			<FieldLabel htmlFor={id}>Reactivation code</FieldLabel>
+
+			<InputOTP
+				id={id}
+				name={field.name}
+				maxLength={8}
+				pattern={REGEXP_ONLY_DIGITS}
+				onChange={field.handleChange}
+				onComplete={onComplete}
+				aria-invalid={isInvalid}
+				aria-describedby={isInvalid ? `${descriptionId} ${errorId}` : descriptionId}
+				required
+				placeholder="00000000"
+				containerClassName="w-full"
+			>
+				<InputOTPGroup className="w-full">
+					{Array.from({length: 8}, (_, index) => (
+						<InputOTPSlot
+							key={index}
+							index={index}
+							className="h-10 min-w-0 flex-1 text-xl sm:h-12 sm:text-2xl"
+						/>
+					))}
+				</InputOTPGroup>
+			</InputOTP>
+
+			<FieldDescription id={descriptionId}>
+				The code expires after {RESTORE_CODE_EXPIRATION}.
+			</FieldDescription>
+
+			{isInvalid && <FormError id={errorId} errors={field.errors} align="center" />}
+		</Field>
+	)
+}
+
+function RestoredState({bannedUntil}: {bannedUntil: Date | null}) {
+	return (
+		<div className="mx-auto flex w-full max-w-sm flex-col items-center p-4 text-center">
+			<h2 className="mb-3 font-heading text-4xl font-bold text-primary">Account reactivated</h2>
+			<p className="mb-8 text-base leading-relaxed text-muted-foreground">
+				{bannedUntil
+					? `Your account is back, but access is paused until ${bannedDateFormatter.format(bannedUntil)} because of a security restriction. Try signing in after that.`
+					: 'Your account is back. Sign in to continue; you can set a password from Settings.'}
+			</p>
+			<RouterButton to="/sign-in">Go to sign in</RouterButton>
+		</div>
+	)
+}
+
+function TerminalStateView({state}: {state: TerminalState}) {
+	const isExpired = state.kind === 'link_expired'
+
+	return (
+		<div className="mx-auto flex w-full max-w-sm flex-col items-center p-4 text-center">
+			<h2 className="mb-3 font-heading text-4xl font-bold text-primary">
+				{isExpired ? 'This reactivation link has expired' : 'Account already reactivated'}
+			</h2>
+			<p className="mb-8 text-base leading-relaxed text-muted-foreground">{state.message}</p>
+			<RouterButton to={isExpired ? '/' : '/sign-in'}>
+				{isExpired ? 'Back to home' : 'Go to sign in'}
+			</RouterButton>
+		</div>
+	)
+}
+
+export function RestoreUserPage({grantId}: {grantId: string}) {
+	const handleRestoreUserFn = useServerFn(handleRestoreUser)
+	const handleResendRestoreCodeFn = useServerFn(handleResendRestoreCode)
+	const router = useRouter()
+	const queryClient = useQueryClient()
+
+	const [terminal, setTerminal] = useState<TerminalState | null>(null)
+	const [bannedUntil, setBannedUntil] = useState<Date | null>(null)
+	const [restoredWithoutSession, setRestoredWithoutSession] = useState(false)
+	const [resendIsPending, setResendIsPending] = useState(false)
+	const [resendMessage, setResendMessage] = useState<string | null>(null)
+
+	const form = useConfiguredAppForm({
+		defaultValues: {grantId, code: ''},
+		onSubmitSchema: RestoreUserCredentials,
+		onSubmitTry: async ({grantId: submittedGrantId, code}) => {
+			const result = await handleRestoreUserFn({
+				data: {grantId: submittedGrantId, code},
+			})
+
+			if (result.outcome === 'link_expired' || result.outcome === 'already_restored') {
+				setTerminal({kind: result.outcome, message: result.message})
+
+				return
+			}
+
+			if (result.bannedUntil) {
+				setBannedUntil(result.bannedUntil)
+
+				return
+			}
+
+			if (!result.signedIn) {
+				setRestoredWithoutSession(true)
+
+				return
+			}
+
+			clearIdentityCache(queryClient)
+			await router.navigate({to: '/', replace: true})
+			await router.invalidate()
+			toast.add({
+				title: 'Account reactivated',
+				description: 'Set a new password from the settings page.',
+				type: 'success',
+				timeout: 0,
+			})
+		},
+	})
+
+	if (terminal) return <TerminalStateView state={terminal} />
+
+	if (bannedUntil || restoredWithoutSession) return <RestoredState bannedUntil={bannedUntil} />
+
+	return (
+		<div className="mx-auto flex w-full max-w-sm flex-col items-center p-4">
+			<div className="mb-10 text-center">
+				<h2 className="font-heading text-4xl font-bold text-primary">Reactivate your account</h2>
+			</div>
+
+			<form.AppForm>
+				<form
+					className="w-full"
+					aria-label="Reactivate your account"
+					noValidate
+					onSubmit={(e) => {
+						e.preventDefault()
+						e.stopPropagation()
+						void form.handleSubmit()
+					}}
+					action="#"
+				>
+					<FieldGroup>
+						<form.Field
+							name="code"
+							validators={[validateAfterFirstSubmit(Schema.toStandardSchemaV1(RecoveryCode))]}
+						>
+							{(field) => (
+								<RestoreCodeField field={field} onComplete={() => void form.handleSubmit()} />
+							)}
+						</form.Field>
+
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="w-fit! self-center text-muted-foreground"
+							disabled={resendIsPending}
+							onClick={async () => {
+								setResendMessage(null)
+								setResendIsPending(true)
+
+								try {
+									await handleResendRestoreCodeFn({data: {grantId}})
+									setResendMessage(
+										`If this link can still be used, a new code is on its way. Wait ${RESTORE_RESEND_FLOOR} before requesting another.`,
+									)
+									setResendIsPending(false)
+								} catch (error) {
+									setResendIsPending(false)
+									toast.add({
+										type: 'error',
+										title:
+											error instanceof Error
+												? error.message
+												: 'Something went wrong on our end. Please try again later.',
+									})
+								}
+							}}
+						>
+							<RotateCw
+								data-icon="inline-start"
+								className={resendIsPending ? 'animate-spin' : undefined}
+							/>
+							Send me a new code
+						</Button>
+
+						{resendMessage && <FieldDescription>{resendMessage}</FieldDescription>}
+
+						<form.OnSubmitErrors />
+
+						<form.SubmitButton label="Continue" labelWhileSubmitting="Restoring" />
+					</FieldGroup>
+				</form>
+			</form.AppForm>
+		</div>
+	)
+}

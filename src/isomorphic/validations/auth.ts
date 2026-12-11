@@ -50,6 +50,20 @@ export const EmailChangeRecoveryCredentials = Schema.Struct({
 	code: RecoveryCode,
 })
 
+/** The restore grant id is the public link handle; the restore page never asks for the email */
+const RestoreGrantId = Schema.String.check(Schema.isUUID())
+
+/** Signed-out user restore: grant handle plus the 8-digit code from the removal notice. */
+export const RestoreUserCredentials = Schema.Struct({
+	grantId: RestoreGrantId,
+	code: RecoveryCode,
+})
+
+/** Signed-out resend for one restore grant. */
+export const RestoreGrantCredentials = Schema.Struct({
+	grantId: RestoreGrantId,
+})
+
 const RequestPasscodeOriginator = Schema.Literals(['sign-up', 'sign-in'])
 
 export const PasscodeIntent = RequestPasscodeOriginator.mapMembers(
