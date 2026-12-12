@@ -94,6 +94,8 @@ New/changed module, in order:
 
 Map each to your project's script names; no product tests ship with the modules.
 
+Before the gates above, run the naming pass in `references/queries-validations.md` § Naming; it is not linted.
+
 ## Philosophy (the wunshot way)
 
 Ship-first, scale-later: everything a new project needs to handle its first users. Easy to start (no structuring decisions left to make), easy to learn (organized, readable, repeatable), easy to eject (copy-paste modules you own — no lock-in).

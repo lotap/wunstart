@@ -15,6 +15,7 @@ Queries live in `queries.ts`, built with helpers from `db/helpers/query-fns.ts`.
 ## Query idioms
 
 - `getColumns(table)` destructure to whitelist `returning` / omit secrets.
+- A derived boolean flag names its whole expression and stays single-purpose: `isWindowActive` checks the window, `isCodeActive` the code. A second state (restored, revoked) is a separate flag or check, not an `AND` folded into the first.
 - Case-insensitive email: `lower(email) = lower(placeholder)` matching `uniqueIndex(lower(email))`.
 - `host(ip)`, `unnest` / `array_agg(DISTINCT host(...))` for displaying IPs. Never for a key: `host()` drops the cidr mask, and ban/activity keys carry it (see `activities---bans/queries.ts`). Aggregate `ip_network` itself when the mask must survive.
 - `appendUniqueBoundedSql(col, incoming, 32)` (`query-fns.ts`) for metadata arrays read back with `.at(-1)` (session device/location): plain `DISTINCT unnest` destroys recency, and re-visiting a value must move it to the end. JS twin `appendUniqueBounded` (`array-fns.ts`) — keep ordering and cap semantics aligned.
@@ -68,20 +69,23 @@ Queries are short verbs in a per-model namespace, imported as `* as <model>Queri
 - **`select`** alone is by id, full row. Otherwise add projection, state, and predicate in that order: `selectProfile`, `selectActivityIdsByTarget`, `selectFromUnexpiredUnrevokedByUser`, `selectFromOldByCutoff`, `selectUserWithKnownIpByEmail` (a `---` join).
 - **`insert` / `updateX` / `deleteByX`** for the row operations (`insertOrMergeMany` where the statement upserts), and a domain verb when the point is the effect rather than the row: `rotate`, `revoke`, `upsert`, `extendMany`, `incrementAttempts`.
 - **`archive`** prefixes work on the twin: `archiveInsert`, `archiveSelectByActiveId`, `archiveAddVerified`.
-- No model name in the fn, no `bulk` prefix.
+- No model name in the fn, no `bulk` prefix. Say the name with its namespace: `sessionsQueries.select`, not `selectSession`; `ordersQueries.select`, not `selectOrder`. A `---` join may name the joined subject (`selectUserWithKnownIpByEmail`) because that is the projection, not the namespace.
 
-The predicate and state words are the validation vocabulary — `By`, `With`, and `From` mean the same in both files, and a query bounded by an interval is `<verb>ByCutoff`, never `<verb>OlderThan`.
+The predicate and state words are the validation vocabulary — `By`, `With`, and `From` mean the same in both files, and a query bounded by an interval is `<verb>ByCutoff`, never `<verb>OlderThan`. A lock read names its predicate like any other: `selectByUsersArchiveIdForUpdate`, not `selectGrantsForUpdate`; `ForUpdate` follows the predicate.
 
 Cascades mirror queries: `archive`, `archiveByUser`, `archiveMany` (via `createArchiveFn` / `createArchiveManyFn`).
 
 Validation exports name the input shape, not the query; the file's `/// INSERT | SELECT | UPDATE | DELETE ///` headers already state the operation.
 
-- **Base shapes.** `Insert`, `Select`, and `Update` are reused by every query whose input is exactly that shape, however many there are — `V.Select` serves every unfiltered select. Naming one per query would copy the schema.
+- **Base shapes.** `Insert`, `Select`, and `Update` are reused by every query whose input is exactly that shape, however many there are — `V.Select` serves every unfiltered select. Naming one per query would copy the schema. A mutation whose input is exactly `ByUsersArchiveId` takes `V.ByUsersArchiveId`; the query’s verb (`markRestored`) is not a shape name.
+- **Derived shapes.** A shape that only builds another validation stays private or is inlined (build `Rotate` from the select primitive); export a shape only when a query takes it directly.
 - **`By`** names the fields that decide which rows: keys, FKs, and range boundaries (`ByEmail`, `ByUser`, `ByEmailAndEntityId`, `ByCutoff`).
 - **`With`** names a field the caller must prove or carry, not one that finds the row. `WithPasscode` finds the row by `id` and guards it with the hash; the hash stays `With` even though it sits in the `WHERE`, because the row is not found by it.
 - **Verbs** stay for a mutation whose remainder is a field rather than a predicate: `Rotate`, `ExtendMany`, `InsertMany`, `UpdatePasswordHash`, `UpdateEmail`, `Upsert`. Test: delete the operation word — if the rest still says which rows these are, drop it; if it is only a column, keep it.
-- **Prefixes and cardinality.** `Archive` marks the twin (`ArchiveInsert`, `ArchiveAddVerified`); `Many`/`Single` separates shapes that differ only in how many values they carry — array length (`InsertMany`, `ExtendMany`) or populated target dimensions (`ByManyTargets` / `BySingleTarget`).
+- **Prefixes and cardinality.** `Archive` marks the twin (`ArchiveInsert`, `ArchiveAddVerified`); `Many`/`Single` separates shapes that differ only in how many values they carry — array length (`InsertMany`, `ExtendMany`) or populated target dimensions (`ByManyTargets` / `BySingleTarget`). A lone array shape is still `InsertMany`; `Insert` is the single-row shape. This is input cardinality: a select that returns many rows is still `selectByX`.
 
 One concept keeps one name across models: a cutoff boundary is `ByCutoff` whether the query selects or deletes.
+
+**Review pass.** Names are not linted. Before the full check, read every query and validation export with its namespace: drop the model noun, name every non-id predicate, reuse base shapes, end array shapes in `Many`, and export only shapes a query takes directly.
 
 Model files stay self-contained — per-file import rules live in Module anatomy (`SKILL.md`); naming below.
