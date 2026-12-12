@@ -2,10 +2,10 @@
 
 import {appInfo} from '#/app-info.ts'
 
+import {emailChangeRecoveryUrl} from '../auth-urls.ts'
 import {EmailText} from '../components/email-typography.tsx'
 import {formatEmailTime} from '../format-time.ts'
 import {emailPreview} from '../preview.ts'
-import {recoveryUrl} from '../recovery-url.ts'
 import {
 	SecurityDetailRows,
 	SecurityNotificationLayout,
@@ -42,8 +42,8 @@ export default function EmailChangeRecoveryNotice({
 
 			<EmailText>
 				If you didn’t, look for the code we sent you earlier. If you can’t find it, or it has
-				expired, request a new one at {recoveryUrl(appUrl)}. You can undo the change until{' '}
-				{formatEmailTime(windowExpiresAt, timezone)}.
+				expired, request a new one at {emailChangeRecoveryUrl(appUrl)}. You can undo the change
+				until {formatEmailTime(windowExpiresAt, timezone)}.
 			</EmailText>
 		</SecurityNotificationLayout>
 	)

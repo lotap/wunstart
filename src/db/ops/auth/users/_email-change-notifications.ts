@@ -1,7 +1,7 @@
 import {Effect} from 'effect'
 
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
-import {EmailRenderError, EmailService} from '#/email/service.ts'
+import {EmailService, toEmailRenderError} from '#/email/service.ts'
 import {renderEmailChangeConfirmation} from '#/email/templates/email-change-confirmation.tsx'
 import {renderEmailChangeRecoveryCode} from '#/email/templates/email-change-recovery-code.tsx'
 import {renderEmailChangeRecoveryNotice} from '#/email/templates/email-change-recovery-notice.tsx'
@@ -35,11 +35,6 @@ const detailContext = ({
 	device: formatUserAgent(userAgent),
 })
 
-const renderError = (cause: unknown) =>
-	new EmailRenderError({
-		message: cause instanceof Error ? cause.message : String(cause),
-	})
-
 /** The address a change left. It never receives a usable code. */
 export const sendEmailChangeConfirmation = Effect.fn('sendEmailChangeConfirmation')(function* ({
 	to,
@@ -49,7 +44,7 @@ export const sendEmailChangeConfirmation = Effect.fn('sendEmailChangeConfirmatio
 
 	const {html, text, subject} = yield* Effect.tryPromise({
 		try: () => renderEmailChangeConfirmation({appUrl, ...detailContext(context)}),
-		catch: renderError,
+		catch: toEmailRenderError,
 	})
 
 	yield* send({to, subject, html, text})
@@ -71,7 +66,7 @@ export const sendEmailChangeRecoveryCode = Effect.fn('sendEmailChangeRecoveryCod
 
 	const {html, text, subject} = yield* Effect.tryPromise({
 		try: () => renderEmailChangeRecoveryCode({appUrl, code, windowExpiresAt, timezone}),
-		catch: renderError,
+		catch: toEmailRenderError,
 	})
 
 	yield* send({to, subject, html, text})
@@ -88,7 +83,7 @@ export const sendEmailChangeRecoveryNotice = Effect.fn('sendEmailChangeRecoveryN
 	const {html, text, subject} = yield* Effect.tryPromise({
 		try: () =>
 			renderEmailChangeRecoveryNotice({appUrl, windowExpiresAt, ...detailContext(context)}),
-		catch: renderError,
+		catch: toEmailRenderError,
 	})
 
 	yield* send({to, subject, html, text})

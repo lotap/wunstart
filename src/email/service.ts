@@ -42,6 +42,12 @@ export class EmailRenderError extends Schema.TaggedError<
 	message: Schema.String,
 }) {}
 
+/** Wraps an unknown template/render failure as the email module's tagged render error. */
+export const toEmailRenderError = (cause: unknown) =>
+	new EmailRenderError({
+		message: cause instanceof Error ? cause.message : String(cause),
+	})
+
 /**
  * Network-level failures cannot rule out provider-side acceptance, so unknown
  * errors are tagged `ambiguous`, the honest default. Transports that know

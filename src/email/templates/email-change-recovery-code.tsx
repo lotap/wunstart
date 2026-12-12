@@ -5,12 +5,12 @@ import {render} from 'react-email'
 import {appInfo} from '#/app-info.ts'
 import {RECOVERY_CODE_EXPIRATION} from '#/db/models/email-change-recoveries/consts.ts'
 
+import {emailChangeRecoveryUrl} from '../auth-urls.ts'
 import {EmailCode} from '../components/email-code.tsx'
 import {EmailLayout} from '../components/email-layout.tsx'
 import {EmailHeading, EmailSmallText, EmailText} from '../components/email-typography.tsx'
 import {formatEmailTime} from '../format-time.ts'
 import {emailPreview} from '../preview.ts'
-import {recoveryUrl} from '../recovery-url.ts'
 
 type EmailChangeRecoveryCodeProps = {
 	code: string
@@ -37,14 +37,14 @@ export default function EmailChangeRecoveryCode({
 				you can ignore this email.
 			</EmailText>
 			<EmailText className="mb-6">
-				If you didn’t, go to {recoveryUrl(appUrl)} and enter this code to undo it. Your account will
-				go back to this email address.
+				If you didn’t, go to {emailChangeRecoveryUrl(appUrl)} and enter this code to undo it. Your
+				account will go back to this email address.
 			</EmailText>
 			<EmailCode code={code} />
 			<EmailSmallText className="mb-2">
 				This code works for {RECOVERY_CODE_EXPIRATION}. You can undo the change until{' '}
 				{formatEmailTime(windowExpiresAt, timezone)}. If the code has expired, request a new one at{' '}
-				{recoveryUrl(appUrl)}.
+				{emailChangeRecoveryUrl(appUrl)}.
 			</EmailSmallText>
 			<EmailSmallText>
 				Don’t share this code with anyone. We’ll never ask you for it.
