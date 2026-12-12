@@ -111,8 +111,16 @@ export function AuthFeature() {
 						this device or all devices.
 					</PanelRow>
 					<PanelRow label="Removal">
-						Settings → Access & security archives the account and everything attached to it. There
-						is no undelete.
+						Settings → Access & security removes the account immediately and signs out every device.
+						The current address and, when it is live, the recovery anchor get a restore grant; the
+						account can be reactivated during a 15-day grace period with the reactivation code. The
+						notice carries the code and a{' '}
+						<InlineCode>/reactivate-account/&lt;grant-id&gt;</InlineCode> address.
+					</PanelRow>
+					<PanelRow label="Account reactivation">
+						Open the removal notice’s address and enter the eight-digit code. The page never asks
+						for or shows the email. The account is passwordless; a live User ban reactivates it but
+						withholds the session. Details in the Auth reference.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

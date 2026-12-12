@@ -1,8 +1,3 @@
-/**
- * Policy prose: the table or code owns the details; state the invariant and
- * link. Name the code path behind a behavioral claim.
- * Rules: .agents/skills/wunstart/references/docs.md § Policy prose.
- */
 import {
 	RECOVERY_CODE_EXPIRATION,
 	RECOVERY_RESEND_FLOOR,
@@ -13,6 +8,17 @@ import {
 	SESSION_ABSOLUTE_EXPIRATION_DAYS,
 	SESSION_EXPIRATION_DAYS,
 } from '#/db/models/sessions/consts.ts'
+/**
+ * Policy prose: the table or code owns the details; state the invariant and
+ * link. Name the code path behind a behavioral claim.
+ * Rules: .agents/skills/wunstart/references/docs.md § Policy prose.
+ */
+import {
+	RESTORE_CODE_EXPIRATION,
+	RESTORE_CODE_LENGTH,
+	RESTORE_RESEND_FLOOR,
+	RESTORE_WINDOW,
+} from '#/db/models/user-restore-grants/consts.ts'
 import {ANON_COOKIE_WEEKS} from '#/db/ops/auth/anons/consts.ts'
 import {REFRESH_GRACE_SECONDS} from '#/db/ops/auth/sessions/consts.ts'
 import {PASSCODE_MAX_ATTEMPTS} from '#/db/ops/auth/strategies/email/consts.ts'
@@ -156,6 +162,25 @@ const recoverEmailChart = `flowchart LR
   resendOp -->|"send code"| mail
   resendOp -->|"log"| logs`
 
+const removeAccountChart = `flowchart LR
+  settings(["/settings"]) -->|"remove"| fn["handleRemoveUser"]
+  fn -->|"rate limit + requireAuth · sudo"| op["removeUser"]
+  op -->|"archive"| archive[("users · users_archive")]
+  op -->|"insert grants"| grants[("user_restore_grants")]
+  op -->|"notify"| mail{{"EmailService"}}
+  fn -.->|"clear auth · set anon"| cookie[/"anon cookie"/]`
+
+const restoreUserChart = `flowchart LR
+  notice(["removal notice"]) -->|"grant id + code"| page(["/reactivate-account/$grantId"])
+  page -->|"code"| fn["handleRestoreUser"]
+  fn -->|"rate limit + requireAnon"| mw["rateLimit · requireAnon"] -->|"runOp"| op["restoreUser"]
+  op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
+  op -->|"verify"| hash{{"AuthHasher DO"}}
+  op -->|"restore · re-point · close"| tx[("users_archive → users · user_restore_grants · activities · bans")]
+  op -->|"live User ban"| banned["restored · no session"]
+  op -->|"session · retire anon"| cookie[/"auth cookies"/]
+  page -->|"resend"| resendFn["handleResendRestoreCode"] -->|"rotate · send"| mail{{"EmailService"}}`
+
 const authFlows: FeatureFlow[] = [
 	{
 		key: 'create-account',
@@ -298,6 +323,62 @@ const authFlows: FeatureFlow[] = [
 		],
 		mailpit: true,
 	},
+	{
+		key: 'remove-account',
+		name: 'Remove account',
+		routes: ['/settings'],
+		serverFunctions: ['handleRemoveUser'],
+		ops: ['removeUser'],
+		models: [
+			'users',
+			'users_archive',
+			'sessions',
+			'sessions_archive',
+			'email_verifications',
+			'email_verifications_archive',
+			'email_change_recoveries',
+			'email_change_recoveries_archive',
+			'activities',
+			'bans',
+			'user_restore_grants',
+		],
+		charts: [{source: removeAccountChart}],
+		notes: [
+			'Requires sudo. The transaction archives the User and inserts the current restore grant plus the anchor grant when the anchor is live.',
+			'Codes are hashed before the transaction. Notices are best-effort after commit; a send failure never fails the removal.',
+			'The request leaves with a fresh Anon. A concurrent removal is a no-op success.',
+		],
+		mailpit: true,
+	},
+	{
+		key: 'reactivate-account',
+		name: 'Reactivate user',
+		routes: ['/reactivate-account/$grantId'],
+		serverFunctions: ['handleRestoreUser', 'handleResendRestoreCode'],
+		ops: ['restoreUser', 'resendRestoreCode'],
+		models: [
+			'user_restore_grants',
+			'users',
+			'users_archive',
+			'activities',
+			'bans',
+			'email_change_recoveries',
+			'email_change_recoveries_archive',
+			'sessions',
+			'sessions_archive',
+			'anons',
+			'anons_archive',
+		],
+		charts: [{source: restoreUserChart}],
+		notes: [
+			'The page is signed out only and takes the grant id from the path and the code; the email is never shown or requested.',
+			'Wrong codes charge IP and credential, never the User. Unknown grants get a generic failure; terminal states are link expired and already reactivated.',
+			'A live User ban reactivates the User but withholds the session. Otherwise the reactivation mints a session, retires the Anon, and sets the auth cookies.',
+			'Resend rotates the code and restarts its two-hour clock without extending the 15-day window.',
+			'A CURRENT grant re-arms a live archived anchor and sends it a fresh code; an ANCHOR grant returns the User to the old address and clears the anchor.',
+		],
+		mailpit: true,
+	},
 ]
 
 const references = [
@@ -363,6 +444,55 @@ function EmailChangeRecoverySection() {
 					If more than one active anchor shares the address, recovery and resend send nothing
 					instead of guessing which account a code belongs to. Support resolves the account by other
 					means.
+				</PanelRow>
+			</PanelList>
+		</PanelSection>
+	)
+}
+
+/** Account removal and the signed-out reactivation path, split out like the email-change section. */
+function RemovalRecoverySection() {
+	return (
+		<PanelSection id="auth-removal-recovery" title="Removal recovery">
+			<Prose>
+				Removal is immediate: the same transaction archives the User and inserts a restore grant for
+				the current address, plus one for the recovery anchor when it was live. The stored window is
+				{RESTORE_WINDOW} from removal; resending a code never extends it.
+			</Prose>
+			<PanelList>
+				<PanelRow label="grants">
+					The current address always gets a grant; the recovery anchor gets one only when it was
+					live at removal. Each row owns its own UUID, code, send floor, and stored deadline; the
+					UUID is the page handle, so the reactivation page never asks for or displays an email.
+					There is no archive twin: a grant is an expiring capability, closed rows stay for the
+					link’s terminal state, and the permanent record is the user archive plus the removal
+					activity.
+				</PanelRow>
+				<PanelRow label="code">
+					{RESTORE_CODE_LENGTH} digits, valid {RESTORE_CODE_EXPIRATION}, Argon2id hashed, and
+					single-use. There is no attempt counter: the auth attempt allowance bounds hashing and
+					every guess is an activity. Resend rotates after {RESTORE_RESEND_FLOOR}, charges the
+					allowance, carries weight 0, and never extends the window.
+				</PanelRow>
+				<PanelRow label="reactivate">
+					The signed-out page takes the grant id and the code. A successful transaction locks the
+					grant group, re-inserts the User with the archived id and creation time, the grant email,
+					no password, and generation 0; re-points activities and bans; restores any app models that
+					opt in, keyed by <InlineCode>usersArchiveId</InlineCode>; re-arms the anchor only through
+					CURRENT; then closes every grant in the group. The group lock serializes CURRENT and
+					ANCHOR grants. A taken address rolls the whole transaction back.
+				</PanelRow>
+				<PanelRow label="session">
+					After commit, a live User ban keeps the User reactivated but withholds the session.
+					Otherwise the reactivation mints a new session and access token with the sudo lease,
+					retires the Anon, and sets the auth cookies; the client clears its identity cache and
+					redirects.
+				</PanelRow>
+				<PanelRow label="limits">
+					Pre-check bans for the client IP, the Anon, and the grant email, then charge the auth
+					attempt allowance (12 credential / 60 network per 10 minutes) with no known-network
+					escape. A wrong code charges IP and credential, never the User. The details live in{' '}
+					<PanelLink panel="abuse">Rate limits & bans</PanelLink>.
 				</PanelRow>
 			</PanelList>
 		</PanelSection>
@@ -461,6 +591,8 @@ export function AuthPanel() {
 			</PanelSection>
 
 			<EmailChangeRecoverySection />
+
+			<RemovalRecoverySection />
 
 			<PanelSection id="auth-flows" title="Flows">
 				<Prose>
@@ -590,7 +722,8 @@ export function AuthPanel() {
 					</PanelRow>
 					<PanelRow label="remove account">
 						Requires sudo. Archives the User; sessions and email verifications archive with it, and
-						activities and bans re-point to the user archive. The request leaves with a fresh Anon.
+						activities and bans re-point to the user archive. The same transaction inserts the
+						current restore grant and a live anchor grant. The request leaves with a fresh Anon.
 					</PanelRow>
 					<PanelRow label="repeat removal">
 						A concurrent removal is treated as success; the desired end state is already true.

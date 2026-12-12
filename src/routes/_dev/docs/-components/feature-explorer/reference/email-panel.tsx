@@ -1,3 +1,5 @@
+import {RESTORE_CODE_EXPIRATION, RESTORE_WINDOW} from '#/db/models/user-restore-grants/consts.ts'
+
 import {localServices} from '../../../-utils/local-services.ts'
 import {CommandBlock} from '../../code-block.tsx'
 import {PanelLink, PanelReferences} from '../../doc-links.tsx'
@@ -61,6 +63,15 @@ export function EmailPanel() {
 						a send failure leaves the anchor resendable and never fails the change. The old-address
 						notice no longer offers passcode recovery.
 					</PanelRow>
+					<PanelRow label="Removal mail" labelVariant="text">
+						Removal sends the current address a notice with a typed{' '}
+						<InlineCode>/reactivate-account/&lt;grant-id&gt;</InlineCode> address, an 8-digit
+						reactivation code valid {RESTORE_CODE_EXPIRATION}, and the {RESTORE_WINDOW} grace
+						period; a live anchor gets its own notice. Both are best-effort after commit. A resend
+						sends the same notice with a rotated code and never extends the window. A CURRENT
+						restore with a live anchor sends the anchor its email-change recovery code after the
+						restore commits.
+					</PanelRow>
 				</PanelList>
 			</PanelSection>
 
@@ -79,9 +90,10 @@ export function EmailPanel() {
 						fresh one.
 					</PanelRow>
 					<PanelRow label="Notifications" labelVariant="text">
-						Sign-in, password-change, email-change, email-change recovery, and session-reuse
-						notices. Send them best-effort after commit; failures are logged and never fail the op.
-						Recovery codes are hashed at rest and never appear in a notice or an activity.
+						Sign-in, password-change, email-change, email-change recovery, account removal, and
+						session-reuse notices. Send them best-effort after commit; failures are logged and never
+						fail the op. Codes are hashed at rest: the plaintext travels only in its code email,
+						never in a security-detail notice or an activity.
 					</PanelRow>
 					<PanelRow label="No outbox" labelVariant="text">
 						Notifications are not persisted or retried. Codes are hashed, and bodies or tokens never
@@ -106,6 +118,11 @@ export function EmailPanel() {
 					tokens. Inter is declared but not loaded; the system stack is the real fallback.
 				</Prose>
 				<Prose>
+					The removal notice is <InlineCode>account-removal-notice.tsx</InlineCode>, built on the
+					security-notification layout with current and anchor variants; a CURRENT restore with a
+					live anchor reuses the email-change recovery-code template for the fresh anchor code.
+				</Prose>
+				<Prose>
 					The wordmark URL is built from <InlineCode>APP_URL</InlineCode> plus the{' '}
 					<InlineCode>wordmarkPath</InlineCode> constant in the layout. Rebranding replaces the
 					asset and updates that constant. Preview values live in{' '}
@@ -126,8 +143,8 @@ export function EmailPanel() {
 				</Prose>
 				<PanelList>
 					<PanelRow label="No links" labelVariant="text">
-						Verification codes, security details, and the no-account sign-up address are plain
-						content. The address is shown as text, not a link.
+						Verification codes, security details, the no-account sign-up address, and the removal
+						reactivation address are plain content. Addresses are shown as text, not links.
 					</PanelRow>
 					<PanelRow label="Light-only" labelVariant="text">
 						<InlineCode>color-scheme</InlineCode> and{' '}

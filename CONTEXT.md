@@ -47,6 +47,20 @@ Verify-before-create: a six-digit passcode authorizes User creation, so every Us
 The email address an account had before its first forward email change, held for a 15-day recovery window. A signed-out 8-digit code sent to that address restores it. One active anchor per User; a revert clears it instead of arming another.
 _Avoid_: Backup email, recovery email
 
+**Reactivation**:
+The user-facing action that restores a removed account. User copy says reactivate, reactivation code, and reactivation link; code and data names say restore (`restoreUser`, `user_restore_grants`, `RestoreGrant`). The public route is `/reactivate-account/$grantId`. Distinct from the email-change recovery flow.
+
+**Removal recovery**:
+The 15-day grace period after account removal in which the owner can reactivate the account with a reactivation code. The current address always gets a restore grant; the recovery anchor gets one only when it was live at removal. The window is absolute from removal, and resending a code never extends it.
+_Avoid_: Undelete
+
+**Restore grant**:
+An expiring capability for one address a removal notice went to: the current address, or the recovery anchor that was live at removal. Its random UUID is the public page handle, so the reactivation page never asks for or displays the email.
+_Avoid_: Restore channel, recovery channel, restore link
+
+**Restore code**:
+The eight-digit, two-hour code that authorizes a restore from one restore grant. It is Argon2-hashed, single-use, and rotated by resend. User copy calls it the reactivation code; code names say Restore. Distinct from the email-change recovery code.
+
 **Static image**:
 A committed raster image imported with `?responsive` and emitted as AVIF variants at build time. Shared images live in `src/assets/images/<domain>`; private ones live in `-images` beside their owner.
 _Avoid_: Image asset

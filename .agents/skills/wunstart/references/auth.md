@@ -8,6 +8,12 @@ Strategy, rotation, eviction posture, email-service and sudo-lease invariants ar
 
 The read-only email lookup is the sudo-only exception: Settings renders it without paying a session lookup (the wunshot auth contract owns the lease rationale). The password-change and email-change drawers both default `signOutAllSessions` on; clearing it keeps the other sessions, and a first-time password set leaves sessions live.
 
+## Account removal and restore
+
+Removal is immediate and sudo-gated. `removeUser` archives the User and inserts a current restore grant, plus an anchor grant only when the recovery anchor was live at removal. Each grant stores its own code hash, code expiry, send floor, and fixed 15-day window. Both codes are hashed before the transaction; the notices are best-effort after commit, and the request leaves with a fresh Anon token.
+
+The signed-out page is `/reactivate-account/$grantId` under `_auth-gateway`. It takes only the grant id and the eight-digit code: the email is never shown or requested. `handleRestoreUser` and `handleResendRestoreCode` use `rateLimit` + `requireAnon`; the restore handler passes `emailLayer` because a CURRENT restore with a live anchor sends the old address a fresh email-change recovery code after commit. A successful restore locks the grant group by `usersArchiveId`, finds the target by id, re-checks the code generation and flags, re-inserts the User with the archived id and creation time, the grant email, no password, and generation 0; re-points activities and bans; re-arms the anchor only through CURRENT; and closes every grant in the group. A live User ban restores the User but withholds the session. Otherwise the restore mints a session, retires the Anon, sets the auth cookies, and the client clears its identity cache before redirecting.
+
 ## Sessions list, no per-session revoke
 
 Settings page lists sessions with device + geolocation context — formatted op-side, so the page never imports `#/email/…` itself (`email-layer-allowlist` would block it). Eviction UI is `signOutAll` only. Linted by `wunstart/no-single-session-revoke`.
