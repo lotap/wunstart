@@ -11,6 +11,7 @@ import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
@@ -63,7 +64,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: RECOVERY_GENERIC_FAILURE_MESSAGE,
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,

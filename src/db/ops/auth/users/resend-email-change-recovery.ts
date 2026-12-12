@@ -5,6 +5,7 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
@@ -15,7 +16,6 @@ import {EmailCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {sendEmailChangeRecoveryCode} from './_email-change-notifications.ts'
 import {retireExpiredRecoveryAnchors} from './_email-change-recovery.ts'
-import {RECOVERY_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
 
 /**
  * Sends a fresh 8-digit code to the anchor for one address.
@@ -46,7 +46,7 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: RECOVERY_GENERIC_FAILURE_MESSAGE,
+			message: formatBanRetryWait(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
