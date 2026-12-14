@@ -18,10 +18,9 @@ class JwtKeyDerivationError extends Schema.TaggedError<
 >()('JwtKeyDerivationError', {cause: Schema.Defect()}) {}
 
 /**
- * HKDF `info` tag binding a key to one token type: a key derived for one type
- * cannot verify or decrypt another, even if a secret set is shared or
- * misconfigured. The tag is public, so it hardens by separating key spaces, not
- * by protecting the raw secret.
+ * HKDF `info` tag binding a key to one token type, supplied by the verifier
+ * rather than the token: a key derived for one type cannot verify or decrypt
+ * another, even if a secret set is shared or misconfigured.
  *
  * Changing a tag invalidates tokens of that type minted before the change.
  */
@@ -29,9 +28,9 @@ export type TokenPurpose = 'access' | 'refresh' | 'refresh-grace' | 'anon'
 
 /**
  * Derives a token’s key from the configured secret instead of using the secret
- * directly. That keeps a leaked key from revealing the secret, and the salt and
- * purpose keep it from being used on any other token or token type, even if
- * two types share a secret.
+ * directly. That keeps a leaked key from revealing the secret. The salt makes
+ * each token’s key unique, so a leaked key does not work on other tokens. The
+ * purpose is part of the derivation; see {@link TokenPurpose}.
  *
  * The derivation doesn’t add randomness, so an attacker can still brute-force a
  * weak secret by re-deriving with the public salt.
