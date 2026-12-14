@@ -5,6 +5,7 @@ import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
@@ -135,7 +136,7 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 			)
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId)),
+		Effect.provide(HashingStub.layer(userHasherKey(userId))),
 	)
 })
 

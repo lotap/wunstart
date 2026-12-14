@@ -6,6 +6,7 @@ import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
@@ -540,7 +541,7 @@ const _refresh = Effect.fn('refresh')(function* ({
 		timezone,
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(session.userId)),
+		Effect.provide(HashingStub.layer(userHasherKey(session.userId))),
 	)
 })
 

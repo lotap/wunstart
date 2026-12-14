@@ -751,6 +751,11 @@ export function AuthPanel() {
 						separate secret set. Each token purpose derives a separate key, so one derived key
 						cannot stand in for another.
 					</PanelRow>
+					<PanelRow label="hashing">
+						Password and passcode hashing runs in AuthHasher.{' '}
+						<PanelLink panel="runtime">Runtime & hashing</PanelLink> owns the shard keys and durable
+						bounds.
+					</PanelRow>
 					<PanelRow label="secrets">
 						Purpose tags do not protect a shared master secret. Production needs a distinct secret
 						set per token purpose, per environment, and per database; the generator is deferred.

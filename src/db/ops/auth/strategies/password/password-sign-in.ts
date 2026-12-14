@@ -11,7 +11,9 @@ import {
 	skipsCredentialAttempt,
 } from '#/db/ops/auth/_attempt-allowance.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {DUMMY_ARGON2_HASH, verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
@@ -34,13 +36,10 @@ import {rehashPassword} from './_rehash-password.ts'
 /**
  * Burn the same Wasm work as a real password check on paths with no hash to
  * verify, keeping sign-in latency uniform for unknown and passwordless emails.
- * Sharded by the caller's anon identity, never the target user's.
+ * Sharded by the caller's network, never the target user's.
  */
-const verifyDummyPassword = (password: string, hasherId: string) =>
-	verifyTarget(DUMMY_ARGON2_HASH, password).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(hasherId)),
-	)
+const verifyDummyPassword = (password: string, ipAddress: string) =>
+	verifyTarget(DUMMY_ARGON2_HASH, password).pipe(withPreAuthHashing(ipAddress))
 
 /**
  * Rehash after sign-in has succeeded, in a runtime of its own: `runOp` tears
@@ -53,7 +52,7 @@ const schedulePasswordRehash = (params: {userId: string; password: string; passw
 	Effect.gen(function* () {
 		const rehash = rehashPassword(params).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide([dbLayer, HashingStub.layer(params.userId)]),
+			Effect.provide([dbLayer, HashingStub.layer(userHasherKey(params.userId))]),
 			Effect.catchCause(() => Effect.logWarning('Failed to rehash the password after sign-in')),
 		)
 
@@ -163,7 +162,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 
 	/** If no user is found, run dummy verification for timing uniformity, then fail */
 	if (!user) {
-		yield* verifyDummyPassword(password, anonTokenPayload.id)
+		yield* verifyDummyPassword(password, ipAddress)
 
 		return yield* opsFailure({
 			failureCause: 'USER_NOT_FOUND',
@@ -177,7 +176,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 	const {id: userId, passwordHash, email: userEmail, sessionGeneration} = user
 
 	if (!passwordHash) {
-		yield* verifyDummyPassword(password, anonTokenPayload.id)
+		yield* verifyDummyPassword(password, ipAddress)
 
 		return yield* opsFailure({
 			failureCause: 'NO_PASSWORD_ON_USER',
@@ -189,7 +188,9 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 	}
 
 	return yield* Effect.gen(function* () {
-		const isPasswordVerified = yield* verifyTarget(passwordHash, password)
+		const isPasswordVerified = yield* verifyTarget(passwordHash, password).pipe(
+			withPreAuthHashing(ipAddress),
+		)
 
 		if (!isPasswordVerified)
 			return yield* opsFailure({
@@ -207,7 +208,10 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		 * Generate the refresh nonce/hash through the AuthHasher DO before the
 		 * transaction opens. Hashing must never run inside a database transaction
 		 */
-		const {nonce, nonceHash} = yield* generateNonce()
+		const {nonce, nonceHash} = yield* generateNonce().pipe(
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide
+			Effect.provide(HashingStub.layer(userHasherKey(userId))),
+		)
 
 		/**
 		 * Wrap the auth processes in a transaction
@@ -316,10 +320,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 			access,
 			logging: {anonId: null, anonsArchiveId: retiredAnon.archiveId, userId},
 		}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId)),
-	)
+	})
 })
 
 export const passwordSignIn = createOpsFn({

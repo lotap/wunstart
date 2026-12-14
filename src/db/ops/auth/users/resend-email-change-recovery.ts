@@ -8,10 +8,10 @@ import {enforceAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
-import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {sendEmailChangeRecoveryCode} from './_email-change-notifications.ts'
@@ -76,15 +76,13 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 
 	const targetUserId = activeAnchors.length === 1 && anchor ? anchor.userId : undefined
 
-	const hasherId = targetUserId ?? anonTokenPayload.id
-
 	return yield* Effect.gen(function* () {
 		/**
 		 * Hash even when no code will be sent, so a guessed address cannot be
 		 * distinguished from an anchor by response timing. The attempt allowance
 		 * above already bounds this work.
 		 */
-		const codeHash = yield* hashTarget(recoveryCode)
+		const codeHash = yield* hashTarget(recoveryCode).pipe(withPreAuthHashing(ipAddress))
 
 		let rotatedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
 
@@ -133,10 +131,7 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 				meta: {codeDelivery: rotatedAnchor ? 'rotated' : 'suppressed'},
 			},
 		}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(hasherId)),
-	)
+	})
 })
 
 export const resendEmailChangeRecovery = createOpsFn({

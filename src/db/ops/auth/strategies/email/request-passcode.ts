@@ -12,8 +12,10 @@ import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and
 import {extractPgCode, extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {ANON_SESSION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
@@ -71,9 +73,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 	refreshToken?: string
 	ipAddress: string
 }) {
-	const hasherId = userId ?? anonTokenPayload?.id
-
-	if (!hasherId)
+	if (!userId && !anonTokenPayload)
 		return yield* opsFailure({
 			failureCause: 'INVALID_PARAMS',
 			message: 'must provide either anonTokenPayload or userId',
@@ -167,7 +167,12 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 
 	return yield* Effect.gen(function* () {
 		/** Hash the passcode using Argon2id */
-		const passcodeHash = yield* hashTarget(code)
+		const passcodeHash = yield* userId
+			? hashTarget(code).pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide
+					Effect.provide(HashingStub.layer(userHasherKey(userId))),
+				)
+			: hashTarget(code).pipe(withPreAuthHashing(ipAddress))
 
 		const verificationInput: Parameters<typeof emailVerificationsQueries.insert>[0] | undefined =
 			registeredAnonId
@@ -344,10 +349,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 			 */
 			logging: {anonId: registeredAnonId, weight: allowRatePerWindow(PASSCODE_SENDS_PER_WINDOW)},
 		}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(hasherId)),
-	)
+	})
 })
 
 export const emailRequestPasscode = createOpsFn({

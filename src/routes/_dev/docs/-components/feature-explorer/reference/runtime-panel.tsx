@@ -36,7 +36,7 @@ const bindings = [
 const hashingFacts = [
 	'Workers allows 10 ms of CPU per request on the free plan; Argon2id needs about 700 ms at the current parameters.',
 	'The AuthHasher Durable Object has a 30 s budget, so one hash costs about 2% of it.',
-	'Per-identity sharding: idFromName(userId ?? anonId) isolates users and anonymous visitors and acts as an implicit rate limit.',
+	'Two namespaced key spaces plus the raw Anon id for the sign-up nonce: authenticated hashing uses user:<userId>; every unauthenticated pre-auth hash uses net:<ipNetwork(ipAddress)>, so a known email cannot target a victim’s shard and clearing cookies does not create new shards.',
 	'Parameters live in _hashing-config.ts: m=65536, t=3, p=1, dkLen=32. A login rehashes when the stored parameters lag.',
 ]
 
@@ -107,7 +107,11 @@ export function RuntimePanel() {
 			<PanelSection id="password-hashing" title="Password hashing">
 				<Prose>
 					Password hashing runs in <InlineCode>AuthHasher</InlineCode>, not in the request Worker.
-					The op asks for a stub, and the layer addresses the user or Anon shard.
+					The op asks for a stub, and the layer addresses the authenticated User shard or the client
+					network shard for pre-auth hashing (<InlineCode>_hasher-key.ts</InlineCode>). Pre-auth
+					hashes pass through <InlineCode>withPreAuthHashing</InlineCode> (
+					<InlineCode>_pre-auth-hasher.ts</InlineCode>) to resolve the network key, and the sign-up
+					session nonce keeps the raw Anon id key.
 				</Prose>
 				<DocBulletList>
 					{hashingFacts.map((fact) => (

@@ -71,6 +71,11 @@ tester.run(
 				errors: [{messageId: 'staticWorkersImport'}],
 			},
 			{
+				code: "import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts';",
+				filename: 'src/middleware/_run-op.server.ts',
+				errors: [{messageId: 'staticWorkersImport'}],
+			},
+			{
 				code: "import refreshDefault from '#/db/ops/auth/refresh.ts';",
 				filename: 'src/middleware/verify-auth.ts',
 				errors: [{messageId: 'staticWorkersImport'}],

@@ -2,8 +2,8 @@ import {DateTime, Effect} from 'effect'
 
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
-import {HashingStub} from '#/db/ops/service-bindings.ts'
 import type {RestoreGrantCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {sendAccountRemovalNotice} from './_account-removal-notifications.ts'
@@ -50,7 +50,7 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 		})
 
 		/** Hash even when the grant is unknown, so timing does not reveal existence */
-		const nextRestoreCode = yield* generateRestoreCode()
+		const nextRestoreCode = yield* generateRestoreCode().pipe(withPreAuthHashing(ipAddress))
 
 		let sent: {
 			grantId: string
@@ -109,10 +109,7 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 				meta: {codeDelivery: sent ? 'rotated' : 'suppressed'},
 			},
 		}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(anonTokenPayload.id)),
-	)
+	})
 })
 
 export const resendRestoreCode = createOpsFn({

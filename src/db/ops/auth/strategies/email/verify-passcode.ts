@@ -127,6 +127,7 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 		const verification = yield* verify({
 			email,
 			passcode,
+			ipAddress,
 			anonId,
 			anonRegistered: anonTokenPayload.registered,
 		})
@@ -145,6 +146,7 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 	const verification = yield* verify({
 		email,
 		passcode,
+		ipAddress,
 		anonId,
 		anonRegistered: anonTokenPayload.registered,
 	})

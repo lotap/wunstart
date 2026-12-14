@@ -9,7 +9,9 @@ import * as usersCascades from '#/db/models/users/cascades.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb, retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {createSession} from '#/db/ops/auth/sessions/_create-session.ts'
@@ -75,7 +77,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 		})
 
 		if (!grant) {
-			yield* verifyDummyRecoveryCode(code, anonTokenPayload.id)
+			yield* verifyDummyRecoveryCode(code, ipAddress)
 
 			return yield* opsFailure({
 				failureCause: 'RESTORE_GRANT_NOT_FOUND',
@@ -96,7 +98,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 			})
 
 		if (!grant.isWindowActive) {
-			yield* verifyDummyRecoveryCode(code, anonTokenPayload.id)
+			yield* verifyDummyRecoveryCode(code, ipAddress)
 
 			return yield* createOpsFailure(RestoreLinkExpiredError)({
 				failureCause: 'RESTORE_GRANT_LINK_EXPIRED',
@@ -116,7 +118,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				message: RESTORE_CODE_EXPIRED_MESSAGE,
 			})
 
-		const isValid = yield* verifyTarget(grant.codeHash, code)
+		const isValid = yield* verifyTarget(grant.codeHash, code).pipe(withPreAuthHashing(ipAddress))
 
 		if (!isValid)
 			return yield* opsFailure({
@@ -143,7 +145,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 
 						if (!anchor) return null
 
-						return yield* generateRestoreCode()
+						return yield* generateRestoreCode().pipe(withPreAuthHashing(ipAddress))
 					})
 				: null
 
@@ -286,7 +288,10 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 			const now = yield* DateTime.now
 
 			/** The nonce hash is Argon2 work, so it runs before the session transaction */
-			const {nonce, nonceHash} = yield* generateNonce()
+			const {nonce, nonceHash} = yield* generateNonce().pipe(
+				// oxlint-disable-next-line effecttsgo/strict-effect-provide
+				Effect.provide(HashingStub.layer(userHasherKey(restored.restoredUser.id))),
+			)
 
 			sessionResult = yield* db
 				.transaction((tx) =>
@@ -367,10 +372,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 						},
 					},
 		}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(anonTokenPayload.id)),
-	)
+	})
 })
 
 export const restoreUser = createOpsFn({

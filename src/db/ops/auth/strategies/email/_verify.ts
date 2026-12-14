@@ -4,7 +4,9 @@ import * as emailVerificationsCascades from '#/db/models/email-verifications/cas
 import * as emailVerificationsQueries from '#/db/models/email-verifications/queries.ts'
 import {isTransientPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryRollbackSafeDb, retryTransientDb} from '#/db/ops/_retry.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 
@@ -40,12 +42,12 @@ const retireWithPasscode = (input: {id: string; passcodeHash: string}) =>
  * data is returned for the caller to burn
  */
 export const verify = Effect.fn('emailVerify')(function* (
-	input: {email: string; passcode: string} & (
+	input: {email: string; passcode: string; ipAddress: string} & (
 		| {anonId: string; userId?: null; anonRegistered: boolean}
 		| {anonId?: null; userId: string}
 	),
 ) {
-	const {email, passcode, anonId, userId} = input
+	const {email, passcode, anonId, userId, ipAddress} = input
 
 	/**
 	 * The activities `anonId` column is a FK to anons.id, and only registered anons
@@ -128,7 +130,12 @@ export const verify = Effect.fn('emailVerify')(function* (
 
 	return yield* Effect.gen(function* () {
 		/** Compare the passcode with the hash read by the select; the reservation above already counts this attempt */
-		const isValid = yield* verifyTarget(passcodeHash, passcode)
+		const isValid = yield* userId
+			? verifyTarget(passcodeHash, passcode).pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide
+					Effect.provide(HashingStub.layer(userHasherKey(userId))),
+				)
+			: verifyTarget(passcodeHash, passcode).pipe(withPreAuthHashing(ipAddress))
 
 		if (!isValid) {
 			/**
@@ -165,8 +172,5 @@ export const verify = Effect.fn('emailVerify')(function* (
 		}
 
 		return {id, passcodeHash}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId ?? anonId)),
-	)
+	})
 })

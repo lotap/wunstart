@@ -2,7 +2,7 @@ import {Effect} from 'effect'
 
 import * as recoveriesCascades from '#/db/models/email-change-recoveries/cascades.ts'
 import {DUMMY_ARGON2_HASH, verifyTarget} from '#/db/ops/auth/_hashing.ts'
-import {HashingStub} from '#/db/ops/service-bindings.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 
 /**
  * Retires expired anchors for one address. Called on recovery and resend
@@ -23,8 +23,5 @@ export const retireExpiredRecoveryAnchors = (anchorEmail: string) =>
  * anchor or no code to check, so response timing does not reveal whether the
  * address is in a recovery window.
  */
-export const verifyDummyRecoveryCode = (code: string, hasherId: string) =>
-	verifyTarget(DUMMY_ARGON2_HASH, code).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(hasherId)),
-	)
+export const verifyDummyRecoveryCode = (code: string, ipAddress: string) =>
+	verifyTarget(DUMMY_ARGON2_HASH, code).pipe(withPreAuthHashing(ipAddress))

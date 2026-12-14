@@ -5,6 +5,7 @@ import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
@@ -73,7 +74,7 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 	 * hash, so a wrong code is already counted when the failure is raised; a verified
 	 * code proceeds to the authoritative transaction, which burns the row
 	 */
-	const verification = yield* verify({email: userEmail, passcode, userId})
+	const verification = yield* verify({email: userEmail, passcode, userId, ipAddress})
 
 	const db = yield* DB
 
@@ -112,7 +113,7 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 				return {...tokenData, sudoExpiresAt}
 			}).pipe(
 				// oxlint-disable-next-line effecttsgo/strict-effect-provide
-				Effect.provide(HashingStub.layer(userId)),
+				Effect.provide(HashingStub.layer(userHasherKey(userId))),
 			),
 		)
 		.pipe(

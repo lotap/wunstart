@@ -2,6 +2,7 @@ import {DateTime, Effect} from 'effect'
 
 import {DB} from '#/db/index.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
@@ -148,6 +149,6 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 		}
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId)),
+		Effect.provide(HashingStub.layer(userHasherKey(userId))),
 	)
 })

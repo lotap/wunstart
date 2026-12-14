@@ -13,12 +13,12 @@ import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error
 import {enforceAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {opsFailure, type OpsFailureFields} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
-import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailChangeRecoveryCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {sendEmailChangeConfirmation} from './_email-change-notifications.ts'
@@ -112,7 +112,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	const [anchor] = activeAnchors
 
 	if (activeAnchors.length !== 1 || !anchor) {
-		yield* verifyDummyRecoveryCode(code, anonTokenPayload.id)
+		yield* verifyDummyRecoveryCode(code, ipAddress)
 
 		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
 
@@ -123,7 +123,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	}
 
 	if (!anchor.isCodeActive) {
-		yield* verifyDummyRecoveryCode(code, anchor.userId)
+		yield* verifyDummyRecoveryCode(code, ipAddress)
 
 		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
 
@@ -146,7 +146,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	})
 
 	if (!reservation) {
-		yield* verifyDummyRecoveryCode(code, anchor.userId)
+		yield* verifyDummyRecoveryCode(code, ipAddress)
 
 		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
 
@@ -157,10 +157,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 		})
 	}
 
-	const isValid = yield* verifyTarget(anchor.codeHash, code).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(anchor.userId)),
-	)
+	const isValid = yield* verifyTarget(anchor.codeHash, code).pipe(withPreAuthHashing(ipAddress))
 
 	if (!isValid) {
 		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)

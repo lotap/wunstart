@@ -6,6 +6,7 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
@@ -76,7 +77,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 	 * and fail here; only a verified code proceeds to the authoritative transaction.
 	 * The row is keyed by the NEW email + userId, proving control of the new address
 	 */
-	const verification = yield* verify({email: newEmail, passcode, userId})
+	const verification = yield* verify({email: newEmail, passcode, userId, ipAddress})
 
 	const signOutAll = signOutAllSessions !== false
 
@@ -267,7 +268,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 		}
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId)),
+		Effect.provide(HashingStub.layer(userHasherKey(userId))),
 	)
 })
 

@@ -8,6 +8,7 @@ import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 
@@ -166,7 +167,7 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 		return {anonToken}
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId)),
+		Effect.provide(HashingStub.layer(userHasherKey(userId))),
 	)
 })
 
