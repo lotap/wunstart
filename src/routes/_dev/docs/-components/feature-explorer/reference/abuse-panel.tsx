@@ -315,8 +315,8 @@ export function AbusePanel() {
 						the identity on the row; a shared NAT, and on a signed-in send the account itself, can
 						be banned. The first ban is one minute; a refusal while it is active carries its full
 						weight and extends it, and the 429 carries the remaining wait for the caller’s network
-						or identity ban; a credential-only refusal is generic. A refusal inside the reset window
-						(<InlineCode>resetFromExpiringByEmail</InlineCode> in{' '}
+						or identity ban; a credential-only refusal is generic. A refusal inside the rotation
+						window (<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
 						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>) mails nothing,
 						carries no weight, and reports <InlineCode>TOO_SOON_SINCE_LAST_RESET</InlineCode>.
 					</PanelRow>

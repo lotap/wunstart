@@ -14,6 +14,13 @@ export const tableName = 'email_verifications'
 const baseCols = {
 	anonId: uuid().references(() => anons.id),
 	userId: uuid().references(() => users.id),
+	/**
+	 * Wrong guesses recorded against this row's passcode generation. A resend
+	 * rotates the passcode and starts a new per-code budget; the cross-code
+	 * bounds are the failure weight recorded in `activities` and, for
+	 * unauthenticated presentations, the auth attempt allowance in
+	 * `auth_attempts`. Archived rows keep their final value.
+	 */
 	attempts: smallint().notNull().default(0),
 	email: varchar({length: 254}).notNull(),
 }

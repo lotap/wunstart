@@ -244,7 +244,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		const [data] = yield* emailVerificationsQueries.insert(verificationInput).pipe(
 			Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
 				if (extractPgError(drizzleError) === 'UniqueViolation')
-					return emailVerificationsQueries.resetFromExpiringByEmail(verificationInput)
+					return emailVerificationsQueries.rotateExpiringCodeByEmail(verificationInput)
 
 				return Effect.fail(drizzleError)
 			}),

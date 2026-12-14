@@ -140,7 +140,14 @@ export const incrementAttempts = createPreparedQuery({
 			.prepare(`${labelPrefix}_increment_attempts`),
 })
 
-export const resetFromExpiringByEmail = createPreparedQuery({
+/**
+ * Rotates the passcode for a row old enough to resend and starts a new per-code
+ * attempt budget. The reset is intentional: this counter bounds one code
+ * generation, while failure weight bounds guesses across codes for every flow
+ * and, for unauthenticated presentations, `_attempt-allowance.ts` bounds them
+ * before the hash. Neither is touched here.
+ */
+export const rotateExpiringCodeByEmail = createPreparedQuery({
 	vSchema: V.Insert,
 	stmtFn: (qx) =>
 		qx
@@ -157,14 +164,14 @@ export const resetFromExpiringByEmail = createPreparedQuery({
 						and(isNotNull(anonId), eq(anonId, sql.placeholder('anonId'))),
 						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),
 					),
-					// Reset window: the row must be at least a minute old. A row minted less
-					// than a minute ago still expires past this threshold, so it fails the
-					// comparison and the re-request is refused instead of resetting.
+					// Rotation window: the row must be at least a minute old. A row minted
+					// less than a minute ago still expires past this threshold, so it fails
+					// the comparison and the re-request is refused instead of rotating.
 					sql`${expiresAt} < now() + ${resendFloor}`,
 				),
 			)
 			.returning({id, expiresAt, resendAvailableAt: sql<Date>`${expiresAt} - ${resendFloor}`})
-			.prepare(`${labelPrefix}_reset_from_expiring_by_email`),
+			.prepare(`${labelPrefix}_rotate_expiring_code_by_email`),
 })
 
 /// DELETE ///

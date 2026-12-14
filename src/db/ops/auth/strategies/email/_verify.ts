@@ -13,7 +13,7 @@ import {
 	TOO_MANY_PASSCODE_ATTEMPTS_MESSAGE,
 	WRONG_PASSCODE_MESSAGE,
 } from './_messages.ts'
-import {PASSCODE_MAX_ATTEMPTS} from './consts.ts'
+import {PASSCODE_MAX_ATTEMPTS_PER_CODE} from './consts.ts'
 
 const retireWithPasscode = (input: {id: string; passcodeHash: string}) =>
 	emailVerificationsCascades.archiveWithPasscode(input).pipe(
@@ -73,11 +73,15 @@ export const verify = Effect.fn('emailVerify')(function* (
 	const {id, attempts, passcodeHash} = verification
 
 	/** Check if already at max attempts */
-	if (attempts >= PASSCODE_MAX_ATTEMPTS) {
+	if (attempts >= PASSCODE_MAX_ATTEMPTS_PER_CODE) {
 		/**
-		 * Retire the dead row, guarded by its passcode hash so a concurrent new-code
-		 * reset cannot be clobbered. This runs in its own transaction and no caller
-		 * transaction is open at this point. Absence is not an error
+		 * Retire the exhausted row so a resend can mint a new code, guarded by its
+		 * passcode hash so a concurrent rotation cannot be clobbered. The new code
+		 * gets a fresh per-code counter, not a fresh cross-code budget: this failure
+		 * carries ban weight and, for an unauthenticated presentation, the attempt
+		 * already counted against the auth attempt allowance before the hash. Runs
+		 * in its own transaction; no caller transaction is open here, and absence is
+		 * not an error.
 		 */
 		yield* retireWithPasscode({id, passcodeHash})
 
@@ -104,7 +108,7 @@ export const verify = Effect.fn('emailVerify')(function* (
 			...input,
 			id,
 			passcodeHash,
-			maxAttempts: PASSCODE_MAX_ATTEMPTS,
+			maxAttempts: PASSCODE_MAX_ATTEMPTS_PER_CODE,
 		})
 		.pipe(retryRollbackSafeDb)
 
@@ -131,11 +135,12 @@ export const verify = Effect.fn('emailVerify')(function* (
 			 * The cap applies only to a mismatch: a correct submission succeeds even
 			 * when its reservation consumed the last allowed attempt
 			 */
-			if (incrementedRow.attempts >= PASSCODE_MAX_ATTEMPTS) {
+			if (incrementedRow.attempts >= PASSCODE_MAX_ATTEMPTS_PER_CODE) {
 				/**
 				 * Last allowed attempt used. Retire the dead row, guarded by its passcode hash
-				 * so a concurrent reset cannot be clobbered. A concurrent correct submission
-				 * may have burned it first, so its absence is not an error
+				 * so a concurrent rotation cannot be clobbered; a concurrent correct submission
+				 * may have burned it first, so absence is not an error. The retirement and
+				 * per-code budget rationale are in the pre-check above.
 				 */
 				yield* retireWithPasscode({id, passcodeHash})
 

@@ -43,9 +43,11 @@ export function EmailPanel() {
 					</PanelRow>
 					<PanelRow label="Resend" labelVariant="text">
 						A re-request replaces the active row once the current code is about a minute old (
-						<InlineCode>resetFromExpiringByEmail</InlineCode> in{' '}
-						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>). There is no
-						cross-identity per-email cap; the passcode send ceiling and ban scopes live in{' '}
+						<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
+						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>). The attempt
+						counter is per code and starts fresh with the new passcode by design; cross-code
+						guessing is bounded by the credential and network auth attempt allowance and by failure
+						weight, not this counter. The send ceiling and ban scopes live in{' '}
 						<PanelLink panel="abuse">Rate limits & bans</PanelLink>.
 					</PanelRow>
 					<PanelRow label="Deliverable mail" labelVariant="text">

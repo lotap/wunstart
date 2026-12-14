@@ -21,7 +21,7 @@ import {
 } from '#/db/models/user-restore-grants/consts.ts'
 import {ANON_COOKIE_WEEKS} from '#/db/ops/auth/anons/consts.ts'
 import {REFRESH_GRACE_SECONDS} from '#/db/ops/auth/sessions/consts.ts'
-import {PASSCODE_MAX_ATTEMPTS} from '#/db/ops/auth/strategies/email/consts.ts'
+import {PASSCODE_MAX_ATTEMPTS_PER_CODE} from '#/db/ops/auth/strategies/email/consts.ts'
 import {ACCESS_TOKEN_EXPIRATION_MILLISECONDS} from '#/db/ops/auth/tokens/consts.ts'
 
 import {PanelLink, PanelReferences} from '../../doc-links.tsx'
@@ -569,10 +569,10 @@ export function AuthPanel() {
 						<PanelLink panel="email">Email</PanelLink> for the resend gate.
 					</PanelRow>
 					<PanelRow label="attempts">
-						{PASSCODE_MAX_ATTEMPTS} wrong codes retire the row (
-						<InlineCode>PASSCODE_MAX_ATTEMPTS</InlineCode> in{' '}
-						<InlineCode>src/db/ops/auth/strategies/email/consts.ts</InlineCode>). The next request
-						mints a fresh one.
+						{PASSCODE_MAX_ATTEMPTS_PER_CODE} wrong codes retire the row (
+						<InlineCode>PASSCODE_MAX_ATTEMPTS_PER_CODE</InlineCode> in{' '}
+						<InlineCode>src/db/ops/auth/strategies/email/consts.ts</InlineCode>). The counter is
+						scoped to one code generation; the next request mints a fresh row.
 					</PanelRow>
 					<PanelRow label="storage">
 						Only the Argon2id hash is stored. A send failure archives the row immediately, so a
