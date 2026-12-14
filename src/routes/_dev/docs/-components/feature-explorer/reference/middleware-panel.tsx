@@ -181,8 +181,12 @@ export function MiddlewarePanel() {
 
 			<PanelSection id="middleware-guards" title="Guards">
 				<Prose>
-					Guards read the already-verified context. They do not re-verify tokens or handle the
-					degraded state.
+					Every server function includes one of these guards. The guardless exception is{' '}
+					<InlineCode>handleVerifyAuth</InlineCode>, the session probe that accepts signed-in and
+					Anon callers; it carries a disable comment on its declaration with the reason. A public
+					flow that only serves Anons still uses <InlineCode>requireAnon</InlineCode> or{' '}
+					<InlineCode>requireAnonRegistered</InlineCode>; public does not mean guardless. Guards
+					read the already-verified context; they do not re-verify tokens.
 				</Prose>
 				<PanelList>
 					{guards.map((guard) => (

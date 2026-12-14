@@ -3,6 +3,7 @@ import {RuleTester} from 'oxlint/plugins-dev'
 import {emailLayerAllowlistRule} from './email-layer-allowlist.ts'
 import {noSingleSessionRevokeRule} from './no-single-session-revoke.ts'
 import {noStaticWorkersImportInMiddlewareRule} from './no-static-workers-import-in-middleware.ts'
+import {serverFnGuardRule} from './server-fn-guard.ts'
 
 const tester = new RuleTester({languageOptions: {parserOptions: {lang: 'ts'}}})
 
@@ -221,6 +222,160 @@ tester.run('wunstart/email-layer-allowlist', emailLayerAllowlistRule, {
 			code: "const m = await import('#/email/layer.ts');",
 			filename: 'src/routes/settings.tsx',
 			errors: [{messageId: 'emailLayerOutsideAllowlist'}],
+		},
+	],
+})
+
+tester.run('wunstart/server-fn-guard', serverFnGuardRule, {
+	valid: [
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAuth} from '#/middleware/require-auth.ts'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([requireAuth])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAnon} from '#/middleware/require-anon.ts'
+				export const handlePost = createServerFn({method: 'POST'})
+					.middleware([requireAnon])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAnonRegistered} from '#/middleware/require-anon-registered.ts'
+				export const handleVerify = createServerFn({method: 'POST'})
+					.middleware([requireAnonRegistered])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {rateLimit} from '#/middleware/rate-limit.ts'
+				import {requireAuth} from '#/middleware/require-auth.ts'
+				export const handlePost = createServerFn({method: 'POST'})
+					.middleware([rateLimit, requireAuth])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {rateLimit} from '#/middleware/rate-limit.ts'
+				import {requireAuth} from '#/middleware/require-auth.ts'
+				export const handlePost = createServerFn({method: 'POST'})
+					.middleware([rateLimit])
+					.middleware([requireAuth])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn as makeServerFn} from '@tanstack/react-start'
+				import {requireAuth as signedIn} from '#/middleware/require-auth.ts'
+				export const handleGet = makeServerFn({method: 'GET'})
+					.middleware([signedIn])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAuth} from '#/middleware/require-auth.ts'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([requireAuth, ...extra])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import * as guards from '#/middleware/guards.ts'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([guards.requireAuth])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {buildThing} from '#/lib/build.ts'
+				export const notAServerFn = buildThing({method: 'GET'})
+					.middleware([rateLimit])
+					.handler(async () => null)
+			`,
+		},
+	],
+	invalid: [
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				export const handleGet = createServerFn({method: 'GET'})
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {rateLimit} from '#/middleware/rate-limit.ts'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([rateLimit])
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([])
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware(middlewareList)
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'uninspectableGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([...guards])
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'uninspectableGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn as makeServerFn} from '@tanstack/react-start'
+				export const handleGet = makeServerFn({method: 'GET'})
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {rateLimit} from '#/middleware/rate-limit.ts'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([rateLimit])
+					.middleware([])
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
 		},
 	],
 })
