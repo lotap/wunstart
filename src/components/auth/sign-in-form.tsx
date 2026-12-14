@@ -26,6 +26,7 @@ import {PasscodeForm} from './_passcode-form.tsx'
 import {safeRedirectTarget} from './_safe-redirect.ts'
 import {clearIdentityCache} from './identity-cache.ts'
 import {SIGN_IN_FORM_STATE_KEY} from './sign-in-form-storage.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 const LinkToSignUp = () => (
 	<Link to="/sign-up" className="mt-10 font-bold text-muted-foreground hover:underline">
@@ -204,6 +205,7 @@ export function SignInForm() {
 									label="Continue"
 									changeLabelWhileSubmitting={branch === 'password'}
 									labelWhileSubmitting="Authenticating"
+									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
 								/>
 							</FieldGroup>
 
@@ -245,6 +247,7 @@ export function SignInForm() {
 									label="Send a passcode"
 									changeLabelWhileSubmitting={branch === 'passcode-send'}
 									labelWhileSubmitting="Sending code"
+									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
 								/>
 
 								{submittedBranch === 'passcode-send' && <step0Form.OnSubmitErrors />}
@@ -286,6 +289,7 @@ export function SignInForm() {
 									label="Already have a passcode?"
 									changeLabelWhileSubmitting={branch === 'passcode-skip'}
 									labelWhileSubmitting="Loading"
+									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
 								/>
 							</FieldGroup>
 						</FieldGroup>

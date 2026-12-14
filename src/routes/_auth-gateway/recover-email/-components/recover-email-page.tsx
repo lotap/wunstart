@@ -6,9 +6,10 @@ import {REGEXP_ONLY_DIGITS} from 'input-otp'
 import {RotateCw} from 'lucide-react'
 import {useState} from 'react'
 
+import {SLOW_AUTH_REQUEST_NOTICE} from '#/components/auth/slow-auth-request-notice.ts'
 import {FormError} from '#/components/form-fields/form-error.tsx'
+import {PendingActionButton} from '#/components/global/pending-action-button.tsx'
 import {RouterButton} from '#/components/global/router-button.tsx'
-import {Button} from '#/components/ui/button.tsx'
 import {Field, FieldDescription, FieldGroup, FieldLabel} from '#/components/ui/field.tsx'
 import {InputOTP, InputOTPGroup, InputOTPSlot} from '#/components/ui/input-otp.tsx'
 import {toast} from '#/components/ui/toast.tsx'
@@ -143,12 +144,14 @@ export function RecoverEmailPage() {
 							)}
 						</form.Field>
 
-						<Button
-							type="button"
+						<PendingActionButton
 							variant="outline"
 							size="sm"
 							className="w-fit! self-center text-muted-foreground"
-							disabled={resendIsPending || email.length === 0}
+							pending={resendIsPending}
+							disabled={email.length === 0}
+							pendingNotice={SLOW_AUTH_REQUEST_NOTICE}
+							noticeClassName="text-center"
 							onClick={async () => {
 								setResendMessage(null)
 								setResendIsPending(true)
@@ -176,13 +179,16 @@ export function RecoverEmailPage() {
 								className={resendIsPending ? 'animate-spin' : undefined}
 							/>
 							Send me a new code
-						</Button>
-
+						</PendingActionButton>
 						{resendMessage && <FieldDescription>{resendMessage}</FieldDescription>}
 
 						<form.OnSubmitErrors />
 
-						<form.SubmitButton label="Restore email" labelWhileSubmitting="Restoring" />
+						<form.SubmitButton
+							label="Restore email"
+							labelWhileSubmitting="Restoring"
+							submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
+						/>
 					</FieldGroup>
 				</form>
 			</form.AppForm>

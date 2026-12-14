@@ -32,6 +32,7 @@ import {
 } from './_hooks.ts'
 import {SudoGate} from './_sudo-gate.tsx'
 import {sessionsQueryOptions, userProfileQueryOptions} from './identity-cache.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 export function ChangePasswordForm({
 	closePasswordChangeDrawer,
@@ -187,6 +188,7 @@ export function ChangePasswordForm({
 								label="Set password"
 								labelWhileSubmitting="Updating"
 								buttonProps={{disabled: !strength?.isStrong}}
+								submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
 							/>
 						</FieldGroup>
 					</form>

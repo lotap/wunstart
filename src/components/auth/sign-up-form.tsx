@@ -23,6 +23,7 @@ import {
 } from './_hooks.ts'
 import {PasscodeForm} from './_passcode-form.tsx'
 import {clearIdentityCache} from './identity-cache.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 const LinkToSignIn = () => (
 	<Link to="/sign-in" className="mt-10 font-bold text-muted-foreground hover:underline">
@@ -147,6 +148,7 @@ export function SignUpForm() {
 									label="Continue"
 									changeLabelWhileSubmitting={branch === 'default'}
 									labelWhileSubmitting="Sending code"
+									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
 								/>
 
 								<step0Form.SubmitButton
@@ -186,6 +188,7 @@ export function SignUpForm() {
 									label="Have a passcode?"
 									changeLabelWhileSubmitting={branch === 'skip'}
 									labelWhileSubmitting="Loading"
+									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
 								/>
 							</FieldGroup>
 

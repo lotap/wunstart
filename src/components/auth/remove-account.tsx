@@ -3,6 +3,7 @@ import {useRouter} from '@tanstack/react-router'
 import {useServerFn} from '@tanstack/react-start'
 import {useState} from 'react'
 
+import {PendingActionButton} from '#/components/global/pending-action-button.tsx'
 import {Button} from '#/components/ui/button.tsx'
 import {
 	Drawer,
@@ -22,6 +23,7 @@ import {SudoGate} from './_sudo-gate.tsx'
 import {clearIdentityCache} from './identity-cache.ts'
 import {clearLastUsedEmail} from './last-used-email.ts'
 import {clearSignInFormState} from './sign-in-form-storage.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: () => void}) {
 	const handleRemoveUserFn = useServerFn(handleRemoveUser)
@@ -47,11 +49,13 @@ function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: 
 					</p>
 
 					<div className="mt-4 flex w-full grid-cols-2 flex-col gap-4 sm:grid">
-						<Button
+						<PendingActionButton
 							variant="destructive"
 							size="lg"
 							className="w-full sm:order-2"
-							disabled={isRemoving}
+							pending={isRemoving}
+							pendingNotice={SLOW_AUTH_REQUEST_NOTICE}
+							noticeClassName="text-center"
 							onClick={async () => {
 								setIsRemoving(true)
 
@@ -84,7 +88,7 @@ function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: 
 						>
 							{isRemoving ? 'Removing…' : 'Remove My Account'}
 							{isRemoving && <Spinner data-icon="inline-end" />}
-						</Button>
+						</PendingActionButton>
 
 						<DrawerClose
 							render={

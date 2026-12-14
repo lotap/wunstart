@@ -4,11 +4,12 @@ import {DateTime, Duration} from 'effect'
 import {RotateCw} from 'lucide-react'
 import {useEffect, useState} from 'react'
 
-import {Button} from '#/components/ui/button.tsx'
+import {PendingActionButton} from '#/components/global/pending-action-button.tsx'
 import {toast} from '#/components/ui/toast.tsx'
 
 import {useDeadSessionRecovery} from './_hooks.ts'
 import type {PasscodeRequestQueryOptions, PasscodeRequestResult} from './_utils.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 const resetPasscodeIconVariants = cva('', {
 	variants: {
@@ -64,12 +65,14 @@ export function ResetEmailVerificationButton({
 	}, [enabledAt])
 
 	return (
-		<Button
-			type="button"
+		<PendingActionButton
 			variant="outline"
 			size="sm"
 			className="w-fit! self-center text-muted-foreground"
+			pending={mutationIsPending}
 			disabled={isDisabled}
+			pendingNotice={SLOW_AUTH_REQUEST_NOTICE}
+			noticeClassName="text-center"
 			onClick={async () => {
 				onRequestNewCode?.()
 
@@ -100,6 +103,6 @@ export function ResetEmailVerificationButton({
 					{Math.ceil(Duration.toSeconds(timeUntilEnabled))}
 				</span>
 			)}
-		</Button>
+		</PendingActionButton>
 	)
 }

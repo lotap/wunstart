@@ -41,6 +41,7 @@ import {SudoGate} from './_sudo-gate.tsx'
 import {passcodeRequestQueryOptions} from './_utils.ts'
 import {sessionsQueryOptions, userProfileQueryOptions} from './identity-cache.ts'
 import {clearLastUsedEmail} from './last-used-email.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 function NewEmailForm({onCodeSent}: {onCodeSent: (email: string) => void}) {
 	const handleEmailRequestPasscodeForEmailChangeFn = useServerFn(
@@ -92,7 +93,11 @@ function NewEmailForm({onCodeSent}: {onCodeSent: (email: string) => void}) {
 
 							<form.OnSubmitErrors />
 
-							<form.SubmitButton label="Send code" labelWhileSubmitting="Sending" />
+							<form.SubmitButton
+								label="Send code"
+								labelWhileSubmitting="Sending"
+								submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
+							/>
 						</FieldGroup>
 					</FieldGroup>
 				</form>
