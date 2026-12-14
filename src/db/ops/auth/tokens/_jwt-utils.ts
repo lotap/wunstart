@@ -28,11 +28,13 @@ class JwtKeyDerivationError extends Schema.TaggedError<
 export type TokenPurpose = 'access' | 'refresh' | 'refresh-grace' | 'anon'
 
 /**
- * Derives one token key from the `kid` secret, the token’s fresh random salt
- * (its `s` header), and the purpose tag. Minting writes `kid` and `s` into the
- * header; {@link getKeyFromSecretsMap} re-derives from them at verification.
- * HKDF output is uniform even from a weak secret and one-way, so a leaked
- * derived key does not expose the raw secret.
+ * Derives a token’s key from the configured secret instead of using the secret
+ * directly. That keeps a leaked key from revealing the secret, and the salt and
+ * purpose keep it from being used on any other token or token type, even if
+ * two types share a secret.
+ *
+ * The derivation doesn’t add randomness, so an attacker can still brute-force a
+ * weak secret by re-deriving with the public salt.
  */
 export function deriveHashKey({
 	secret,
