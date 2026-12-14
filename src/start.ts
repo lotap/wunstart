@@ -1,6 +1,5 @@
 import {createStart, createCsrfMiddleware} from '@tanstack/react-start'
 
-import {rejectDegradedAuth} from './middleware/_degraded-auth.ts'
 import {createRateLimit} from './middleware/rate-limit.ts'
 import {sanitizeErrors} from './middleware/sanitize-errors.ts'
 import {securityHeaders} from './middleware/security-headers.ts'
@@ -13,5 +12,5 @@ const csrfMiddleware = createCsrfMiddleware({
 
 export const startInstance = createStart(() => ({
 	requestMiddleware: [securityHeaders, csrfMiddleware, sanitizeErrors],
-	functionMiddleware: [serverFnNoStore, createRateLimit(150), verifyAnon, rejectDegradedAuth],
+	functionMiddleware: [serverFnNoStore, createRateLimit(150), verifyAnon],
 }))

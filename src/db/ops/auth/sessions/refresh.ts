@@ -299,9 +299,8 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 		 * grace `kid` is treated as a rotated-out secret; an unreadable token is
 		 * config/corruption. Both are weight 0 and are treated as an invalid token
 		 * (cookies clear, user can sign in again) instead of an infrastructure
-		 * failure: an INTERNAL_ERROR here becomes a degraded 503 that blocks every
-		 * server fn, including sign-in, on every retry. A nonce mismatch stays
-		 * charged.
+		 * failure: an INTERNAL_ERROR here becomes a 503 that blocks every server fn,
+		 * including sign-in, on every retry. A nonce mismatch stays charged.
 		 */
 		Effect.catchTag('JwtHandlerError', (error) => {
 			const verdict = jwtFailureVerdict(error)

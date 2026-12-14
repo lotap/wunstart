@@ -46,12 +46,7 @@ const middlewareLayers = [
 			{
 				name: 'verifyAnon',
 				description:
-					'Runs verifyAuth, verifies the Anon token and renews it while active, or issues a fresh Anon. Auth and Anon status live on the context.',
-			},
-			{
-				name: 'rejectDegradedAuth',
-				description:
-					'Returns 503 before the handler runs when identity verification degraded. Handlers never see the degraded state.',
+					'Runs verifyAuth, verifies the Anon token and renews it while active, or issues a fresh Anon. Auth and Anon identity live on the context.',
 			},
 		],
 	},
@@ -85,11 +80,11 @@ const identityOutcomes = [
 	},
 	{
 		situation: 'Anything else',
-		outcome: 'The context is degraded. rejectDegradedAuth returns 503 before the handler runs.',
+		outcome: 'The verification middleware throws 503. No server function runs.',
 	},
 ] satisfies Array<{situation: string; outcome: string; mono?: boolean}>
 
-/** Guards read the verified context; they never re-verify tokens. */
+/** Guards read the verified context and never re-verify tokens. */
 const guards = [
 	{
 		name: 'requireAuth',
@@ -163,7 +158,7 @@ export function MiddlewarePanel() {
 			<PanelSection id="identity-outcomes" title="Identity outcomes">
 				<Prose>
 					An outage never looks like an invalid token. That distinction decides whether cookies are
-					cleared, kept, or the request is rejected.
+					cleared, kept, or the request is rejected with 503.
 				</Prose>
 				<PanelList>
 					{identityOutcomes.map((item) => (
@@ -182,8 +177,8 @@ export function MiddlewarePanel() {
 			<PanelSection id="middleware-guards" title="Guards">
 				<Prose>
 					Every server function includes one of these guards. The guardless exception is{' '}
-					<InlineCode>handleVerifyAuth</InlineCode>, the session probe that accepts signed-in and
-					Anon callers; it carries a disable comment on its declaration with the reason. A public
+					<InlineCode>handleVerifyAuth</InlineCode>, the session probe. It must accept signed-in and
+					Anon callers, so it carries a disable comment on its declaration with the reason. A public
 					flow that only serves Anons still uses <InlineCode>requireAnon</InlineCode> or{' '}
 					<InlineCode>requireAnonRegistered</InlineCode>; public does not mean guardless. Guards
 					read the already-verified context; they do not re-verify tokens.

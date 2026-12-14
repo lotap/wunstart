@@ -10,38 +10,26 @@ import {AuthTokenError} from '#/db/ops/auth/tokens/token-error.ts'
 import type {verifyAnon as verifyAnonOpType} from '#/db/ops/auth/tokens/verify-anon.ts'
 import {RateLimitError} from '#/db/ops/rate-limit-error.ts'
 
-import type {DegradedAuth} from './_degraded-auth.ts'
+import {SERVICE_UNAVAILABLE_MESSAGE} from './_messages.ts'
 import {runOp} from './_run-op.server.ts'
 import {ANON_TOKEN_COOKIE_NAME, setAnonCookie} from './_set-anon-cookie.ts'
-import {KnownServerError} from './known-server-error.ts'
+import {KnownServerError, throwKnownServerError} from './known-server-error.ts'
 import {verifyAuth} from './verify-auth.ts'
 
 /**
- * Status-discriminated: `'verified'` with anon identity data, `'degraded'` when
- * verification could not run (infrastructure outage), `null` when no anon identity
- * exists (authenticated requests).
+ * `anon` is the verified anon payload or null. Verification failures that are not
+ * token verdicts throw 503, so a handler never sees an unknown identity.
  */
 export type AnonContext = {
 	anon:
-		| ({readonly status: 'verified'} & Effect.Success<ReturnType<typeof verifyAnonOpType>>)
-		| ({readonly status: 'verified'} & Effect.Success<ReturnType<typeof signAnon>>['payload'])
-		| DegradedAuth
+		| Effect.Success<ReturnType<typeof verifyAnonOpType>>
+		| Effect.Success<ReturnType<typeof signAnon>>['payload']
 		| null
 }
 
 export const verifyAnon = createMiddleware({type: 'function'})
 	.middleware([verifyAuth])
 	.server(async ({next, context: {auth, ipAddress, userAgent, country, city, region}}) => {
-		/**
-		 * Infrastructure failure upstream. Carry the degraded state through to the anon
-		 * context. Never verify or issue anon tokens solely because authentication failed
-		 * due to an outage. The request must not look like ordinary anonymous access.
-		 */
-		if (auth?.status === 'degraded')
-			// SAFETY: carry the infrastructure failure through. Degraded carries no
-			// identity data.
-			return next({context: {anon: {status: 'degraded'}} as AnonContext})
-
 		if (auth) {
 			// SAFETY: authenticated requests never get an anon identity.
 			return next({context: {anon: null} as AnonContext})
@@ -79,10 +67,9 @@ export const verifyAnon = createMiddleware({type: 'function'})
 
 						setAnonCookie(renewed.token)
 
-						// SAFETY: renewed.payload is the re-signed server-verified identity; the
-						// status discriminator composes it into the verified context.
+						// SAFETY: renewed.payload is the re-signed server-verified identity.
 						return next({
-							context: {anon: {status: 'verified', ...renewed.payload}} as AnonContext,
+							context: {anon: renewed.payload} as AnonContext,
 						})
 					} catch (error) {
 						if (error instanceof KnownServerError) throw error
@@ -91,17 +78,17 @@ export const verifyAnon = createMiddleware({type: 'function'})
 					}
 				}
 
-				// SAFETY: payload is the server-verified verifyAnon result; the status
-				// discriminator composes it into the verified context.
-				return next({context: {anon: {status: 'verified', ...payload}} as AnonContext})
+				// SAFETY: payload is the server-verified verifyAnon result.
+				return next({context: {anon: payload} as AnonContext})
 			} catch (error) {
 				if (error instanceof KnownServerError) throw error
 
-				/** Infrastructure failure. Surface the degraded state rather than issuing a fresh identity */
+				/**
+				 * Infrastructure failure. Throw 503 rather than issuing a fresh
+				 * identity.
+				 */
 				if (!Schema.is(AuthTokenError)(error) && !Schema.is(RateLimitError)(error)) {
-					// SAFETY: an outage must not look like an invalid token. Degraded
-					// carries no identity data.
-					return next({context: {anon: {status: 'degraded'}} as AnonContext})
+					throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)
 				}
 
 				/** Invalid, expired, or rate-limited anon token. Fall through and issue a fresh one */
@@ -117,15 +104,12 @@ export const verifyAnon = createMiddleware({type: 'function'})
 
 			setAnonCookie(result.token)
 
-			// SAFETY: result.payload is the freshly-issued signAnon identity; the status
-			// discriminator composes it into the verified context.
-			return next({context: {anon: {status: 'verified', ...result.payload}} as AnonContext})
+			// SAFETY: result.payload is the freshly-issued signAnon identity.
+			return next({context: {anon: result.payload} as AnonContext})
 		} catch (error) {
 			if (error instanceof KnownServerError) throw error
 
-			/** signAnon cannot produce identity failures. Any other failure is infrastructure */
-			// SAFETY: an outage must not look like an invalid token. Degraded carries
-			// no identity data.
-			return next({context: {anon: {status: 'degraded'}} as AnonContext})
+			/** signAnon cannot produce identity failures. Any other failure is infrastructure. */
+			throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)
 		}
 	})

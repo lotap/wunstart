@@ -10,7 +10,7 @@ import type {verifyAccess as verifyAccessOpType} from '#/db/ops/auth/tokens/veri
 import {RateLimitError} from '#/db/ops/rate-limit-error.ts'
 import {emailLayer} from '#/email/layer.ts'
 
-import type {DegradedAuth} from './_degraded-auth.ts'
+import {SERVICE_UNAVAILABLE_MESSAGE} from './_messages.ts'
 import {runOp} from './_run-op.server.ts'
 import {
 	ACCESS_TOKEN_COOKIE_NAME,
@@ -19,21 +19,18 @@ import {
 	setAuthCookies,
 } from './_set-auth-cookies.ts'
 import {getRequestInfo} from './get-request-info.ts'
-import {KnownServerError} from './known-server-error.ts'
+import {KnownServerError, throwKnownServerError} from './known-server-error.ts'
 import {addRateLimitEvent, allowPerWindow} from './rate-limit.ts'
 
 /**
- * Status-discriminated: `'authenticated'` with tokens and user data, `'degraded'` when
- * verification could not run (infrastructure outage), `null` when no usable identity
- * was presented.
+ * `auth` is the authenticated payload or null. Verification failures that are not
+ * token verdicts throw 503, so a handler never sees an unknown identity.
  */
 export type AuthContext = {
 	auth:
 		| ({
-				readonly status: 'authenticated'
 				readonly refreshToken: string
 		  } & Effect.Success<ReturnType<typeof verifyAccessOpType>>)
-		| DegradedAuth
 		| null
 }
 
@@ -61,11 +58,10 @@ export const verifyAuth = createMiddleware()
 					layers: [authLayer, dbLayer],
 				})
 
-				// SAFETY: tokenData is the server-verified verifyAccess payload; the status
-				// discriminator composes it into the authenticated context.
+				// SAFETY: tokenData is the server-verified verifyAccess payload.
 				return next({
 					context: {
-						auth: {status: 'authenticated', refreshToken, ...tokenData},
+						auth: {refreshToken, ...tokenData},
 					} as AuthContext,
 				})
 			} catch (error) {
@@ -85,11 +81,12 @@ export const verifyAuth = createMiddleware()
 					return next({context: {auth: null} as AuthContext})
 				}
 
-				/** Infrastructure failure. Never treat an outage as an invalid token */
+				/**
+				 * Infrastructure failure. Never treat an outage as an invalid token:
+				 * throw 503 so the request stops and the cookies stay.
+				 */
 				if (!Schema.is(AuthTokenError)(error) && !Schema.is(RateLimitError)(error)) {
-					// SAFETY: an outage must not look like an invalid token. Degraded
-					// carries no identity data.
-					return next({context: {auth: {status: 'degraded'}} as AuthContext})
+					throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)
 				}
 
 				/** Invalid or rate-limited access token. Fall through and try the refresh token */
@@ -132,11 +129,7 @@ export const verifyAuth = createMiddleware()
 				// tokens and the session's user id.
 				return next({
 					context: {
-						auth: {
-							status: 'authenticated',
-							refreshToken: newRefreshToken,
-							userId,
-						},
+						auth: {refreshToken: newRefreshToken, userId},
 					} as AuthContext,
 				})
 			} catch (error) {
@@ -157,10 +150,8 @@ export const verifyAuth = createMiddleware()
 					return next({context: {auth: null} as AuthContext})
 				}
 
-				/** Infrastructure failure. Keep the cookies and surface the degraded state */
-				// SAFETY: an outage must not look like an invalid token. Degraded carries
-				// no identity data.
-				return next({context: {auth: {status: 'degraded'}} as AuthContext})
+				/** Infrastructure failure. Keep the cookies and stop with 503. */
+				throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)
 			}
 		}
 
