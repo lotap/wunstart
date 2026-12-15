@@ -1,4 +1,5 @@
 import {
+	ACTIVITIES_BASELINE_WEIGHT,
 	EXCESSIVE_ACTIVITIES_THRESHOLD,
 	EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL,
 } from '#/db/models/activities/consts.ts'
@@ -26,8 +27,7 @@ export const handlePasswordSignIn = createServerFn({method: 'POST'})
 const captchaPrompt =
 	'Add a Cloudflare Turnstile challenge after three failed credential attempts. Verify the token server-side before the credential op and store only the verification outcome on the Activity.'
 
-const sharedLimiterPrompt =
-	'Replace the in-memory rate-limit store with a shared, atomic Redis-compatible service such as Redis, Valkey, or Upstash. Keep the 60-second weighted window (WINDOW_MS), the 12,600 threshold (EXCESSIVE_ACTIVITIES_THRESHOLD), the op denial penalty, and the network keying (ipNetwork in src/db/helpers/ip-network.ts); read the connection from environment config and fail open when the store is unavailable. The auth attempt allowance and Postgres bans remain the durable bounds; this layer only rejects bursts across instances.'
+const sharedLimiterPrompt = `Replace the in-memory rate-limit store with a shared, atomic Redis-compatible service such as Redis, Valkey, or Upstash. Keep the weighted window (WINDOW_MS in src/middleware/rate-limit.ts), the ${threshold} threshold (EXCESSIVE_ACTIVITIES_THRESHOLD), the op denial penalty, and the network keying (ipNetwork in src/db/helpers/ip-network.ts); read the connection from environment config and fail open when the store is unavailable. The auth attempt allowance and Postgres bans remain the durable bounds; this layer only rejects bursts across instances.`
 
 /** Catalog entry for abuse protection. Details live in the Rate limits & bans reference panel. */
 export function AbuseProtectionFeature() {
@@ -38,9 +38,10 @@ export function AbuseProtectionFeature() {
 		>
 			<PanelSection id="abuse-protected" title="What is protected">
 				<Prose>
-					Every server function is rate-limited per client network. Auth functions get a tighter
-					limit, and password sign-in and passcode verification check existing bans, look up the
-					account, then upsert the auth attempt rows, all before any hashing.
+					Every server function is rate-limited per client network. Auth functions add a tighter
+					lane with its own score. Credential ops check existing bans before doing any work;
+					unauthenticated credential presentations charge the auth attempt allowance before any
+					hashing.
 				</Prose>
 				<PanelList>
 					<PanelRow label="All server functions">
@@ -48,14 +49,18 @@ export function AbuseProtectionFeature() {
 						<InlineCode>createRateLimit(150)</InlineCode> in <InlineCode>src/start.ts</InlineCode>.
 					</PanelRow>
 					<PanelRow label="Auth functions">
-						Defaults to 10 requests per minute (<InlineCode>rateLimit</InlineCode> in{' '}
-						<InlineCode>src/middleware/rate-limit.ts</InlineCode>), on top of the global limit.
-						Attach <InlineCode>rateLimit</InlineCode> to sign-up, sign-in, and passcode functions.
+						The auth limiter allows 10 requests per minute per network (
+						<InlineCode>{"createRateLimit(10, 'auth')"}</InlineCode> in{' '}
+						<InlineCode>src/middleware/rate-limit.ts</InlineCode>) in its own{' '}
+						<InlineCode>auth|&lt;network&gt;</InlineCode> score. Passing both limiters charges each
+						lane’s own budget; the auth lane does not draw on the global score. Attach{' '}
+						<InlineCode>rateLimit</InlineCode> to auth-flow functions; the global limiter remains
+						the outer bound.
 					</PanelRow>
 					<PanelRow label="Auth attempt allowance">
-						Password sign-in and passcode verification are capped before any hashing, so a busy
-						office can exhaust the shared network allowance without an attack and stays capped until
-						the window rolls; a denial does not lengthen a lockout. The{' '}
+						Unauthenticated credential presentations are capped before any hashing, so a busy office
+						can exhaust the shared network allowance without an attack and stays capped until the
+						window rolls; a denial does not lengthen a lockout. The{' '}
 						<PanelLink panel="abuse">Rate limits & bans reference</PanelLink> owns the per-target
 						counters, the known-network escape, and the window.
 					</PanelRow>
@@ -82,9 +87,10 @@ export function AbuseProtectionFeature() {
 				</Prose>
 				<CodeBlock code={stricterLimit} label="Endpoint rate limit" language="typescript" />
 				<Prose>
-					The limiter is in-memory and per isolate. It rejects bursts in front of the op; it is not
-					a shared limit. Pair it with an edge rate-limiting rule or a shared Redis-compatible
-					limiter for that.
+					The limiter is in-memory and per isolate. Without a <InlineCode>scope</InlineCode>{' '}
+					argument it adds to the global per-network score; pass a scope for a dedicated bucket. It
+					rejects bursts in front of the op; it is not a shared limit. Pair it with an edge
+					rate-limiting rule or a shared Redis-compatible limiter for that.
 				</Prose>
 			</PanelSection>
 
@@ -101,17 +107,18 @@ export function AbuseProtectionFeature() {
 						<InlineCode>src/db/models/activities/consts.ts</InlineCode>).
 					</PanelRow>
 					<PanelRow label="penalty">
-						{PENALTY_INTERVAL_INITIAL_SECONDS} seconds at the threshold, doubling as weight
-						accumulates, capped at {PENALTY_INTERVAL_MAX_SECONDS} seconds (
+						{PENALTY_INTERVAL_INITIAL_SECONDS} seconds at the threshold, growing exponentially as
+						the window total accumulates (<InlineCode>calculatePenaltySeconds</InlineCode>), capped
+						at {PENALTY_INTERVAL_MAX_SECONDS} seconds (
 						<InlineCode>PENALTY_INTERVAL_INITIAL_SECONDS</InlineCode> and{' '}
 						<InlineCode>PENALTY_INTERVAL_MAX_SECONDS</InlineCode> in{' '}
 						<InlineCode>src/db/models/bans/consts.ts</InlineCode>).
 					</PanelRow>
 					<PanelRow label="weight">
-						84 (<InlineCode>ACTIVITIES_BASELINE_WEIGHT</InlineCode>) for a success. Credential
-						failures use the op’s rate allowance, so a wrong password costs far more than a page
-						read. A ban refusal carries the full threshold; an allowance-exhausted denial carries
-						zero.
+						{ACTIVITIES_BASELINE_WEIGHT} (<InlineCode>ACTIVITIES_BASELINE_WEIGHT</InlineCode>) for a
+						success. Credential failures use the op’s rate allowance, so a wrong password costs far
+						more than a page read. A ban refusal carries the full threshold; an allowance-exhausted
+						denial carries zero.
 					</PanelRow>
 					<PanelRow label="known IP">
 						A failed-credential ban rejects a new network but lets the account owner sign in from a

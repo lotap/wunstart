@@ -10,7 +10,8 @@ const routeGuards = [
 	},
 	{
 		name: '_auth-gateway',
-		description: 'Sign-in and sign-up only. Signed-in visitors bounce to /.',
+		description:
+			'Signed-out auth flows only: sign-in, sign-up, recover-email, and reactivation. Signed-in visitors bounce to /.',
 	},
 	{
 		name: '_auth-dynamic',

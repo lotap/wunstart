@@ -37,7 +37,7 @@ const hashingFacts = [
 	'Workers allows 10 ms of CPU per request on the free plan; Argon2id needs about 700 ms at the current parameters.',
 	'The AuthHasher Durable Object has a 30 s budget, so one hash costs about 2% of it.',
 	'Two namespaced key spaces plus the raw Anon id for the sign-up nonce: authenticated hashing uses user:<userId>; every unauthenticated pre-auth hash uses net:<ipNetwork(ipAddress)>, so a known email cannot target a victim’s shard and clearing cookies does not create new shards.',
-	'Parameters live in _hashing-config.ts: m=65536, t=3, p=1, dkLen=32. A login rehashes when the stored parameters lag.',
+	'Parameters live in _hashing-config.ts: m=65536, t=3, p=1, dkLen=32. Password sign-in schedules a background rehash when the stored parameters lag.',
 ]
 
 export function RuntimePanel() {
@@ -52,16 +52,19 @@ export function RuntimePanel() {
 				<Prose>
 					<InlineCode>src/server.ts</InlineCode> is the Wrangler entry point. It re-exports the
 					hasher Durable Object and exports the Start fetch handler plus a scheduled cron. The daily
-					job runs at 06:30 UTC: it archives activities past the retention window and deletes
-					attempt rows past their retention window. See{' '}
-					<PanelLink panel="abuse">Rate limits & bans</PanelLink>.
+					job runs at 06:30 UTC: it archives activities past the retention window, deletes
+					auth-attempt rows past their retention window, and hard-deletes restore grants past the
+					retention window beyond their expiry. See{' '}
+					<PanelLink panel="abuse">Rate limits & bans</PanelLink> and{' '}
+					<PanelLink panel="auth">Auth</PanelLink> for the owners.
 				</Prose>
 				<CodeBlock code={workerEntry} label="src/server.ts" language="typescript" />
 
 				<Prose>
-					<InlineCode>bun run archive-old-activities</InlineCode> and{' '}
-					<InlineCode>bun run purge-auth-attempts</InlineCode> are the same two jobs for a VPS cron.
-					They read an exported <InlineCode>DATABASE_URL</InlineCode> first, then{' '}
+					<InlineCode>bun run archive-old-activities</InlineCode>,{' '}
+					<InlineCode>bun run purge-auth-attempts</InlineCode>, and{' '}
+					<InlineCode>bun run purge-restore-grants</InlineCode> are the same three jobs for a VPS
+					cron. They read an exported <InlineCode>DATABASE_URL</InlineCode> first, then{' '}
 					<InlineCode>.env.local</InlineCode>, then <InlineCode>.env</InlineCode>, because
 					production may have no env files.
 				</Prose>

@@ -1,4 +1,8 @@
-import {RESTORE_CODE_EXPIRATION, RESTORE_WINDOW} from '#/db/models/user-restore-grants/consts.ts'
+import {
+	RESTORE_CODE_EXPIRATION,
+	RESTORE_CODE_LENGTH,
+	RESTORE_WINDOW,
+} from '#/db/models/user-restore-grants/consts.ts'
 
 import {localServices} from '../../../-utils/local-services.ts'
 import {CommandBlock} from '../../code-block.tsx'
@@ -45,9 +49,13 @@ export function EmailPanel() {
 						A re-request replaces the active row once the current code is about a minute old (
 						<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
 						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>). The attempt
-						counter is per code and starts fresh with the new passcode by design; cross-code
-						guessing is bounded by the credential and network auth attempt allowance and by failure
-						weight, not this counter. The send ceiling and ban scopes live in{' '}
+						counter is per code and starts fresh with the new passcode by design. For signed-out
+						sign-up and sign-in verification (<InlineCode>emailVerifyPasscode</InlineCode>),
+						cross-code guessing is bounded by <InlineCode>enforceAuthAttemptAllowance</InlineCode>{' '}
+						(the network target always, the claimed email unless the known-network escape applies)
+						and by failure weight. Signed-in <InlineCode>emailReverify</InlineCode> and{' '}
+						<InlineCode>emailChange</InlineCode> skip the allowance; their per-code attempt cap and
+						failure weight bound guesses. The send ceiling and ban scopes live in{' '}
 						<PanelLink panel="abuse">Rate limits & bans</PanelLink>.
 					</PanelRow>
 					<PanelRow label="Deliverable mail" labelVariant="text">
@@ -59,20 +67,23 @@ export function EmailPanel() {
 						the notification after commit.
 					</PanelRow>
 					<PanelRow label="Recovery mail" labelVariant="text">
-						The first forward email change sends an 8-digit recovery code to the address the account
-						left; later changes send that anchor an informational notice, and the previous address
-						gets a notice only when it is not the anchor. The code mail is best-effort after commit:
-						a send failure leaves the anchor resendable and never fails the change. The old-address
-						notice no longer offers passcode recovery.
+						The first forward email change arms the anchor and sends it a recovery code (
+						<InlineCode>generateNumericCode</InlineCode> in{' '}
+						<InlineCode>src/db/ops/auth/_numeric-code.ts</InlineCode>). A later forward change that
+						keeps the anchor sends it an informational notice. A forward change sends a confirmation
+						to the previous address when it is not the anchor; a revert sends it to the removed
+						address. It says the address is no longer on the account and does not offer passcode
+						recovery. Anchor mail is best-effort after commit: a failed recovery-code send leaves
+						the anchor resendable and never fails the change.
 					</PanelRow>
 					<PanelRow label="Removal mail" labelVariant="text">
 						Removal sends the current address a notice with a typed{' '}
-						<InlineCode>/reactivate-account/&lt;grant-id&gt;</InlineCode> address, an 8-digit
-						reactivation code valid {RESTORE_CODE_EXPIRATION}, and the {RESTORE_WINDOW} grace
-						period; a live anchor gets its own notice. Both are best-effort after commit. A resend
-						sends the same notice with a rotated code and never extends the window. A CURRENT
-						restore with a live anchor sends the anchor its email-change recovery code after the
-						restore commits.
+						<InlineCode>/reactivate-account/&lt;grant-id&gt;</InlineCode> address, a{' '}
+						{RESTORE_CODE_LENGTH}-digit reactivation code valid {RESTORE_CODE_EXPIRATION}, and a
+						grace period of {RESTORE_WINDOW}; a live anchor gets its own notice. Both are
+						best-effort after commit. A resend sends the same notice with a rotated code and never
+						extends the window. A CURRENT restore with a live anchor sends the anchor its
+						email-change recovery code after the restore commits.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

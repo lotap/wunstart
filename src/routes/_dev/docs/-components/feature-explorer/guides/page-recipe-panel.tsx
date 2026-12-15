@@ -130,11 +130,12 @@ export function PageRecipePanel() {
 			<PanelSection id="pick-route-group" title="1. Pick the route group">
 				<Prose>
 					Choose by who can reach the page: <InlineCode>_auth-protected</InlineCode> requires
-					sign-in, <InlineCode>_auth-gateway</InlineCode> is sign-in and sign-up only,{' '}
-					<InlineCode>_auth-dynamic</InlineCode> adapts to the current identity,{' '}
-					<InlineCode>_auth-anon</InlineCode> is public, and <InlineCode>_dev</InlineCode> is
-					available only during development. The folder is the guard; moving a route across groups
-					is a security change.
+					sign-in, <InlineCode>_auth-gateway</InlineCode> hosts signed-out auth flows only (sign-in,
+					sign-up, recover-email, and reactivation) and bounces signed-in visitors to{' '}
+					<InlineCode>/</InlineCode>, <InlineCode>_auth-dynamic</InlineCode> adapts to the current
+					identity, <InlineCode>_auth-anon</InlineCode> is public, and <InlineCode>_dev</InlineCode>{' '}
+					is available only during development. The folder is the guard; moving a route across
+					groups is a security change.
 				</Prose>
 				<Prose>
 					Use <InlineCode>-components/</InlineCode> for route-private files and{' '}

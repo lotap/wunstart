@@ -1,3 +1,5 @@
+import {RESTORE_CODE_LENGTH, RESTORE_WINDOW} from '#/db/models/user-restore-grants/consts.ts'
+
 import {CodeBlock, PromptBlock} from '../../code-block.tsx'
 import {PanelLink} from '../../doc-links.tsx'
 import {InlineCode, PanelList, PanelRow, PanelSection, Prose} from '../../doc-ui.tsx'
@@ -53,8 +55,9 @@ export function AuthFeature() {
 		<FeatureShell title="Auth" summary="Create accounts, verify emails, and keep sessions secure.">
 			<PanelSection id="auth-pages" title="Built-in pages">
 				<Prose>
-					The app ships with sign-up, sign-in, and account settings. Open one to see the flow, or
-					start with the pages and change the copy.
+					The app ships with sign-up, sign-in, account settings, and the signed-out recover-email
+					and account-reactivation pages. Open one to see the flow, or start with the pages and
+					change the copy.
 				</Prose>
 				<FeatureActions actions={actions} />
 			</PanelSection>
@@ -113,14 +116,14 @@ export function AuthFeature() {
 					<PanelRow label="Removal">
 						Settings → Access & security removes the account immediately and signs out every device.
 						The current address and, when it is live, the recovery anchor get a restore grant; the
-						account can be reactivated during a 15-day grace period with the reactivation code. The
-						notice carries the code and a{' '}
+						account can be reactivated for {RESTORE_WINDOW} after removal with the reactivation
+						code. The notice carries the code and a{' '}
 						<InlineCode>/reactivate-account/&lt;grant-id&gt;</InlineCode> address.
 					</PanelRow>
 					<PanelRow label="Account reactivation">
-						Open the removal notice’s address and enter the eight-digit code. The page never asks
-						for or shows the email. The account is passwordless; a live User ban reactivates it but
-						withholds the session. Details in the Auth reference.
+						Open the removal notice’s address and enter the {RESTORE_CODE_LENGTH}-digit code. The
+						page never asks for or shows the email. The account is passwordless; an active USER ban
+						reactivates it but withholds the session. Details in the Auth reference.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>
