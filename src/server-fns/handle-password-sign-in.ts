@@ -11,12 +11,14 @@ import {setAuthCookies} from '#/middleware/_set-auth-cookies.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
 import {requireAnon} from '#/middleware/require-anon.ts'
 
+import {rehashPasswordInBackground} from './_rehash-password-in-background.ts'
+
 export const handlePasswordSignIn = createServerFn({method: 'POST'})
 	.middleware([rateLimit, requireAnon])
 	.validator(Schema.toStandardSchemaV1(EmailPasswordCredentials))
 	.handler(
 		async ({data, context: {ipAddress, userAgent, country, city, region, timezone, anon}}) => {
-			const {access, session} = await runOp({
+			const {access, session, passwordRehash} = await runOp({
 				op: passwordSignIn,
 				data: {
 					input: data,
@@ -30,6 +32,13 @@ export const handlePasswordSignIn = createServerFn({method: 'POST'})
 				},
 				layers: [authLayer, dbLayer, emailLayer],
 			})
+
+			if (passwordRehash)
+				await rehashPasswordInBackground({
+					userId: passwordRehash.userId,
+					password: data.password,
+					passwordHash: passwordRehash.passwordHash,
+				})
 
 			setAuthCookies({access, session})
 		},
