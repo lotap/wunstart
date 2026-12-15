@@ -15,9 +15,15 @@ import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
  * Cookie-budget gate for the access, refresh, and Anon cookies.
  *
  * Browsers silently drop a cookie over ~4 KB, so an over-budget token would
- * break auth in a way that is hard to diagnose. This mints each token at its
- * maximum payload and asserts the serialized cookie stays under the limit; it
- * fails the check, never truncates a token at request time.
+ * break auth in a way that is hard to diagnose. This mints each token with
+ * every capped field at its schema maximum using single-byte characters that
+ * serialize without JSON escaping, then asserts the serialized cookie stays
+ * under the limit; it fails the check, never truncates a token at request time.
+ *
+ * This is the unescaped single-byte worst case, not a hard byte maximum for
+ * every valid payload: multi-byte or JSON-escaped header values can exceed the
+ * browser limit for a hostile client’s own Anon identity (owned by the
+ * soft-budget caveat on `ANON_METADATA_COOKIE_CAPS`).
  *
  * Runs through `check:cookies` and the full `check` gate. Test secrets are
  * supplied in-process, so it needs no database or `.env` values.
@@ -38,7 +44,7 @@ const COOKIE_ENVELOPE_BUDGET_BYTES = 384
 /** A max-length valid UUID; the schemas do not accept longer ids. */
 const MAX_UUID = '00000000-0000-4000-8000-000000000000'
 
-/** Longest pure-hex IPv6 spelling accepted by `IpAddress` (39 characters). */
+/** Longest IP spelling accepted by `IpAddress` (39 ASCII bytes). */
 const MAX_IPV6 = '2001:0db8:85a3:0000:0000:8a2e:0370:7334'
 
 /** The real refresh nonce is 32 random bytes encoded as base64url. */
