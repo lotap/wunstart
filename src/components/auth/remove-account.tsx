@@ -49,46 +49,48 @@ function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: 
 					</p>
 
 					<div className="mt-4 flex w-full grid-cols-2 flex-col gap-4 sm:grid">
-						<PendingActionButton
-							variant="destructive"
-							size="lg"
-							className="w-full sm:order-2"
-							pending={isRemoving}
-							pendingNotice={SLOW_AUTH_REQUEST_NOTICE}
-							noticeClassName="text-center"
-							onClick={async () => {
-								setIsRemoving(true)
+						<div className="flex w-full flex-col gap-4 sm:order-2">
+							<PendingActionButton
+								variant="destructive"
+								size="lg"
+								className="w-full"
+								pending={isRemoving}
+								pendingNotice={SLOW_AUTH_REQUEST_NOTICE}
+								noticeClassName="text-center"
+								onClick={async () => {
+									setIsRemoving(true)
 
-								try {
-									await handleRemoveUserFn()
-									clearLastUsedEmail(queryClient)
-									clearSignInFormState(queryClient)
-									clearIdentityCache(queryClient)
-									/** The account is gone, so leave the protected area before refreshing auth state */
-									await router.navigate({to: '/', replace: true})
-									await router.invalidate()
-									toast.add({
-										title: 'Your account has been removed',
-										description: `We sent a reactivation code to your email address. There is a grace period of ${RESTORE_WINDOW} in which you can use it to reactivate your account.`,
-										type: 'success',
-										timeout: 0,
-									})
-								} catch (error) {
-									setIsRemoving(false)
-									recoverDeadSession(error)
-									toast.add({
-										type: 'error',
-										title:
-											error instanceof Error
-												? error.message
-												: 'Something went wrong on our end. Please try again later.',
-									})
-								}
-							}}
-						>
-							{isRemoving ? 'Removing…' : 'Remove My Account'}
-							{isRemoving && <Spinner data-icon="inline-end" />}
-						</PendingActionButton>
+									try {
+										await handleRemoveUserFn()
+										clearLastUsedEmail(queryClient)
+										clearSignInFormState(queryClient)
+										clearIdentityCache(queryClient)
+										/** The account is gone, so leave the protected area before refreshing auth state */
+										await router.navigate({to: '/', replace: true})
+										await router.invalidate()
+										toast.add({
+											title: 'Your account has been removed',
+											description: `We sent a reactivation code to your email address. There is a grace period of ${RESTORE_WINDOW} in which you can use it to reactivate your account.`,
+											type: 'success',
+											timeout: 0,
+										})
+									} catch (error) {
+										setIsRemoving(false)
+										recoverDeadSession(error)
+										toast.add({
+											type: 'error',
+											title:
+												error instanceof Error
+													? error.message
+													: 'Something went wrong on our end. Please try again later.',
+										})
+									}
+								}}
+							>
+								{isRemoving ? 'Removing…' : 'Remove My Account'}
+								{isRemoving && <Spinner data-icon="inline-end" />}
+							</PendingActionButton>
+						</div>
 
 						<DrawerClose
 							render={
