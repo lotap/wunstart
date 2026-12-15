@@ -10,9 +10,8 @@ import {
 	EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL,
 } from '#/db/models/activities/consts.ts'
 import {
-	PENALTY_INTERVAL_INITIAL,
-	PENALTY_INTERVAL_MAX_QTY,
-	PENALTY_INTERVAL_UNIT,
+	PENALTY_INTERVAL_INITIAL_SECONDS,
+	PENALTY_INTERVAL_MAX_SECONDS,
 } from '#/db/models/bans/consts.ts'
 import {PASSCODE_SENDS_PER_WINDOW} from '#/db/ops/auth/strategies/email/consts.ts'
 import type {JwtFailureVerdict, TokenFailurePolicy} from '#/db/ops/auth/tokens/_jwt-utils.ts'
@@ -160,8 +159,8 @@ function BansSection() {
 			<Prose>
 				The window is {EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL} and the threshold is {threshold} per
 				scope (<InlineCode>src/db/models/activities/consts.ts</InlineCode>). A new ban starts at{' '}
-				{PENALTY_INTERVAL_INITIAL} at 1× the threshold and doubles: 1, 2, 4, 8, 16, 32, 64, then{' '}
-				{PENALTY_INTERVAL_MAX_QTY} {PENALTY_INTERVAL_UNIT} at eight times and above (
+				{PENALTY_INTERVAL_INITIAL_SECONDS} seconds at 1× the threshold and doubles with each
+				refusal, capped at {PENALTY_INTERVAL_MAX_SECONDS} seconds at eight times and above (
 				<InlineCode>src/db/models/bans/consts.ts</InlineCode> and{' '}
 				<InlineCode>calculatePenaltyTime</InlineCode>). A later activity extends only bans of its
 				own scope (<InlineCode>implicatesScope</InlineCode> in{' '}

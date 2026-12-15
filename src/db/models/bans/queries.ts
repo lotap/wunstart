@@ -5,8 +5,8 @@ import {EXCESSIVE_ACTIVITIES_THRESHOLD} from '#/db/models/activities/consts.ts'
 
 import {
 	PENALTY_EXPONENT_GUARD,
-	PENALTY_INTERVAL_INITIAL_QTY,
-	PENALTY_INTERVAL_MAX_QTY,
+	PENALTY_INTERVAL_INITIAL_SECONDS,
+	PENALTY_INTERVAL_MAX_SECONDS,
 } from './consts.ts'
 import {activeTable, tableName} from './schemas.ts'
 import * as V from './validations.ts'
@@ -41,20 +41,8 @@ export const insert = createPreparedQuery({
 })
 
 /**
- * Inserts new bans; if a concurrent transaction already created a ban for the
- * same (scope, target), merges into it instead of failing.
- *
- * Two racing transactions can both observe "no ban for this scope" and
- * both attempt an insert. The `bans_scope_target_unique`
- * constraint arbitrates the race at the row level with no locks
- * on the happy path, and this DO UPDATE folds the loser's data into
- * the winner's row so it commits either way:
- *
- * - activity id arrays are unioned as sets: duplicates dropped, order not
- *   meaningful (consumers match via ANY()/@>, never by position)
- * - expiry keeps the larger penalty via GREATEST, convergent under concurrency
- *   exactly like {@link extendMany}
- * - total_weight accumulates additively; see the note at the set below
+ * Inserts bans and merges a concurrent insert for the same scope and target.
+ * Activity ids are sets, the later expiry wins, and total weight is additive.
  */
 export const insertOrMergeMany = createQueryFn({
 	vSchema: V.InsertMany,
@@ -85,13 +73,7 @@ export const insertOrMergeMany = createQueryFn({
 					anonsArchiveId,
 				],
 				set: {
-					/**
-					 * Merged as sets: unnest + DISTINCT drops any id the winner's row
-					 * already carries (the arrays are consumed as unordered sets via
-					 * ANY()/@> joins). COALESCE guards the empty-input case, where
-					 * array_agg over zero rows would return NULL against a NOT NULL
-					 * column
-					 */
+					/** Arrays are unordered sets; COALESCE keeps an empty union non-null. */
 					activityIds: sql`COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activeTable.activityIds} || excluded.activity_ids) AS x
@@ -101,12 +83,7 @@ export const insertOrMergeMany = createQueryFn({
 							FROM unnest(${activeTable.activitiesArchiveIds} || excluded.activities_archive_ids) AS x
 						), '{}')`,
 					expiresAt: sql`GREATEST(${activeTable.expiresAt}, excluded.expires_at)`,
-					/**
-					 * Additive merge. Both racers computed their totals from overlapping
-					 * windows, so the sum can double-count shared rows post-race. That
-					 * only ever over-states weight, the safe direction for a security
-					 * control.
-					 */
+					/** Over-counting overlapping windows is safe; under-counting is not. */
 					totalWeight: sql`${activeTable.totalWeight} + excluded.total_weight`,
 				},
 			})
@@ -116,12 +93,7 @@ export const insertOrMergeMany = createQueryFn({
 
 /// SELECT ///
 
-/**
- * The latest live ban targeting a User. A restore re-points archived bans back
- * to `userId`; this is the post-restore check that withholds a session while
- * the ban still runs. The projection types `expiresAt` non-null because the
- * predicate excludes a null expiry.
- */
+/** Latest live USER-scope ban; a restore withholds the session while it runs. */
 export const selectActiveByUser = createPreparedQuery({
 	vSchema: V.ByUser,
 	stmtFn: (qx) =>
@@ -130,6 +102,7 @@ export const selectActiveByUser = createPreparedQuery({
 			.from(activeTable)
 			.where(
 				and(
+					eq(activeTable.scope, 'USER'),
 					eq(activeTable.userId, sql.placeholder('userId')),
 					gte(activeTable.expiresAt, sql`now()`),
 				),
@@ -142,27 +115,12 @@ export const selectActiveByUser = createPreparedQuery({
 /// UPDATE ///
 
 /**
- * Touches every listed ban in ONE statement: appends the new activity's id, adds
- * its weight to the ban's total_weight accumulator, and pushes the expiry out by
- * a penalty derived from the ban's post-incoming total when that weight is
- * positive.
- *
- * A zero delta records the activity and leaves the expiry alone. Weight-0 rows
- * reach here too — allowance-exhausted denials, dead sessions, defects — and
- * `GREATEST(expires_at, now() + penalty)` would re-anchor the ban to a fresh
- * penalty on every one of them, so an unweighted request could keep a ban alive
- * indefinitely. Only weighted activity moves the expiry.
- *
- * The per-ban interval is computed inside SQL from the post-incoming total:
- * the SET clause reads pre-update values, so the incoming weight is added
- * explicitly. That matches the seeded total at creation and lets a
- * full-threshold refusal double the active ban. The guard inside `power` keeps
- * the exponent bounded so `power(2, huge)` cannot error before the duration
- * cap binds; the duration cap then compares doubles, and one `::int` after
- * `LEAST` feeds `make_interval`. This is a deliberate SQL port of
- * calculatePenaltyTime; change them together. GREATEST keeps extensions
- * convergent under concurrency: racing transactions can never shorten a ban,
- * the larger penalty wins regardless of commit order.
+ * Extends every listed ban in one statement. Each ban's new expiry depends on
+ * its current stored total, so SQL calculates it while updating the row. Doing
+ * this in TypeScript would require reading the totals first, leaving room for
+ * another request to change them before the write. Keep this formula in sync
+ * with calculatePenaltyTime. A zero weight records the activity without
+ * extending the ban; an update never shortens an existing expiry.
  */
 export const extendMany = createPreparedQuery({
 	vSchema: V.ExtendMany,
@@ -175,16 +133,16 @@ export const extendMany = createPreparedQuery({
 				expiresAt: sql`CASE
 					WHEN ${sql.placeholder('weightDelta')}::bigint > 0 THEN GREATEST(
 						${activeTable.expiresAt},
-						now() + make_interval(mins => LEAST(
-							ceil(${PENALTY_INTERVAL_INITIAL_QTY}::double precision * power(
+						now() + make_interval(secs => LEAST(
+							ceil(power(
 								2::double precision,
 								LEAST(
 									(${activeTable.totalWeight} + ${sql.placeholder('weightDelta')})::double precision / ${EXCESSIVE_ACTIVITIES_THRESHOLD}::double precision - 1,
 									${PENALTY_EXPONENT_GUARD}::double precision
 								)
-							)),
-							${PENALTY_INTERVAL_MAX_QTY}::double precision
-						)::int)
+							)) * ${PENALTY_INTERVAL_INITIAL_SECONDS}::double precision,
+							${PENALTY_INTERVAL_MAX_SECONDS}::double precision
+						)::double precision)
 					)
 					ELSE ${activeTable.expiresAt}
 				END`,

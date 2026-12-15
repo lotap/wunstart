@@ -3,9 +3,8 @@ import {
 	EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL,
 } from '#/db/models/activities/consts.ts'
 import {
-	PENALTY_INTERVAL_INITIAL,
-	PENALTY_INTERVAL_MAX_QTY,
-	PENALTY_INTERVAL_UNIT,
+	PENALTY_INTERVAL_INITIAL_SECONDS,
+	PENALTY_INTERVAL_MAX_SECONDS,
 } from '#/db/models/bans/consts.ts'
 
 import {CodeBlock, PromptBlock} from '../../code-block.tsx'
@@ -69,8 +68,8 @@ export function AbuseProtectionFeature() {
 						<InlineCode>verifyAnon</InlineCode>, and <InlineCode>signAnon</InlineCode> skip the
 						success row. Enough weight within {EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL} (
 						<InlineCode>EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL</InlineCode>) creates a temporary ban,
-						which can extend up to {PENALTY_INTERVAL_MAX_QTY} {PENALTY_INTERVAL_UNIT} (
-						<InlineCode>PENALTY_INTERVAL_MAX_QTY</InlineCode> in{' '}
+						which can extend up to {PENALTY_INTERVAL_MAX_SECONDS} seconds (
+						<InlineCode>PENALTY_INTERVAL_MAX_SECONDS</InlineCode> in{' '}
 						<InlineCode>src/db/models/bans/consts.ts</InlineCode>).
 					</PanelRow>
 				</PanelList>
@@ -102,10 +101,10 @@ export function AbuseProtectionFeature() {
 						<InlineCode>src/db/models/activities/consts.ts</InlineCode>).
 					</PanelRow>
 					<PanelRow label="penalty">
-						{PENALTY_INTERVAL_INITIAL} at the threshold, doubling as weight accumulates, capped at{' '}
-						{PENALTY_INTERVAL_MAX_QTY} {PENALTY_INTERVAL_UNIT} (
-						<InlineCode>PENALTY_INTERVAL_INITIAL</InlineCode> and{' '}
-						<InlineCode>PENALTY_INTERVAL_MAX_QTY</InlineCode> in{' '}
+						{PENALTY_INTERVAL_INITIAL_SECONDS} seconds at the threshold, doubling as weight
+						accumulates, capped at {PENALTY_INTERVAL_MAX_SECONDS} seconds (
+						<InlineCode>PENALTY_INTERVAL_INITIAL_SECONDS</InlineCode> and{' '}
+						<InlineCode>PENALTY_INTERVAL_MAX_SECONDS</InlineCode> in{' '}
 						<InlineCode>src/db/models/bans/consts.ts</InlineCode>).
 					</PanelRow>
 					<PanelRow label="weight">

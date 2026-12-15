@@ -68,35 +68,22 @@ const resolveActivityEntities = Effect.fn('resolveActivityEntities')(
 type CurrentBansAndExcessiveActivitiesRow = CurrentBansAndExcessiveActivitiesRows[number]
 
 /**
- * Strips the query's bookkeeping columns (id, source), turns the group's
- * totalWeight into the ban's initial penalty interval and starting weight
- * accumulator, yielding a bans insert payload minus its activity ids (fetched
- * separately via selectActivityIdsByTarget).
- *
- * `extraWeight` compensates for snapshot age: a row taken from a pre-op
- * snapshot predates the activity being logged, while a fresh in-transaction
- * aggregate already counts it. See logActivityAndHandleBans
+ * Builds a ban insert from a threshold row. The refusal that creates the ban is
+ * not added to the seed; it is the response to the window, not part of it.
  */
-const toBanInsert = (
-	{
-		scope,
-		ipNetwork: targetIpNetwork,
-		failedCredential,
-		userId,
-		anonId,
-		usersArchiveId,
-		anonsArchiveId,
-		totalWeight,
-	}: CurrentBansAndExcessiveActivitiesRow,
-	extraWeight = BigInt(0),
-) => {
-	/**
-	 * node-pg delivers int8 columns as strings despite the query's bigint
-	 * annotation, so neither the null guard nor the BigInt conversion is
-	 * redundant at runtime, whatever the types claim
-	 */
+const toBanInsert = ({
+	scope,
+	ipNetwork: targetIpNetwork,
+	failedCredential,
+	userId,
+	anonId,
+	usersArchiveId,
+	anonsArchiveId,
+	totalWeight,
+}: CurrentBansAndExcessiveActivitiesRow) => {
+	/** Postgres bigint values arrive as strings from node-postgres. */
 	// oxlint-disable-next-line
-	const seededTotal = BigInt(totalWeight ?? 0) + extraWeight
+	const seededTotal = BigInt(totalWeight ?? 0)
 
 	return {
 		scope,
@@ -111,12 +98,7 @@ const toBanInsert = (
 	}
 }
 
-/**
- * Narrows a pre-check row to its single scope-owned target so
- * selectActivityIdsByTarget aggregates exactly that subject's window.
- * ByManyTargets requires at least one non-null field, and the scope's own column is
- * guaranteed populated for excessive rows by the underlying grouping
- */
+/** Keeps only the scope's target; ipNetwork is null when it is not the chosen scope. */
 const toTargetInput = ({
 	scope,
 	ipNetwork: targetIpNetwork,
@@ -126,11 +108,8 @@ const toTargetInput = ({
 	usersArchiveId,
 	anonsArchiveId,
 }: CurrentBansAndExcessiveActivitiesRow): (typeof ByManyTargets)['Encoded'] => ({
-	/**
-	 * The validation's Encoded form is optional-field/undefined (nulls are its
-	 * decoded default), so non-chosen scopes are omitted rather than nulled
-	 */
-	ipNetwork: scope === 'IP_ADDRESS' ? (targetIpNetwork ?? undefined) : undefined,
+	/** Absent targets are undefined; ipNetwork must be null because the query binds it. */
+	ipNetwork: scope === 'IP_ADDRESS' ? (targetIpNetwork ?? null) : null,
 	failedCredential: scope === 'FAILED_CREDENTIAL' ? (failedCredential ?? undefined) : undefined,
 	userId: scope === 'USER' ? (userId ?? undefined) : undefined,
 	anonId: scope === 'ANON' ? (anonId ?? undefined) : undefined,
@@ -139,18 +118,8 @@ const toTargetInput = ({
 })
 
 /**
- * Records an activity and applies its security consequences in one
- * transaction: inserts the activity row, extends bans the activity's own
- * scope implicates, and creates a new ban when a scope's windowed weight
- * crosses the threshold. The whole group commits atomically, so a partial
- * set of security records can never exist.
- *
- * Reuses rows stashed by `checkCurrentBansAndExcessiveActivities` when they
- * are available
- *
- * @todo postgres triggers are a better solution for creating/updating bans from an activity entry,
- * but they are not directly supported by drizzle and would require manually modifying the migration files.
- * That may be considered in a future version.
+ * Records an activity and applies its ban consequences atomically, reusing a
+ * pre-check snapshot when the caller provided one.
  */
 const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(
 	(input: (typeof ActivitiesInsert)['Encoded']) =>
@@ -274,16 +243,8 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(
 											tx,
 										)
 
-										/**
-										 * Pre-op snapshots exclude the just-inserted activity; fresh
-										 * in-transaction aggregates include it. Adding the delta to
-										 * stale rows keeps the seeded total identical either way
-										 */
 										return {
-											...toBanInsert(
-												ban,
-												prefetchedCurrentBansAndExcessiveActivities ? weightDelta : BigInt(0),
-											),
+											...toBanInsert(ban),
 											activityIds: ids?.activityIds ?? [],
 										}
 									}),
