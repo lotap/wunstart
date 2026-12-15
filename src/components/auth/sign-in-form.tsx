@@ -205,7 +205,7 @@ export function SignInForm() {
 									label="Continue"
 									changeLabelWhileSubmitting={branch === 'password'}
 									labelWhileSubmitting="Authenticating"
-									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
+									submittingNotice={branch === 'password' ? SLOW_AUTH_REQUEST_NOTICE : undefined}
 								/>
 							</FieldGroup>
 
@@ -247,7 +247,9 @@ export function SignInForm() {
 									label="Send a passcode"
 									changeLabelWhileSubmitting={branch === 'passcode-send'}
 									labelWhileSubmitting="Sending code"
-									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
+									submittingNotice={
+										branch === 'passcode-send' ? SLOW_AUTH_REQUEST_NOTICE : undefined
+									}
 								/>
 
 								{submittedBranch === 'passcode-send' && <step0Form.OnSubmitErrors />}
@@ -289,7 +291,6 @@ export function SignInForm() {
 									label="Already have a passcode?"
 									changeLabelWhileSubmitting={branch === 'passcode-skip'}
 									labelWhileSubmitting="Loading"
-									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
 								/>
 							</FieldGroup>
 						</FieldGroup>
