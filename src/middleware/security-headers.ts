@@ -53,7 +53,7 @@ const developmentCsp = [
  * (`router.options.ssr.nonce`), including the inline hydration payload.
  * `'self'` stays as the fallback for browsers without nonce support.
  */
-const productionCsp = (nonce: string) =>
+const productionCsp = (nonce: string, upgradeInsecureRequests: boolean) =>
 	[
 		"default-src 'self'",
 		`script-src 'self' 'nonce-${nonce}'`,
@@ -65,9 +65,9 @@ const productionCsp = (nonce: string) =>
 		"object-src 'none'",
 		"frame-ancestors 'none'",
 		"form-action 'self'",
-		// A locally served production bundle runs over HTTP; upgrading its assets
-		// would point the browser at a TLS listener that does not exist.
-		...(deployedServer ? ['upgrade-insecure-requests'] : []),
+		// A loopback request never receives the redirect above, so upgrading its
+		// assets would point the browser at a TLS listener that does not exist.
+		...(upgradeInsecureRequests ? ['upgrade-insecure-requests'] : []),
 	].join('; ')
 
 /**
@@ -80,7 +80,13 @@ const productionCsp = (nonce: string) =>
  * static assets are answered before Start runs.
  */
 export const securityHeaders = createMiddleware().server(({next, request, handlerType}) => {
-	const https = getRequestProtocol() === 'https'
+	/**
+	 * Workers is the only supported runtime, so the request URL’s protocol is
+	 * the actual scheme. Do not read `X-Forwarded-Proto`: a client can set it
+	 * when the origin is reachable directly, and a trusted proxy would need
+	 * explicit configuration.
+	 */
+	const https = getRequestProtocol({xForwardedProto: false}) === 'https'
 	const target = new URL(request.url)
 	const loopback = isLoopbackHost(target)
 
@@ -124,7 +130,7 @@ export const securityHeaders = createMiddleware().server(({next, request, handle
 
 	if (nonceCsp) {
 		const nonce = randomBytes(16).toString('base64')
-		setResponseHeader('Content-Security-Policy', productionCsp(nonce))
+		setResponseHeader('Content-Security-Policy', productionCsp(nonce, deployedServer && !loopback))
 
 		return next({context: {nonce}})
 	}
