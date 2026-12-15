@@ -36,6 +36,13 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 	refreshToken: string
 }) {
 	/**
+	 * Capture the generation before checking that the session is live. A sign-out
+	 * before the check fails it; a sign-out after changes the generation and fails
+	 * the transaction. Reading later would let a just-revoked session look valid.
+	 */
+	const [user] = yield* usersQueries.select({id: userId})
+
+	/**
 	 * Minting an access token is an identity-extending action: it must come from
 	 * a live refresh session, not just a still-valid access token. Without this,
 	 * a device evicted by `signOutAll` could renew its access token indefinitely
@@ -55,9 +62,6 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 			message: formatBanRetryWait(currentBansAndExcessiveActivities),
 			userId,
 		})
-
-	/** Find the user by id */
-	const [user] = yield* usersQueries.select({id: userId})
 
 	if (!user)
 		return yield* opsFailure({
