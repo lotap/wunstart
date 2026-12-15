@@ -74,6 +74,12 @@ const identityOutcomes = [
 		mono: true,
 	},
 	{
+		situation: 'DeadSessionError',
+		outcome:
+			'The access token is valid but its refresh pair is unusable or names a different session. Both cookies are cleared with no refresh fallback, and the request continues as an Anon.',
+		mono: true,
+	},
+	{
 		situation: 'KnownServerError',
 		outcome:
 			'Direct op control failures, such as a ban refusal or auth attempt allowance 429, propagate untouched without clearing cookies. verifyAuth and verifyAnon rethrow KnownServerError first; the request does not fall through to an Anon.',
@@ -250,10 +256,12 @@ export function MiddlewarePanel() {
 				<Prose>
 					An Anon is a signed JWS in the <InlineCode>anon</InlineCode> cookie carrying{' '}
 					<InlineCode>id</InlineCode>, <InlineCode>createdAt</InlineCode>,{' '}
-					<InlineCode>iat</InlineCode>, <InlineCode>ipAddresses</InlineCode>, and{' '}
-					<InlineCode>registered</InlineCode>. It stays stateless until the first meaningful action,
-					then the server materializes an <InlineCode>anons</InlineCode> row and flips{' '}
-					<InlineCode>registered</InlineCode>.
+					<InlineCode>iat</InlineCode>, <InlineCode>exp</InlineCode>,{' '}
+					<InlineCode>ipAddresses</InlineCode>, <InlineCode>userAgents</InlineCode>,{' '}
+					<InlineCode>countries</InlineCode>, <InlineCode>cities</InlineCode>,{' '}
+					<InlineCode>regions</InlineCode>, and <InlineCode>registered</InlineCode>. It stays
+					stateless until the first meaningful action, then the server materializes an{' '}
+					<InlineCode>anons</InlineCode> row and flips <InlineCode>registered</InlineCode>.
 				</Prose>
 				<Prose>
 					<InlineCode>createdAt</InlineCode> is the identity birth and survives;{' '}

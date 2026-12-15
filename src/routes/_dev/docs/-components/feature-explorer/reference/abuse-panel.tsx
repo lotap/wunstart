@@ -121,7 +121,7 @@ const tokenFailureGroups = [
 	{label: 'Access JWE', rows: toTokenFailureRows(ACCESS_TOKEN_FAILURES)},
 	{label: 'Refresh JWS · refresh entry', rows: toTokenFailureRows(REFRESH_TOKEN_FAILURES)},
 	{label: 'Refresh grace · replay', rows: toTokenFailureRows(GRACE_REPLAY_FAILURES, ['expired'])},
-	{label: 'Anon JWS', rows: toTokenFailureRows(ANON_TOKEN_FAILURES, ['expired'])},
+	{label: 'Anon JWS', rows: toTokenFailureRows(ANON_TOKEN_FAILURES)},
 ]
 
 /** The ban scopes and penalty curve, split out to keep the panel component readable. */
@@ -322,25 +322,20 @@ export function AbusePanel() {
 						the identity on the row; a shared NAT, and on a signed-in send the account itself, can
 						be banned. A new ban starts at {PENALTY_INTERVAL_INITIAL_SECONDS} seconds at the
 						threshold (more when the window total already exceeds it; see Bans for the curve); a
-						refusal while it is active carries its full weight and extends it, and the 429 carries
-						the remaining wait for the caller’s network or identity ban; a credential-only refusal
-						is generic. A refusal inside the rotation window (
+						refusal while it is active carries its full weight and extends it, answered 429 per the
+						response contract below. A refusal inside the rotation window (
 						<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
 						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>) mails nothing,
 						carries no weight, and reports <InlineCode>TOO_SOON_SINCE_LAST_RESET</InlineCode>.
 					</PanelRow>
 					<PanelRow label="credential failure">
 						The op’s <InlineCode>rateAllowance</InlineCode> sets the weight. Password and passcode
-						ops choose it inline; token entries are tabulated under token failure weights. Wrong
-						passwords and unknown emails share one generic message; passcode verification reports
-						wrong, expired, and too-many-attempts failures distinctly; email-change recovery returns
-						one generic failure, while restore returns state-specific terminal and code messages.
+						ops choose it inline; token entries are tabulated under token failure weights. Which
+						failures share a message is the response contract below.
 					</PanelRow>
 					<PanelRow label="rate-limit denial">
 						Carries the full {threshold}. A denied attempt while a ban is active extends it, so a
-						retry cannot shorten the wait; the response is a direct 429 with the remaining wait for
-						the caller’s network or identity ban, or a generic message when only a credential ban is
-						active.
+						retry cannot shorten the wait; the response is a direct 429 per the contract below.
 					</PanelRow>
 					<PanelRow label="auth attempt allowance denial">
 						Zero. The auth attempt allowance bounds pre-hash work and is audited; the denial adds no
@@ -417,8 +412,10 @@ export function AbusePanel() {
 				</div>
 				<Prose>
 					Rate allowance is failures per ban window; weight is the threshold divided by rate
-					allowance, rounded up. Anon and grace expired rows are unreachable today and omitted; the
-					policy maps still define them. Terminal refresh-token handling never feeds the ban
+					allowance, rounded up. Anon expired is reachable and weight 0: the middleware treats an
+					expired Anon token as absent and issues a fresh identity. Only the grace expired row is
+					unreachable (the grace JWE carries no <InlineCode>exp</InlineCode>) and omitted; its
+					policy map still defines it. Terminal refresh-token handling never feeds the ban
 					threshold; its behavior lives in <PanelLink panel="auth">Auth</PanelLink>.
 				</Prose>
 			</PanelSection>
@@ -436,11 +433,14 @@ export function AbusePanel() {
 						refusal and an allowance denial directly; neither is charged to the in-memory limiter. A
 						ban refusal’s message is “Too many attempts. Try again in …” with the wait for the
 						caller’s network or identity ban, rounded up to whole minutes; a credential-only refusal
-						is generic. The request lanes keep the limiter’s “Slow down a bit” response.
+						is generic.
 					</PanelRow>
 					<PanelRow label="Anticipated failure" labelVariant="text">
-						HTTP 422 with the op’s client-safe message. Credential failures deliberately share one
-						message so the response does not reveal whether the account exists.
+						HTTP 422 with the op’s client-safe message. Password and unknown-email failures
+						deliberately share one message so the response does not reveal whether the account
+						exists; passcode verification reports wrong, expired, and too-many-attempts failures
+						distinctly; email-change recovery returns one generic failure, while account restore
+						returns state-specific terminal and code messages.
 					</PanelRow>
 					<PanelRow label="Unexpected failure" labelVariant="text">
 						HTTP 500 with a generic message. Internal details stay in the logs.

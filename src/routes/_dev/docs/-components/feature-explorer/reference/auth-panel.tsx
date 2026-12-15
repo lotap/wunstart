@@ -17,7 +17,6 @@ import {
 import {
 	RESTORE_CODE_EXPIRATION,
 	RESTORE_CODE_LENGTH,
-	RESTORE_GRANT_RETENTION_WINDOW,
 	RESTORE_RESEND_FLOOR,
 	RESTORE_WINDOW,
 } from '#/db/models/user-restore-grants/consts.ts'
@@ -145,11 +144,11 @@ const passwordChangeChart = `flowchart LR
   changeOp -->|"sudo lease · stale fails"| sudo{"sudoExpiresAt"}
   changeOp -->|"update hash"| users
   changeOp -->|"hash new password"| hash
-  changeOp -->|"signOutAll · archive all"| sessionArchive
-  changeOp -->|"reissue current · access JWE"| access
+  changeOp -->|"existing password, sign-out-all on → archive other sessions"| sessionArchive
+  changeOp -->|"same condition → reissue current session + access token"| access
   changeOp -->|"confirm"| mail{{"EmailService"}}
   changeOp -->|"log"| logs
-  changeFn -.->|"reissued pair · fresh sudo"| access`
+  changeFn -.->|"existing password + sign-out-all on → reissued pair + fresh sudo"| access`
 
 const recoverEmailChart = `flowchart LR
   page(["/recover-email"]) -->|"email + recovery code"| fn["handleRecoverEmailChange"]
@@ -183,7 +182,7 @@ const restoreUserChart = `flowchart LR
   fn -->|"rate limit + requireAnon"| mw["rateLimit · requireAnon"] -->|"runOp"| op["restoreUser"]
   op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
   op -->|"verify"| hash{{"AuthHasher DO"}}
-  op -->|"restore · re-point · convert bans · close"| tx[("users_archive → users · user_restore_grants · activities · bans")]
+  op -->|"restore · re-point · convert bans · close"| tx[("users_archive → users · user_restore_grants · activities · bans · bans_archive")]
   op -->|"active USER ban"| banned["reactivated · no session"]
   op -->|"session · retire anon"| cookie[/"auth cookies"/]
   page -->|"resend"| resendFn["handleResendRestoreCode"] -->|"rotate · send"| mail{{"EmailService"}}`
@@ -348,6 +347,7 @@ const authFlows: FeatureFlow[] = [
 			'email_change_recoveries_archive',
 			'activities',
 			'bans',
+			'bans_archive',
 			'user_restore_grants',
 		],
 		charts: [{source: removeAccountChart}],
@@ -370,6 +370,7 @@ const authFlows: FeatureFlow[] = [
 			'users_archive',
 			'activities',
 			'bans',
+			'bans_archive',
 			'email_change_recoveries',
 			'email_change_recoveries_archive',
 			'sessions',
@@ -474,10 +475,10 @@ function RemovalRecoverySection() {
 					The current address always gets a grant; the recovery anchor gets one only when it was
 					live at removal. Each row owns its own UUID, code, send floor, and stored deadline; the
 					UUID is the page handle, so the reactivation page never asks for or displays an email.
-					There is no archive twin: a grant is an expiring capability, and the daily batched{' '}
-					<InlineCode>purgeRestoreGrants</InlineCode> sweep hard-deletes rows once{' '}
-					<InlineCode>windowExpiresAt</InlineCode> is more than {RESTORE_GRANT_RETENTION_WINDOW} in
-					the past. The permanent record is the user archive plus the removal activity.
+					There is no archive twin: a grant is an expiring capability, swept by{' '}
+					<InlineCode>purgeRestoreGrants</InlineCode> in batches once its window is past the
+					retention period; the permanent record is the user archive row plus the removal activity.
+					The daily schedule lives in <PanelLink panel="runtime">Runtime & hashing</PanelLink>.
 				</PanelRow>
 				<PanelRow label="code">
 					{RESTORE_CODE_LENGTH} digits, valid {RESTORE_CODE_EXPIRATION}, Argon2id hashed, and
@@ -598,7 +599,7 @@ export function AuthPanel() {
 						One active row exists per email and identity. Sign-up and sign-in share the Anon’s code;
 						reverify uses the User’s row. Anon-keyed codes verify only in the browser that requested
 						them; User-keyed codes work from any signed-in device. A code stays valid until it is
-						burned, expires, or a credential change archives it.
+						burned, expires, sign-out-all retires it, or a credential change archives it.
 					</PanelRow>
 					<PanelRow label="delivery">
 						Development sends to Mailpit. Production uses the configured email transport.

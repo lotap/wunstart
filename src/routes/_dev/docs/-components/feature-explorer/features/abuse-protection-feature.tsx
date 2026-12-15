@@ -45,17 +45,15 @@ export function AbuseProtectionFeature() {
 				</Prose>
 				<PanelList>
 					<PanelRow label="All server functions">
-						150 requests per minute per network, set by{' '}
-						<InlineCode>createRateLimit(150)</InlineCode> in <InlineCode>src/start.ts</InlineCode>.
+						Per-network limiter installed in <InlineCode>src/start.ts</InlineCode>; the{' '}
+						<PanelLink panel="abuse">Rate limits & bans reference</PanelLink> owns the limit and
+						lane map.
 					</PanelRow>
 					<PanelRow label="Auth functions">
-						The auth limiter allows 10 requests per minute per network (
-						<InlineCode>{"createRateLimit(10, 'auth')"}</InlineCode> in{' '}
-						<InlineCode>src/middleware/rate-limit.ts</InlineCode>) in its own{' '}
-						<InlineCode>auth|&lt;network&gt;</InlineCode> score. Passing both limiters charges each
-						lane’s own budget; the auth lane does not draw on the global score. Attach{' '}
-						<InlineCode>rateLimit</InlineCode> to auth-flow functions; the global limiter remains
-						the outer bound.
+						A tighter per-network lane in its own score: attach <InlineCode>rateLimit</InlineCode>{' '}
+						to auth-flow functions, with the global limiter as the outer bound. Passing both
+						limiters charges each lane’s own budget; size and keying live in the{' '}
+						<PanelLink panel="abuse">reference</PanelLink>.
 					</PanelRow>
 					<PanelRow label="Auth attempt allowance">
 						Unauthenticated credential presentations are capped before any hashing, so a busy office
