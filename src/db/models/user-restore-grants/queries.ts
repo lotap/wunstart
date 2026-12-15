@@ -33,12 +33,7 @@ const grantSelection = {...grantCols, isWindowActive, isCodeActive}
 
 /// INSERT ///
 
-/**
- * Inserts the current grant and, when the anchor was live, its anchor grant.
- * The row count varies (one or two), so the statement cannot be prepared; a
- * removal is the only caller. Both the code and the window start now in the
- * same statement, so the stored deadline is exact.
- */
+/** Inserts one or two grants, starting the code and window clocks now. */
 export const insert = createQueryFn({
 	vSchema: V.InsertMany,
 	query: (qx, grants) =>
@@ -56,10 +51,7 @@ export const insert = createQueryFn({
 
 /// SELECT ///
 
-/**
- * Resolves the public link handle to its grant, with SQL-derived active flags.
- * Includes `codeHash` because the caller verifies the code against it.
- */
+/** Resolves the public grant id, including the code hash. */
 export const select = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
@@ -71,11 +63,7 @@ export const select = createPreparedQuery({
 			.prepare(`${labelPrefix}_select`),
 })
 
-/**
- * Locks the whole grant group for one removed User. A restore finds its
- * target by id and re-checks the generation and flags under this lock, so a
- * CURRENT and an ANCHOR restore cannot both commit.
- */
+/** Locks one removed User's grant group. */
 export const selectByUsersArchiveIdForUpdate = createPreparedQuery({
 	vSchema: V.ByUsersArchiveId,
 	stmtFn: (qx) =>
@@ -89,12 +77,7 @@ export const selectByUsersArchiveIdForUpdate = createPreparedQuery({
 
 /// UPDATE ///
 
-/**
- * Rotates a grant's code for a resend. The CAS on the code hash means
- * concurrent resends cannot both mail a code, the send floor serializes a
- * burst on one grant, and the new code expires at the earlier of its lifespan
- * and the stored window deadline.
- */
+/** Rotates the code; the CAS and send floor serialize resends. */
 export const rotateCode = createPreparedQuery({
 	vSchema: V.Rotate,
 	stmtFn: (qx) =>
@@ -118,11 +101,7 @@ export const rotateCode = createPreparedQuery({
 			.prepare(`${labelPrefix}_rotate_code`),
 })
 
-/**
- * Closes every grant of one removed User. The guards make an already
- * restored or expired group a zero-row update; zero rows means the restore
- * must roll back.
- */
+/** Closes the grant group; zero rows means the restore must roll back. */
 export const markRestored = createPreparedQuery({
 	vSchema: V.ByUsersArchiveId,
 	stmtFn: (qx) =>
@@ -138,4 +117,23 @@ export const markRestored = createPreparedQuery({
 			)
 			.returning({id: grantId})
 			.prepare(`${labelPrefix}_mark_restored`),
+})
+
+/// DELETE ///
+
+/** Deletes up to `limit` grants past the retention cutoff. */
+export const deleteByCutoff = createPreparedQuery({
+	vSchema: V.ByCutoff,
+	stmtFn: (qx) =>
+		qx
+			.delete(activeTable)
+			.where(
+				sql`${grantId} IN (
+					SELECT ${grantId} FROM ${activeTable}
+					WHERE ${windowExpiresAt} < now() - ${sql.placeholder('cutoff')}::interval
+					LIMIT ${sql.placeholder('limit')}
+				)`,
+			)
+			.returning({id: grantId})
+			.prepare(`${labelPrefix}_delete_by_cutoff`),
 })

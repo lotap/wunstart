@@ -6,7 +6,7 @@ import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
 import {
 	RestoreAlreadyCompletedError,
 	RestoreLinkExpiredError,
-} from '#/db/ops/auth/users/_restore-user-errors.ts'
+} from '#/db/ops/auth/users/restore-user-errors.ts'
 import {restoreUser} from '#/db/ops/auth/users/restore-user.ts'
 import {emailLayer} from '#/email/layer.ts'
 import {RestoreUserCredentials} from '#/isomorphic/validations/auth.ts'

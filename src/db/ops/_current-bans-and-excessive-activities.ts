@@ -56,7 +56,7 @@ export const checkCurrentBansAndExcessiveActivities = Effect.fn(
 )(function* ({ipAddress, ...targets}: BanCheckTargets) {
 	const rows = yield* activitiesBansQueries.selectCurrentAndExcessiveByTargets({
 		...targets,
-		ipNetwork: ipAddress == null ? undefined : ipNetwork(ipAddress),
+		ipNetwork: ipAddress == null ? null : ipNetwork(ipAddress),
 	})
 
 	const prefetchedRowsRef = yield* Effect.serviceOption(CurrentBansAndExcessiveActivities)

@@ -50,10 +50,14 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 	sudoExpiresAt?: DateTime.Utc
 	refreshToken: string
 }) {
-	yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
-
-	/** Find the user by id */
+	/**
+	 * Capture the generation before checking that the session is live. A sign-out
+	 * before the check fails it; a sign-out after changes the generation and fails
+	 * the transaction. Reading later would let a just-revoked session look valid.
+	 */
 	const [user] = yield* usersQueries.select({id: userId})
+
+	yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
 
 	if (!user)
 		return yield* opsFailure({

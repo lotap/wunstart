@@ -3,8 +3,8 @@
  *
  * This is the supported import surface for server fns and subfolders. A
  * message emitted only by one subfolder lives in that subfolder’s
- * `_messages.ts` (`strategies/email/`, `strategies/password/`, `tokens/`),
- * which is not an external import surface. This file holds copy emitted by
+ * `_messages.ts` (`strategies/email/`, `strategies/password/`, `tokens/`,
+ * `users/`), which is not an external import surface. This file holds copy emitted by
  * domain-root modules or shared across sub-scopes; promote a message here when
  * a second scope needs it. Audit causes, parameter guards, internal state-error
  * text, and log text are diagnostics and stay at the branch.

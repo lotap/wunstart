@@ -1,4 +1,4 @@
-import {and, eq, getColumns, isNotNull, sql} from 'drizzle-orm'
+import {and, desc, eq, getColumns, isNotNull, sql} from 'drizzle-orm'
 
 import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
@@ -182,15 +182,7 @@ export const incrementAttempts = createPreparedQuery({
 
 /// ARCHIVE ///
 
-/**
- * The live archived anchor for a restore grant's user. A restore re-arms it on
- * the old address only while its own window is still open; an anchor whose
- * window closed at any point during the removal stays archived.
- *
- * The projection asserts the non-null side of the two PII columns the active
- * anchor requires: the query filters both, and `window_expires_at > now()`
- * excludes a null window a second time.
- */
+/** The live anchor archived by this removal, newest first if duplicates exist. */
 export const archiveSelectLiveByUsersArchiveId = createPreparedQuery({
 	vSchema: V.ByUsersArchiveId,
 	stmtFn: (qx) =>
@@ -210,6 +202,7 @@ export const archiveSelectLiveByUsersArchiveId = createPreparedQuery({
 					sql`${archiveTable.windowExpiresAt} > now()`,
 				),
 			)
+			.orderBy(desc(archiveTable.archiveId))
 			.limit(1)
 			.prepare(`${labelPrefix}_archive_select_live_by_users_archive_id`),
 })

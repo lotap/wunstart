@@ -1,16 +1,5 @@
 import {sql} from 'drizzle-orm'
-import {
-	bigint,
-	boolean,
-	cidr,
-	index,
-	inet,
-	jsonb,
-	smallint,
-	text,
-	uuid,
-	varchar,
-} from 'drizzle-orm/pg-core'
+import {bigint, boolean, cidr, index, inet, jsonb, smallint, text, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG} from '#/db/helpers/column-config.ts'
 import {createActiveLogTable, createArchiveLogTable} from '#/db/helpers/table-fns.ts'
@@ -27,7 +16,7 @@ const baseCols = {
 	success: boolean().notNull(),
 	failureCause: text(), // Could be an enum, but it gets difficult to manage as ops are added
 	meta: jsonb(),
-	failedCredential: varchar({length: 255}),
+	failedCredential: text(),
 	anonId: uuid().references(() => anons.id),
 	anonsArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => anonsArchive.archiveId),
 	ipAddress: inet().notNull(),

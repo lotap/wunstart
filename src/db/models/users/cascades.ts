@@ -1,4 +1,4 @@
-import {eq, sql} from 'drizzle-orm'
+import {and, eq, inArray, sql} from 'drizzle-orm'
 import {Effect} from 'effect'
 
 import {createArchiveFn} from '#/db/helpers/archive-fns.ts'
@@ -87,9 +87,10 @@ export const archive = createArchiveFn({
 				.set({usersArchiveId: archiveId, userId: null})
 				.where(eq(emailVerificationsArchive.userId, id)),
 
+			/** Only the live-at-removal anchor carries usersArchiveId; older rows just lose the FK. */
 			tx
 				.update(emailChangeRecoveriesArchive)
-				.set({usersArchiveId: archiveId, userId: null})
+				.set({userId: null})
 				.where(eq(emailChangeRecoveriesArchive.userId, id)),
 		]
 	},
@@ -106,29 +107,16 @@ type RestoreInput = {
 }
 
 /**
- * Re-inserts a removed User and re-points the active rows that the archive
- * cascade had redirected at `usersArchiveId`.
- *
- * The restored row reuses the archived id and creation time but takes the
- * grant's email, has no password, and starts at identity generation
- * zero. Activities and bans come back to `userId` in place; their archive twins
- * stay archived, because those rows are history, not the User's live state.
- * Sessions, verification codes and the archived anchor also stay archived.
- *
- * When the restore used the CURRENT grant and the archived anchor is still
- * inside its window, the anchor is re-armed with a fresh code delivered after
- * the transaction. Restoring through the ANCHOR grant does not re-arm it.
- *
- * App models that opt into removal recovery restore after this one in the same
- * transaction, keyed by `usersArchiveId`, then the caller closes the grant
- * group. There is no registry; the restore op imports them.
+ * Restores the archived User and re-points its active rows. Bans earned while
+ * removed become USER-scope and merge with any pre-removal ban. The CURRENT
+ * grant re-arms a live anchor; the caller closes the grant group afterward.
  */
 export const restore = createRestoreFn<
 	RestoreInput,
 	(typeof archiveTable)['$inferSelect'],
 	typeof activeTable
 >({
-	selectFn: queries.archiveSelect,
+	selectFn: queries.archiveSelectByArchiveId,
 	activeTable,
 	archiveTable,
 	toActiveRow: (archived, input) => ({
@@ -145,11 +133,72 @@ export const restore = createRestoreFn<
 			.set({usersArchiveId: null, userId: archived.id})
 			.where(eq(activities.usersArchiveId, input.archiveId)),
 
-		tx
-			.update(bans)
-			.set({usersArchiveId: null, userId: archived.id})
-			.where(eq(bans.usersArchiveId, input.archiveId)),
+		/**
+		 * A restored User must end up with at most one USER-scope ban. A pre-removal
+		 * ban keeps USER scope, while a ban earned during removal is ARCHIVED_USER;
+		 * both can exist, and the unique constraint would reject converting both to
+		 * the same live user target.
+		 */
+		Effect.gen(function* () {
+			const removedUserBans = yield* tx
+				.select()
+				.from(bans)
+				.where(
+					and(
+						eq(bans.usersArchiveId, input.archiveId),
+						inArray(bans.scope, ['USER', 'ARCHIVED_USER']),
+					),
+				)
+				.for('update')
 
+			const existingUserBan = removedUserBans.find((ban) => ban.scope === 'USER')
+			const archivedUserBan = removedUserBans.find((ban) => ban.scope === 'ARCHIVED_USER')
+
+			if (existingUserBan && archivedUserBan) {
+				/** Merge the two rows: keep the later expiry, combine evidence and weight. */
+				const expiresAt = [existingUserBan.expiresAt, archivedUserBan.expiresAt]
+					.filter((value): value is Date => value !== null)
+					.reduce<Date | null>(
+						(latest, value) => (latest === null || value > latest ? value : latest),
+						null,
+					)
+
+				yield* tx
+					.update(bans)
+					.set({
+						userId: archived.id,
+						usersArchiveId: null,
+						activityIds: [
+							...new Set([...existingUserBan.activityIds, ...archivedUserBan.activityIds]),
+						],
+						activitiesArchiveIds: [
+							...new Set([
+								...existingUserBan.activitiesArchiveIds,
+								...archivedUserBan.activitiesArchiveIds,
+							]),
+						],
+						totalWeight: existingUserBan.totalWeight + archivedUserBan.totalWeight,
+						expiresAt,
+					})
+					.where(eq(bans.id, existingUserBan.id))
+
+				yield* tx.delete(bans).where(eq(bans.id, archivedUserBan.id))
+			} else if (archivedUserBan) {
+				/** Convert the ban earned while the account was removed. */
+				yield* tx
+					.update(bans)
+					.set({scope: 'USER', userId: archived.id, usersArchiveId: null})
+					.where(eq(bans.id, archivedUserBan.id))
+			} else if (existingUserBan) {
+				/** Restore the pre-removal ban to the live user. */
+				yield* tx
+					.update(bans)
+					.set({userId: archived.id, usersArchiveId: null})
+					.where(eq(bans.id, existingUserBan.id))
+			}
+		}),
+
+		/** Only CURRENT restores with a live anchor supply a code hash. */
 		input.anchorCodeHash === null
 			? Effect.void
 			: emailChangeRecoveriesCascades

@@ -1,6 +1,6 @@
 import {DateTime, Effect} from 'effect'
 
-import {DB, dbLayer} from '#/db/index.ts'
+import {DB} from '#/db/index.ts'
 import * as sessionsUsersQueries from '#/db/models/sessions---users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
@@ -31,42 +31,10 @@ import {EmailPasswordCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {needsRehash} from './_check-rehash.ts'
 import {PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
-import {rehashPassword} from './_rehash-password.ts'
 
-/**
- * Burn the same Wasm work as a real password check on paths with no hash to
- * verify, keeping sign-in latency uniform for unknown and passwordless emails.
- * Sharded by the caller's network, never the target user's.
- */
+/** Burn equivalent hashing work for unknown or passwordless users, keyed by network. */
 const verifyDummyPassword = (password: string, ipAddress: string) =>
 	verifyTarget(DUMMY_ARGON2_HASH, password).pipe(withPreAuthHashing(ipAddress))
-
-/**
- * Rehash after sign-in has succeeded, in a runtime of its own: `runOp` tears
- * the op’s layers down when the op returns, so a forked effect would not
- * survive. `waitUntil` keeps the Workers request alive until the promise
- * settles, and a failed hand-off or rehash is logged generically so it never
- * fails or delays the response.
- */
-const schedulePasswordRehash = (params: {userId: string; password: string; passwordHash: string}) =>
-	Effect.gen(function* () {
-		const rehash = rehashPassword(params).pipe(
-			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide([dbLayer, HashingStub.layer(userHasherKey(params.userId))]),
-			Effect.catchCause(() => Effect.logWarning('Failed to rehash the password after sign-in')),
-		)
-
-		// Intentionally a separate runtime: the op’s runtime and layers are torn down on return
-		// @effect-diagnostics-next-line runEffectInsideEffect:off
-		const promise = Effect.runPromise(rehash)
-
-		yield* Effect.promise(() => import('cloudflare:workers')).pipe(
-			Effect.flatMap(({waitUntil}) => Effect.sync(() => waitUntil(promise))),
-			Effect.catchCause(() =>
-				Effect.logWarning('Failed to schedule the password rehash after sign-in'),
-			),
-		)
-	})
 
 /**
  * Authenticate a user and start an associated session.
@@ -307,17 +275,12 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 			yield* send({to: userEmail, subject, html, text})
 		}).pipe(Effect.ignore({log: true, message: 'Failed to dispatch the sign-in notification'}))
 
-		/**
-		 * Only a successful sign-in reaches this point: schedule the rehash after
-		 * the session work and outside the response path, so a params bump cannot
-		 * make a successful sign-in measurably slower than a failed one.
-		 */
-		if (needsRehash(passwordHash)) yield* schedulePasswordRehash({userId, password, passwordHash})
-
 		return {
 			user: {userId, email: userEmail},
 			session,
 			access,
+			/** Host-owned hand-off; passwordHash is the compare-and-swap guard. */
+			passwordRehash: needsRehash(passwordHash) ? {userId, passwordHash} : null,
 			logging: {anonId: null, anonsArchiveId: retiredAnon.archiveId, userId},
 		}
 	})

@@ -1,5 +1,5 @@
 import {createSelectSchema} from 'drizzle-orm/effect-schema'
-import {Schema, Struct} from 'effect'
+import {Predicate, Schema, Struct} from 'effect'
 
 import {UUID, withNullDefault} from '#/db/helpers/validators.ts'
 import {activeTable as activities} from '#/db/models/activities/schemas.ts'
@@ -13,17 +13,6 @@ const banScopesSelectPrimitive = createSelectSchema(banScopes)
 export type BanScope = (typeof banScopesSelectPrimitive)['Type']
 
 const activitiesSelectPrimitive = createSelectSchema(activities)
-
-/** Decoded value of one ban target column; nullish means the target is absent. */
-type TargetValue = string | bigint | null | undefined
-
-/**
- * A target is present when it is neither null nor the optional network's
- * undefined. Nullable target columns decode to null; `ipNetwork` decodes to
- * undefined when the lookup is keyed by another column, so a strict `!== null`
- * would count the absent network as a target.
- */
-const isPresent = (value: TargetValue) => value != null
 
 /// SELECT ///
 
@@ -44,23 +33,22 @@ export const ByManyTargets = activitiesSelectPrimitive
 			anonsArchiveId: (field) => field.pipe(withNullDefault),
 			failedCredential: (field) => field.pipe(withNullDefault),
 			/**
-			 * The activities column is NOT NULL, so it cannot default to null.
-			 * A single-target lookup may be keyed by any other column, and then
-			 * the network is absent rather than null.
+			 * The column is NOT NULL in activities, so add null for non-network
+			 * lookups; withNullDefault supplies it when the key is omitted.
 			 */
-			ipNetwork: (field) => Schema.optional(field),
+			ipNetwork: (field) => Schema.NullOr(field).pipe(withNullDefault),
 			userId: (field) => field.pipe(withNullDefault),
 			usersArchiveId: (field) => field.pipe(withNullDefault),
 		}),
 	)
 	.check(
-		Schema.makeFilter((val) => Object.values(val).some(isPresent), {
+		Schema.makeFilter((val) => Object.values(val).some(Predicate.isNotNull), {
 			message: 'ByManyTargets: at least one target must be present',
 		}),
 	)
 
 export const BySingleTarget = ByManyTargets.check(
-	Schema.makeFilter((val) => Object.values(val).filter(isPresent).length === 1, {
+	Schema.makeFilter((val) => Object.values(val).filter(Predicate.isNotNull).length === 1, {
 		message: 'BySingleTarget: exactly one target must be present',
 	}),
 )

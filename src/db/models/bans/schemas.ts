@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm'
-import {bigint, check, cidr, index, timestamp, unique, uuid, varchar} from 'drizzle-orm/pg-core'
+import {bigint, check, cidr, index, text, timestamp, unique, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
@@ -19,7 +19,7 @@ const baseCols = {
 	 * triggered the ban lives on the linked activities, not here
 	 */
 	ipNetwork: cidr(),
-	failedCredential: varchar({length: 255}),
+	failedCredential: text(),
 	// Arrays over join tables for query efficiency (ANY() joins). No FK constraints, because Postgres doesn't support FKs on array types.
 	activityIds: uuid().notNull().array(),
 	activitiesArchiveIds: bigint(ARCHIVE_ID_CONFIG).notNull().array(),
@@ -27,11 +27,7 @@ const baseCols = {
 	anonsArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => anonsArchive.archiveId),
 	userId: uuid().references(() => users.id),
 	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
-	/**
-	 * Total accumulated weight of every activity appended to this ban (starting
-	 * with the excessive window that created it). Drives penalty-extension math
-	 * without joining activities
-	 */
+	/** Window weight at creation plus later extensions; the triggering refusal is not seeded. */
 	totalWeight: bigint(ARCHIVE_ID_CONFIG).notNull().default(BigInt(0)),
 }
 

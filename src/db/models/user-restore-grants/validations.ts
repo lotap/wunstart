@@ -2,7 +2,7 @@ import {createInsertSchema, createSelectSchema} from 'drizzle-orm/effect-schema'
 import {Schema, Struct} from 'effect'
 
 import type {RefinementsFor} from '#/db/helpers/types.ts'
-import {Argon2Hash} from '#/db/helpers/validators.ts'
+import {Argon2Hash, PGVerboseInterval, PositiveInt} from '#/db/helpers/validators.ts'
 import {Email} from '#/isomorphic/validators.ts'
 
 import {activeTable} from './schemas.ts'
@@ -37,3 +37,10 @@ export const ByUsersArchiveId = Schema.Struct({usersArchiveId: Schema.BigInt})
 export const Rotate = selectPrimitive
 	.mapFields(Struct.pick(['id', 'codeHash']))
 	.mapFields(Struct.assign({nextCodeHash: Argon2Hash}))
+
+/// DELETE ///
+
+export const ByCutoff = Schema.Struct({
+	cutoff: PGVerboseInterval,
+	limit: PositiveInt,
+})

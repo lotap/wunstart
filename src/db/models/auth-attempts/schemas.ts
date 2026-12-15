@@ -1,12 +1,4 @@
-import {
-	index,
-	integer,
-	pgEnum,
-	primaryKey,
-	snakeCase,
-	timestamp,
-	varchar,
-} from 'drizzle-orm/pg-core'
+import {index, integer, pgEnum, primaryKey, snakeCase, text, timestamp} from 'drizzle-orm/pg-core'
 
 import {TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 
@@ -35,7 +27,7 @@ export const activeTable = snakeCase.table(
 		 * The network CIDR, or the email the presentation claimed — lowercased by the
 		 * email validator on decode, since the column has no such constraint
 		 */
-		target: varchar({length: 255}).notNull(),
+		target: text().notNull(),
 		windowStart: timestamp(TIMESTAMPTZ_CONFIG).notNull().defaultNow(),
 		count: integer().notNull().default(0),
 	},

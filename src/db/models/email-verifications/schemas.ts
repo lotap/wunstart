@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm'
-import {bigint, smallint, text, timestamp, uniqueIndex, uuid, varchar} from 'drizzle-orm/pg-core'
+import {bigint, smallint, text, timestamp, uniqueIndex, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
@@ -22,7 +22,7 @@ const baseCols = {
 	 * `auth_attempts`. Archived rows keep their final value.
 	 */
 	attempts: smallint().notNull().default(0),
-	email: varchar({length: 254}).notNull(),
+	email: text().notNull(),
 }
 
 /** The active email_verification table */

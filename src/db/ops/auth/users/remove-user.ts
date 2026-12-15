@@ -16,15 +16,9 @@ import {sendAccountRemovalNotice} from './_account-removal-notifications.ts'
 import {generateRestoreCode} from './_restore-user-code.ts'
 
 /**
- * Remove the signed-in user's account.
- *
- * Requires fresh identity verification (sudo). A stale one must re-verify via
- * password-reverify/email-reverify first. In one transaction the user is
- * archived and gets a current restore grant, plus an anchor grant when the
- * recovery anchor is still live. Both codes are hashed before the transaction;
- * the removal notices are best-effort after it. The success activity this op
- * logs afterwards resolves its own userId to the users_archive id when the FK
- * proves the row has moved.
+ * Removes the signed-in user and opens restore grants for the current address
+ * and, when live, the recovery anchor. Codes are hashed before the transaction;
+ * notices are best-effort afterward.
  */
 const _removeUser = Effect.fn('removeUser')(function* ({
 	ipAddress,
@@ -50,72 +44,87 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 	return yield* Effect.gen(function* () {
 		yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
 
-		/**
-		 * The live-anchor read only decides whether an anchor code is worth hashing.
-		 * The transaction re-reads the anchor under the user lock; the grant row is
-		 * the snapshot.
-		 */
-		const [anchorBeforeRemoval] = yield* emailChangeRecoveriesQueries.selectByUser({userId})
-
 		const currentRestoreCode = yield* generateRestoreCode()
-
-		const anchorRestoreCode = anchorBeforeRemoval?.isWindowActive
-			? yield* generateRestoreCode()
-			: null
 
 		const db = yield* DB
 
-		const removed = yield* retryTransientOrArchiveRace(
-			db.transaction((tx) =>
-				Effect.gen(function* () {
-					/** Lock the row so a concurrent email change or removal serializes behind us */
-					const [user] = yield* usersQueries.selectForUpdate({id: userId}, tx)
+		/**
+		 * Hash outside the transaction. If an anchor appears after the pre-read,
+		 * retry once with a fresh code instead of dropping the ANCHOR grant.
+		 */
+		const {removed, anchorRestoreCode} = yield* Effect.gen(function* () {
+			const [anchorBeforeRemoval] = yield* emailChangeRecoveriesQueries.selectByUser({userId})
+			const anchorCode = anchorBeforeRemoval?.isWindowActive ? yield* generateRestoreCode() : null
 
-					/**
-					 * A concurrent removal already reached the desired end state. There is
-					 * no second grant group to open for an archived user.
-					 */
-					if (!user) return null
+			const attemptRemoval = (
+				code: Effect.Success<ReturnType<typeof generateRestoreCode>> | null,
+			) =>
+				retryTransientOrArchiveRace(
+					db.transaction((tx) =>
+						Effect.gen(function* () {
+							/** Lock the row so a concurrent email change or removal serializes behind us */
+							const [user] = yield* usersQueries.selectForUpdate({id: userId}, tx)
 
-					const [anchor] = yield* emailChangeRecoveriesQueries.selectByUser({userId}, tx)
+							/** Another removal already finished. */
+							if (!user) return {kind: 'already-removed' as const}
 
-					const [archived] = yield* archiveUser({id: userId}, {tx})
+							const [anchor] = yield* emailChangeRecoveriesQueries.selectByUser({userId}, tx)
 
-					if (!archived) return yield* Effect.die(new Error('Problem archiving the removed user'))
+							if (anchor?.isWindowActive && code === null)
+								return {kind: 'anchor-code-needed' as const}
 
-					const grants: Array<{
-						usersArchiveId: bigint
-						kind: 'CURRENT' | 'ANCHOR'
-						email: string
-						codeHash: string
-					}> = [
-						{
-							usersArchiveId: archived.archiveId,
-							kind: 'CURRENT',
-							email: user.email,
-							codeHash: currentRestoreCode.codeHash,
-						},
-					]
+							const [archived] = yield* archiveUser({id: userId}, {tx})
 
-					if (anchor?.isWindowActive && anchorRestoreCode !== null)
-						grants.push({
-							usersArchiveId: archived.archiveId,
-							kind: 'ANCHOR',
-							email: anchor.anchorEmail,
-							codeHash: anchorRestoreCode.codeHash,
-						})
+							if (!archived)
+								return yield* Effect.die(new Error('Problem archiving the removed user'))
 
-					const insertedGrants = yield* restoreGrantsQueries.insert(grants, tx)
+							const grants: Array<{
+								usersArchiveId: bigint
+								kind: 'CURRENT' | 'ANCHOR'
+								email: string
+								codeHash: string
+							}> = [
+								{
+									usersArchiveId: archived.archiveId,
+									kind: 'CURRENT',
+									email: user.email,
+									codeHash: currentRestoreCode.codeHash,
+								},
+							]
 
-					const currentGrant = insertedGrants.find((grant) => grant.kind === 'CURRENT')
+							if (anchor?.isWindowActive && code !== null)
+								grants.push({
+									usersArchiveId: archived.archiveId,
+									kind: 'ANCHOR',
+									email: anchor.anchorEmail,
+									codeHash: code.codeHash,
+								})
 
-					if (!currentGrant)
-						return yield* Effect.die(new Error('Problem opening the current restore grant'))
+							const insertedGrants = yield* restoreGrantsQueries.insert(grants, tx)
 
-					return {currentGrant, grants: insertedGrants}
-				}),
-			),
-		)
+							const currentGrant = insertedGrants.find((grant) => grant.kind === 'CURRENT')
+
+							if (!currentGrant)
+								return yield* Effect.die(new Error('Problem opening the current restore grant'))
+
+							return {kind: 'removed' as const, currentGrant, grants: insertedGrants}
+						}),
+					),
+				)
+
+			const first = yield* attemptRemoval(anchorCode)
+
+			if (first.kind !== 'anchor-code-needed')
+				return {removed: first.kind === 'removed' ? first : null, anchorRestoreCode: anchorCode}
+
+			const retryAnchorCode = yield* generateRestoreCode()
+			const retry = yield* attemptRemoval(retryAnchorCode)
+
+			if (retry.kind === 'anchor-code-needed')
+				return yield* Effect.die(new Error('Removal anchor changed while preparing the removal'))
+
+			return {removed: retry.kind === 'removed' ? retry : null, anchorRestoreCode: retryAnchorCode}
+		})
 
 		if (removed) {
 			/** The current grant carries the removal deadline both notices render */

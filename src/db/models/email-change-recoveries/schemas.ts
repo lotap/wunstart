@@ -1,14 +1,5 @@
 import {sql} from 'drizzle-orm'
-import {
-	bigint,
-	index,
-	smallint,
-	text,
-	timestamp,
-	uniqueIndex,
-	uuid,
-	varchar,
-} from 'drizzle-orm/pg-core'
+import {bigint, index, smallint, text, timestamp, uniqueIndex, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
@@ -27,7 +18,7 @@ export const activeTable = createActiveTable(
 		userId: uuid()
 			.notNull()
 			.references(() => users.id),
-		anchorEmail: varchar({length: 254}).notNull(),
+		anchorEmail: text().notNull(),
 		codeHash: text().notNull(),
 		codeExpiresAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
 		windowExpiresAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
@@ -54,7 +45,7 @@ export const activeTable = createActiveTable(
 export const archiveTable = createArchiveTable(`${tableName}_archive`, {
 	userId: uuid().references(() => users.id),
 	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
-	anchorEmail: varchar({length: 254}), // nullable so PII can be erased while keeping the record
+	anchorEmail: text(), // nullable so PII can be erased while keeping the record
 	windowExpiresAt: timestamp(TIMESTAMPTZ_CONFIG),
 	attempts: smallint(),
 	lastSentAt: timestamp(TIMESTAMPTZ_CONFIG),
