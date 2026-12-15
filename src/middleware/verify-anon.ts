@@ -53,6 +53,8 @@ export const verifyAnon = createMiddleware({type: 'function'})
 				 * the cookie budget, so renewal is throttled instead of re-signing on
 				 * every server function.
 				 */
+				let anonPayload: AnonContext['anon'] = payload
+
 				if (
 					DateTime.toEpochMillis(DateTime.nowUnsafe()) - DateTime.toEpochMillis(payload.iat) >=
 					ANON_TOKEN_RENEWAL_MILLISECONDS
@@ -66,10 +68,7 @@ export const verifyAnon = createMiddleware({type: 'function'})
 
 						setAnonCookie(renewed.token)
 
-						// SAFETY: renewed.payload is the re-signed server-verified identity.
-						return next({
-							context: {anon: renewed.payload} as AnonContext,
-						})
+						anonPayload = renewed.payload
 					} catch (error) {
 						if (error instanceof KnownServerError) throw error
 
@@ -77,8 +76,8 @@ export const verifyAnon = createMiddleware({type: 'function'})
 					}
 				}
 
-				// SAFETY: payload is the server-verified verifyAnon result.
-				return next({context: {anon: payload} as AnonContext})
+				// SAFETY: anonPayload is payload, or renewed.payload after a successful renewal.
+				return next({context: {anon: anonPayload} as AnonContext})
 			} catch (error) {
 				if (error instanceof KnownServerError) throw error
 
