@@ -25,8 +25,10 @@ type PrefetchedRowsRef = Ref.Ref<CurrentBansAndExcessiveActivitiesCtx>
  *
  * The prefetchedRowsRef is created fresh per op invocation and provided by createOpsFn,
  * so values never leak across requests or fibers. Rows are a snapshot taken
- * before the op's own activity exists: see logActivityAndHandleBans for how
- * that staleness is bounded and compensated.
+ * before the op's own activity exists, so a ban seeded from them uses the
+ * window total before that activity; a threshold crossing caused by this
+ * activity alone surfaces on the next attempt instead (see
+ * logActivityAndHandleBans).
  *
  * This is intentionally a Ref-carrying service rather than a behavior
  * interface or a `Context.Reference`: the rows are one-shot, invocation-local

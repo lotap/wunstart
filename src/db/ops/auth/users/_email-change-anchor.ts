@@ -25,8 +25,15 @@ type EmailChangeAnchorResult =
  *
  * The caller holds the User row lock (the identity-generation assertion), so a
  * concurrent forward change or revert for this User cannot interleave. A
- * lazy expiry archive from the public recovery page can, but it removes only
- * expired rows; a lost race on that row is already deletion, not an error.
+ * lazy expiry archive from the public recovery page does not take that lock
+ * and can remove the selected row once its window closes, in either archive
+ * branch below. That lost race is `ArchiveNotFoundError` (the row is already
+ * gone) and is swallowed here; a count mismatch from the archive’s own delete
+ * race surfaces instead, rolling the caller’s transaction back for its
+ * `retryTransientOrArchiveRace`. If that retry runs after the anchor window has
+ * closed, it arms a fresh anchor for the previous address instead of clearing —
+ * accepted: the return-to-anchor clear applies only while the window is active,
+ * so after expiry the change is an ordinary forward change.
  */
 export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(function* ({
 	userId,
@@ -45,7 +52,10 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 
 	if (existing?.isWindowActive) {
 		if (existing.anchorEmail.toLowerCase() === newEmail.toLowerCase()) {
-			yield* recoveriesCascades.archive({id: existing.id}, {tx})
+			yield* recoveriesCascades.archive({id: existing.id}, {tx}).pipe(
+				/** A concurrent lazy archive already removed the row once its window closed */
+				Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
+			)
 
 			return {kind: 'cleared', anchorEmail: existing.anchorEmail} satisfies EmailChangeAnchorResult
 		}

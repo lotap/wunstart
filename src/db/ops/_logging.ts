@@ -70,6 +70,8 @@ type CurrentBansAndExcessiveActivitiesRow = CurrentBansAndExcessiveActivitiesRow
 /**
  * Builds a ban insert from a threshold row. The refusal that creates the ban is
  * not added to the seed; it is the response to the window, not part of it.
+ * `totalWeight` is already the schema’s bigint, so penalty math and storage stay
+ * in bigint without a string round-trip.
  */
 const toBanInsert = ({
 	scope,
@@ -80,23 +82,17 @@ const toBanInsert = ({
 	usersArchiveId,
 	anonsArchiveId,
 	totalWeight,
-}: CurrentBansAndExcessiveActivitiesRow) => {
-	/** Postgres bigint values arrive as strings from node-postgres. */
-	// oxlint-disable-next-line
-	const seededTotal = BigInt(totalWeight ?? 0)
-
-	return {
-		scope,
-		ipNetwork: targetIpNetwork,
-		failedCredential,
-		userId,
-		anonId,
-		usersArchiveId,
-		anonsArchiveId,
-		penaltyInterval: calculatePenaltyTime(seededTotal),
-		totalWeight: seededTotal,
-	}
-}
+}: CurrentBansAndExcessiveActivitiesRow) => ({
+	scope,
+	ipNetwork: targetIpNetwork,
+	failedCredential,
+	userId,
+	anonId,
+	usersArchiveId,
+	anonsArchiveId,
+	penaltyInterval: calculatePenaltyTime(totalWeight),
+	totalWeight,
+})
 
 /** Keeps only the scope's target; ipNetwork is null when it is not the chosen scope. */
 const toTargetInput = ({

@@ -8,6 +8,7 @@ import {
 	archiveTable as activitiesArchive,
 } from '#/db/models/activities/schemas.ts'
 import {archiveTable as anonsArchive} from '#/db/models/anons/schemas.ts'
+import * as bansCascades from '#/db/models/bans/cascades.ts'
 import {activeTable as bans, archiveTable as bansArchive} from '#/db/models/bans/schemas.ts'
 import * as emailChangeRecoveriesCascades from '#/db/models/email-change-recoveries/cascades.ts'
 import {archiveTable as emailChangeRecoveriesArchive} from '#/db/models/email-change-recoveries/schemas.ts'
@@ -182,7 +183,12 @@ export const restore = createRestoreFn<
 					})
 					.where(eq(bans.id, existingUserBan.id))
 
-				yield* tx.delete(bans).where(eq(bans.id, archivedUserBan.id))
+				/**
+				 * Archive the merged-away row in its own pre-merge state: the survivor
+				 * above carries the union, and the twin row is the provenance of the ban
+				 * earned while removed. The archive call deletes the active row itself.
+				 */
+				yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
 			} else if (archivedUserBan) {
 				/** Convert the ban earned while the account was removed. */
 				yield* tx

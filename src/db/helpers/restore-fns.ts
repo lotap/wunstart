@@ -5,6 +5,7 @@ import {Effect, Schema} from 'effect'
 import type {SchemaError} from 'effect/Schema'
 import type {SqlError} from 'effect/sql/SqlError'
 
+import type {ArchiveCountMismatchError, ArchiveNotFoundError} from '#/db/helpers/archive-fns.ts'
 import type {Tx} from '#/db/helpers/types.ts'
 import {DB} from '#/db/index.ts'
 
@@ -24,11 +25,20 @@ type RestoreSelectFn<InputRecord, ArchivedRow> = (
 	tx: Tx,
 ) => Effect.Effect<ArchivedRow[], EffectDrizzleQueryError | SchemaError, DB>
 
-/** An effect that records a dependency of the restored rows (cascade or re-point) */
+/**
+ * An effect that records a dependency of the restored rows (cascade or re-point).
+ * Archive errors are in the channel because `createArchiveFn` can raise them: a
+ * count mismatch rolls the transaction back and the restore caller’s
+ * `retryTransientOrArchiveRace` re-runs it, while not-found surfaces as a failure
+ * — unreachable when the cascade selects its row in the same transaction, as the
+ * locked bans in a User restore do. Neither is caught inside a cascade.
+ */
 type RestoreCascade = Effect.Effect<
 	unknown,
 	| EffectDrizzleQueryError
 	| RestoreNotFoundError
+	| ArchiveNotFoundError
+	| ArchiveCountMismatchError
 	// `unstableApiUsage` flags the SqlError type. Drizzle's Effect adapter can fail
 	// with it, so it stays in this union; callers classify it through
 	// `_extract-pg-error.ts` only, and no shape is relied on here.

@@ -1,0 +1,57 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "057736b3-cc2c-4e77-ac24-0271f363ebb8",
+  "prevIds": [
+    "b1bd520e-510f-43f3-84b0-44fc21cd2b6b"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "bans_archive",
+        "bans_archive_activity_ids_index"
+      ],
+      "writes": [
+        "s|idx|public.bans_archive_activity_ids_index",
+        "n|idx|public.bans_archive_activity_ids_index",
+        "e|idx|public.bans_archive_activity_ids_index",
+        "n|rel|public.bans_archive_activity_ids_index"
+      ],
+      "reads": [
+        "n|tbl|public.bans_archive",
+        "n|sch|public",
+        "n|col|public.bans_archive.activity_ids"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "bans_archive",
+        "name": "bans_archive_activity_ids_index",
+        "nameExplicit": false,
+        "columns": [
+          {
+            "value": "activity_ids",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "gin",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

@@ -21,5 +21,14 @@ export const archiveManyOldByCutoff = createArchiveManyFn({
 			},
 			tx,
 		),
+		// Archived bans can reference the same activities (for example a merged-away
+		// ban), so retention keeps both the active and archive twins aligned.
+		activitiesBansQueries.updateBansArchiveForArchivedActivities(
+			{
+				activityIds: rows.map((row) => row.id),
+				archiveIds,
+			},
+			tx,
+		),
 	],
 })

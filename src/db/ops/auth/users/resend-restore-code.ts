@@ -2,6 +2,7 @@ import {DateTime, Effect} from 'effect'
 
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
+import {retryRollbackSafeDb} from '#/db/ops/_retry.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
 import type {RestoreGrantCredentials} from '#/isomorphic/validations/auth.ts'
@@ -60,11 +61,13 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 		} | null = null
 
 		if (grant) {
-			const [rotated] = yield* restoreGrantsQueries.rotateCode({
-				id: grant.id,
-				codeHash: grant.codeHash,
-				nextCodeHash: nextRestoreCode.codeHash,
-			})
+			const [rotated] = yield* restoreGrantsQueries
+				.rotateCode({
+					id: grant.id,
+					codeHash: grant.codeHash,
+					nextCodeHash: nextRestoreCode.codeHash,
+				})
+				.pipe(retryRollbackSafeDb)
 
 			/** A refused floor, a closed grant, or a concurrent resend sends nothing */
 			if (rotated)

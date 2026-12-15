@@ -8,7 +8,7 @@ import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.t
 import * as usersCascades from '#/db/models/users/cascades.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
-import {retryTransientDb, retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
@@ -222,7 +222,9 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				}),
 			)
 			.pipe(
-				retryTransientDb,
+				// Restoring can archive a merged-away ban inside the transaction, so a
+				// concurrent archive race must roll back and retry like any other archive.
+				retryTransientOrArchiveRace,
 				Effect.mapError((error) =>
 					Schema.is(EffectDrizzleQueryError)(error) && extractPgError(error) === 'UniqueViolation'
 						? opsFailure({

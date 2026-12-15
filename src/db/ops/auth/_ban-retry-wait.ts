@@ -51,20 +51,14 @@ export const formatBanRetryWait = (rows: CurrentBansAndExcessiveActivitiesRows) 
 		const remaining = Math.max(1, Math.ceil((row.expiresAt.getTime() - nowMilliseconds) / 1000))
 
 		/** `extendMany` derives the active ban's new expiry from its post-incoming total */
-		const extension = calculatePenaltySeconds(
-			// oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- Postgres bigint arrives as a string
-			BigInt(row.totalWeight) + RATE_LIMIT_DENIAL_WEIGHT,
-		)
+		const extension = calculatePenaltySeconds(row.totalWeight + RATE_LIMIT_DENIAL_WEIGHT)
 
 		seconds = Math.max(seconds, remaining, extension)
 	}
 
 	for (const row of displayableNewBans) {
 		/** A new ban is seeded from the excessive window total before this refusal */
-		const penalty = calculatePenaltySeconds(
-			// oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- Postgres bigint arrives as a string
-			BigInt(row.totalWeight),
-		)
+		const penalty = calculatePenaltySeconds(row.totalWeight)
 
 		seconds = Math.max(seconds, penalty)
 	}

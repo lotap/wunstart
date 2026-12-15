@@ -20,7 +20,8 @@ const baseCols = {
 	 */
 	ipNetwork: cidr(),
 	failedCredential: text(),
-	// Arrays over join tables for query efficiency (ANY() joins). No FK constraints, because Postgres doesn't support FKs on array types.
+	// Arrays over join tables for query efficiency (containment joins and ANY()
+	// filters). No FK constraints, because Postgres doesn't support FKs on array types.
 	activityIds: uuid().notNull().array(),
 	activitiesArchiveIds: bigint(ARCHIVE_ID_CONFIG).notNull().array(),
 	anonId: uuid().references(() => anons.id),
@@ -45,7 +46,10 @@ export const activeTable = createActiveTable(
 	},
 	(table) => [
 		index().on(table.expiresAt),
-		/** Containment joins (@> ARRAY[id]) scan this array. See updateBansForArchivedActivities */
+		/**
+		 * Containment joins (@> ARRAY[id]) scan this array on both twins. See
+		 * updateBansForArchivedActivities and updateBansArchiveForArchivedActivities
+		 */
 		index().using('gin', table.activityIds),
 		/**
 		 * One partial index per target column, mirroring the ban pre-check's
@@ -104,7 +108,16 @@ export const activeTable = createActiveTable(
 	],
 )
 
-export const archiveTable = createArchiveTable(`${tableName}_archive`, {
-	...baseCols,
-	expiresAt: timestamp(TIMESTAMPTZ_CONFIG),
-})
+export const archiveTable = createArchiveTable(
+	`${tableName}_archive`,
+	{
+		...baseCols,
+		expiresAt: timestamp(TIMESTAMPTZ_CONFIG),
+	},
+	/**
+	 * Primes the same containment join as the active twin’s GIN index: retention
+	 * re-points archived bans too (a merged-away ban keeps its own evidence), so
+	 * both twins scan activityIds.
+	 */
+	(table) => [index().using('gin', table.activityIds)],
+)

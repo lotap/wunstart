@@ -8,7 +8,7 @@ import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
-import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {retryRollbackSafeDb, retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
@@ -140,10 +140,12 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	 * guesses each consume a slot instead of sharing one read. There is no max:
 	 * the anchor stays recoverable through the window.
 	 */
-	const [reservation] = yield* recoveriesQueries.incrementAttempts({
-		id: anchor.id,
-		codeHash: anchor.codeHash,
-	})
+	const [reservation] = yield* recoveriesQueries
+		.incrementAttempts({
+			id: anchor.id,
+			codeHash: anchor.codeHash,
+		})
+		.pipe(retryRollbackSafeDb)
 
 	if (!reservation) {
 		yield* verifyDummyRecoveryCode(code, ipAddress)

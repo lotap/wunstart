@@ -8,7 +8,7 @@ import {
 	EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL,
 } from '#/db/models/activities/consts.ts'
 import {activeTable as activities} from '#/db/models/activities/schemas.ts'
-import {activeTable as bans} from '#/db/models/bans/schemas.ts'
+import {activeTable as bans, archiveTable as bansArchive} from '#/db/models/bans/schemas.ts'
 
 import * as V from './validations.ts'
 
@@ -276,6 +276,24 @@ const selectMatchedBansCTE = (qx: QueryExecutor) => {
 	)
 }
 
+/** Archive-twin counterpart of {@link selectMatchedBansCTE}, same folding per archived ban */
+const selectMatchedBansArchiveCTE = (qx: QueryExecutor) => {
+	const pairs = selectPairedIdsCTE(qx)
+
+	return qx.$with('select_matched_bans_archive_cte').as(
+		qx
+			.select({
+				/** Archive twins share `id` over time; `archiveId` is the unique key */
+				banArchiveId: bansArchive.archiveId,
+				removedIds: sql<string[]>`array_agg(${pairs.activityId})`.as('removed_ids'),
+				addedIds: sql<bigint[]>`array_agg(${pairs.archiveId})`.as('added_ids'),
+			})
+			.from(bansArchive)
+			.innerJoin(pairs, sql`${bansArchive.activityIds} @> ARRAY[${pairs.activityId}]`)
+			.groupBy(bansArchive.archiveId),
+	)
+}
+
 /**
  * Re-points every ban that references any of the given archived activities in one
  * set-based statement: removes the archived ids from activityIds and appends the
@@ -309,5 +327,34 @@ export const updateBansForArchivedActivities = createPreparedQuery({
 			.from(matched)
 			.where(eq(bans.id, matched.banId))
 			.prepare('bans_update_for_archived_activities')
+	},
+})
+
+/**
+ * Archive-twin counterpart of {@link updateBansForArchivedActivities}: re-points
+ * archived bans (such as a ban merged away by a User restore) so their audit
+ * references stay valid when retention archives the activities they mention.
+ */
+export const updateBansArchiveForArchivedActivities = createPreparedQuery({
+	vSchema: V.UpdateBansForArchivedActivities,
+	stmtFn: (qx) => {
+		const pairs = selectPairedIdsCTE(qx)
+		const matched = selectMatchedBansArchiveCTE(qx)
+
+		return qx
+			.with(pairs, matched)
+			.update(bansArchive)
+			.set({
+				/** Array difference: keep this ban's activity ids that were not archived */
+				activityIds: sql`COALESCE((
+						SELECT array_agg(a.id ORDER BY a.ord)
+						FROM unnest(${bansArchive.activityIds}) WITH ORDINALITY AS a(id, ord)
+						WHERE NOT (a.id = ANY(${matched.removedIds}))
+					), '{}')`,
+				activitiesArchiveIds: sql`${bansArchive.activitiesArchiveIds} || ${matched.addedIds}`,
+			})
+			.from(matched)
+			.where(eq(bansArchive.archiveId, matched.banArchiveId))
+			.prepare('bans_archive_update_for_archived_activities')
 	},
 })

@@ -93,6 +93,18 @@ export const insertOrMergeMany = createQueryFn({
 
 /// SELECT ///
 
+/** Selects one active ban by id for the archive cascade. */
+export const select = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select()
+			.from(activeTable)
+			.where(eq(id, sql.placeholder('id')))
+			.limit(1)
+			.prepare(`${labelPrefix}_select`),
+})
+
 /** Latest live USER-scope ban; a restore withholds the session while it runs. */
 export const selectActiveByUser = createPreparedQuery({
 	vSchema: V.ByUser,

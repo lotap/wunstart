@@ -3,6 +3,7 @@ import {Effect} from 'effect'
 import * as recoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {retryRollbackSafeDb} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
@@ -87,11 +88,13 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 		let rotatedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
 
 		if (activeAnchors.length === 1 && anchor) {
-			const [rotated] = yield* recoveriesQueries.rotateCode({
-				id: anchor.id,
-				codeHash: anchor.codeHash,
-				nextCodeHash: codeHash,
-			})
+			const [rotated] = yield* recoveriesQueries
+				.rotateCode({
+					id: anchor.id,
+					codeHash: anchor.codeHash,
+					nextCodeHash: codeHash,
+				})
+				.pipe(retryRollbackSafeDb)
 
 			/** A refused floor, a concurrent resend, or an archived row sends nothing */
 			if (rotated)
