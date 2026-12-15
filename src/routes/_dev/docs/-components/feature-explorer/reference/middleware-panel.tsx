@@ -16,7 +16,7 @@ const middlewareLayers = [
 			{
 				name: 'securityHeaders',
 				description:
-					'Runs first, so a request is redirected to HTTPS before anything validates or renders. Owns the document policy: CSP (nonce-based in a production build), X-Frame-Options, Cache-Control: no-store, and Vary: Cookie; adds HSTS to HTTPS responses. The nonce reaches the router through the Start context. Server functions keep their own no-store default.',
+					'Runs first and redirects a deployed, non-loopback HTTP request to HTTPS (308) before anything validates or renders. It reads the request URL scheme and ignores X-Forwarded-Proto because Workers is the runtime. Owns the document policy: CSP (nonce-based in a production build; upgrade-insecure-requests only on a deployed non-loopback response), X-Frame-Options, Cache-Control: no-store, and Vary: Cookie; adds HSTS only to HTTPS deployed responses. Loopback hosts skip the redirect, HSTS, and CSP upgrade. The nonce reaches the router through the Start context. Server functions keep their own no-store default.',
 			},
 			{
 				name: 'csrfMiddleware',
@@ -41,7 +41,7 @@ const middlewareLayers = [
 			{
 				name: 'createRateLimit(150)',
 				description:
-					'In-memory per-network limit. The global limiter is installed in src/start.ts; the auth, refresh, and sign-out lanes and their scoring are in Rate limits & bans.',
+					'In-memory per-network limit. The global limiter is installed in src/start.ts; the auth, refresh, and sign-out lanes use their own keys and scoring, and Rate limits & bans owns that map.',
 			},
 			{
 				name: 'verifyAnon',
@@ -74,8 +74,9 @@ const identityOutcomes = [
 		mono: true,
 	},
 	{
-		situation: 'RateLimitError',
-		outcome: 'Cookies are kept. The request continues as an Anon.',
+		situation: 'KnownServerError',
+		outcome:
+			'Direct op control failures, such as a ban refusal or auth attempt allowance 429, propagate untouched without clearing cookies. verifyAuth and verifyAnon rethrow KnownServerError first; the request does not fall through to an Anon.',
 		mono: true,
 	},
 	{
@@ -158,7 +159,7 @@ export function MiddlewarePanel() {
 			<PanelSection id="identity-outcomes" title="Identity outcomes">
 				<Prose>
 					An outage never looks like an invalid token. That distinction decides whether cookies are
-					cleared, kept, or the request is rejected with 503.
+					cleared, left unchanged, or the request is rejected with 503.
 				</Prose>
 				<PanelList>
 					{identityOutcomes.map((item) => (

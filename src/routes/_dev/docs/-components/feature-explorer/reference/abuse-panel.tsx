@@ -34,24 +34,24 @@ import {
 } from '../../doc-ui.tsx'
 
 const guardrailsChart = `flowchart LR
-  request(["Server fn request"]) -->|"global limit"| mw["rateLimit · per-network score"]
-  mw -->|"over limit"| denied["429"]
-  mw -->|"server fn"| auth["verifyAuth"]
-  auth -->|"fallback refresh"| refresh["refresh lane · refresh|network"]
-  refresh -->|"over limit"| denied
-  auth -->|"sign-out"| sout["sign-out lane · sign-out|network"]
-  sout -->|"over limit"| denied
-  auth -->|"server fn"| op["runOp · createOpsFn"]
-  op -->|"credential ops"| check["checkCurrentBansAndExcessiveActivities"]
-  check --> bans[("bans")]
-  check --> activities[("activities")]
-  check -->|"passed"| lookup["account lookup"]
-  lookup -->|"upsert · unauthenticated"| allowance["auth attempt allowance · auth_attempts"]
-  allowance -->|"exhausted"| denied
-  op -->|"success / failure"| log["logActivityAndHandleBans"]
-  log --> activities
-  log -->|"extend / create"| bans
-  op -->|"ban refusal"| weight["extra IP weight"] --> denied`
+  request(["Server fn request"]) -->|"global lane"| global["global · network score"]
+  global -->|"over limit"| laneDenied["lane 429 · request stops"]
+  global -->|"pass"| identity["verifyAuth · verifyAnon"]
+  identity -->|"fallback refresh"| refresh["refresh|network · own score"]
+  refresh -->|"over limit"| laneDenied
+  identity -->|"sign-out"| signout["sign-out|network · own score"]
+  signout -->|"over limit"| laneDenied
+  identity -->|"auth flow"| auth["auth|network · own score"]
+  auth -->|"over limit"| laneDenied
+  auth -->|"runOp"| pre{"credential op pre-check"}
+  pre -->|"ban refusal"| log["logActivityAndHandleBans · weight + bans"]
+  pre -->|"pass"| allowance{"auth attempt allowance · unauthenticated"}
+  pre -->|"no allowance path"| work["op work"]
+  allowance -->|"denied · weight 0"| log
+  allowance -->|"pass · before hash"| work
+  work -->|"success / failure"| log
+  log -->|"control failure"| opDenied["runOp direct 429 · cookies unchanged"]
+  log --> store[("activities · bans")]`
 
 const references = [
 	{
@@ -159,11 +159,13 @@ function BansSection() {
 			<Prose>
 				The window is {EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL} and the threshold is {threshold} per
 				scope (<InlineCode>src/db/models/activities/consts.ts</InlineCode>). A new ban starts at{' '}
-				{PENALTY_INTERVAL_INITIAL_SECONDS} seconds at 1× the threshold and doubles with each
-				refusal, capped at {PENALTY_INTERVAL_MAX_SECONDS} seconds at eight times and above (
+				{PENALTY_INTERVAL_INITIAL_SECONDS} seconds at the threshold and grows exponentially with the
+				window total via <InlineCode>calculatePenaltySeconds</InlineCode>, capped at{' '}
+				{PENALTY_INTERVAL_MAX_SECONDS} seconds (
 				<InlineCode>src/db/models/bans/consts.ts</InlineCode> and{' '}
-				<InlineCode>calculatePenaltyTime</InlineCode>). A later activity extends only bans of its
-				own scope (<InlineCode>implicatesScope</InlineCode> in{' '}
+				<InlineCode>calculatePenaltyTime</InlineCode> in{' '}
+				<InlineCode>src/db/ops/auth/_calc-penalty-time.ts</InlineCode>). A later activity extends
+				only bans of its own scope (<InlineCode>implicatesScope</InlineCode> in{' '}
 				<InlineCode>logActivityAndHandleBans</InlineCode>), so a denied request cannot compound an
 				unrelated ban. A refusal while a ban is active still carries full weight and extends it; the
 				ban is never frozen.
@@ -184,10 +186,10 @@ export function AbusePanel() {
 			<PanelSection id="abuse-layers" title="Layers">
 				<Prose>
 					An in-memory request limiter rejects bursts, but it lives in one isolate. The
-					database-backed layers are the durable bound: an auth attempt allowance caps credential
-					presentations before any hashing, and failure-weighted bans lock a subject out over a
-					longer window. They divide the job — the allowance bounds pre-hash work, the weight sets
-					the lockout and the penalty.
+					database-backed layers are the durable bound: an auth attempt allowance bounds
+					unauthenticated credential presentations before any hashing, and failure-weighted bans
+					lock a subject out over a longer window. They divide the job — the allowance bounds
+					pre-hash work, the weight sets the lockout and the penalty.
 				</Prose>
 				<figure>
 					<figcaption className="text-sm font-medium text-muted-foreground">
@@ -211,10 +213,11 @@ export function AbusePanel() {
 						presentations per client network and claimed email, upserted before Argon2 or a passcode
 						hash. The upsert is one atomic statement, so a concurrent burst cannot pass a stale
 						read. Successes count like failures; the claimed-email row follows the known-IP escape,
-						and the network row always counts. A denial returns a direct 429 from the boundary and
-						adds no limiter weight of its own, but the request was already counted when it entered,
-						so a retry loop still spends the network’s limiter budget. Allowances and the window
-						live in <InlineCode>src/db/models/auth-attempts/consts.ts</InlineCode>.
+						and the network row always counts. A denial is answered by{' '}
+						<InlineCode>runOp</InlineCode> as a direct 429 and adds no limiter weight of its own,
+						but the request was already counted by the request lanes when it entered, so a retry
+						loop still spends their budgets. Allowances and the window live in{' '}
+						<InlineCode>src/db/models/auth-attempts/consts.ts</InlineCode>.
 					</PanelRow>
 					<PanelRow label="bans">
 						Weighted Activities create and extend a temporary block on one scope. This is the
@@ -226,7 +229,8 @@ export function AbusePanel() {
 				<Prose>
 					<InlineCode>src/start.ts</InlineCode> installs{' '}
 					<InlineCode>createRateLimit(150)</InlineCode> on every server function. Auth server
-					functions add the tighter <InlineCode>rateLimit</InlineCode>; sign-out uses its own scoped{' '}
+					functions add the tighter <InlineCode>rateLimit</InlineCode> in its own{' '}
+					<InlineCode>auth|&lt;network&gt;</InlineCode> bucket; sign-out uses its own scoped{' '}
 					<InlineCode>signOutRateLimit</InlineCode>, and fallback refresh attempts consume a
 					separate <InlineCode>refresh</InlineCode> bucket before the refresh op runs. Ops log their
 					outcome through <InlineCode>createOpsFn</InlineCode>, and an unauthenticated credential
@@ -238,11 +242,11 @@ export function AbusePanel() {
 			<PanelSection id="abuse-request-limiter" title="Request limiter">
 				<Prose>
 					<InlineCode>createRateLimit(max)</InlineCode> admits <InlineCode>max</InlineCode> requests
-					per network in a 60-second window (<InlineCode>WINDOW_MS</InlineCode> in{' '}
+					per network per <InlineCode>WINDOW_MS</InlineCode> (
 					<InlineCode>src/middleware/rate-limit.ts</InlineCode>). Each request adds{' '}
-					<InlineCode>ceil({threshold} / max)</InlineCode> to the network’s score; the request that
-					pushes the score above {threshold} gets a 429. The scoped refresh and sign-out buckets use
-					the same formula in their own keys.
+					<InlineCode>ceil({threshold} / max)</InlineCode> to that lane’s score; the request that
+					pushes the score above {threshold} gets a 429. The scoped auth, refresh, and sign-out
+					buckets use the same formula in their own keys.
 				</Prose>
 				<PanelList>
 					<PanelRow label="createRateLimit(150)">
@@ -251,9 +255,10 @@ export function AbusePanel() {
 					</PanelRow>
 					<PanelRow label="rateLimit">
 						The auth limiter: 10 requests per minute per network (<InlineCode>rateLimit</InlineCode>{' '}
-						in <InlineCode>src/middleware/rate-limit.ts</InlineCode>). Attach it to sign-up,
-						sign-in, and passcode functions. It shares the global key, so a request that passes both
-						limits consumes both weights from one budget.
+						in <InlineCode>src/middleware/rate-limit.ts</InlineCode>,{' '}
+						<InlineCode>{"createRateLimit(10, 'auth')"}</InlineCode>). Attach it to auth-flow
+						functions. It is keyed <InlineCode>auth|&lt;network&gt;</InlineCode> with its own score
+						and does not share the global key or budget; the global limiter remains the outer bound.
 					</PanelRow>
 					<PanelRow label="refresh bucket">
 						30 fallback refresh attempts per minute per network (
@@ -273,7 +278,7 @@ export function AbusePanel() {
 						<InlineCode>sign-out|&lt;network&gt;</InlineCode>. Both sign-out handlers run the
 						refresh nonce check, but sign-out cannot guess a credential and a shared egress can sign
 						out several devices at once, so the lane bounds the Argon2 work without spending the
-						auth budget. The global limiter remains the outer bound.
+						global or auth score. The global limiter remains the outer bound.
 					</PanelRow>
 					<PanelRow label="storage">
 						An in-memory <InlineCode>Map</InlineCode> in the Worker. It is per isolate, not shared
@@ -281,10 +286,13 @@ export function AbusePanel() {
 						limit.
 					</PanelRow>
 					<PanelRow label="stacking">
-						The global and auth limiters feed the same per-network score (
-						<InlineCode>addRateLimitEvent</InlineCode> without a scope), so a request that passes
-						both consumes both weights. The refresh and sign-out buckets pass a{' '}
-						<InlineCode>scope</InlineCode> and use their own keys, so they do not spend that budget.
+						Each lane has its own key and score: the global limiter uses the bare network key, the
+						auth limiter <InlineCode>auth|&lt;network&gt;</InlineCode>, fallback refresh{' '}
+						<InlineCode>refresh|&lt;network&gt;</InlineCode>, and sign-out{' '}
+						<InlineCode>sign-out|&lt;network&gt;</InlineCode> (
+						<InlineCode>addRateLimitEvent</InlineCode> with a <InlineCode>scope</InlineCode>). A
+						request that passes both the global and auth limiters consumes each lane’s weight in its
+						own score; no lane spends another lane’s budget.
 					</PanelRow>
 				</PanelList>
 				<Prose>
@@ -312,17 +320,21 @@ export function AbusePanel() {
 						{PASSCODE_SENDS_PER_WINDOW} sends in one activity window reach it at{' '}
 						{allowRatePerWindow(PASSCODE_SENDS_PER_WINDOW)} each. The weight applies to the IP plus
 						the identity on the row; a shared NAT, and on a signed-in send the account itself, can
-						be banned. The first ban is one minute; a refusal while it is active carries its full
-						weight and extends it, and the 429 carries the remaining wait for the caller’s network
-						or identity ban; a credential-only refusal is generic. A refusal inside the rotation
-						window (<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
+						be banned. A new ban starts at {PENALTY_INTERVAL_INITIAL_SECONDS} seconds at the
+						threshold (more when the window total already exceeds it; see Bans for the curve); a
+						refusal while it is active carries its full weight and extends it, and the 429 carries
+						the remaining wait for the caller’s network or identity ban; a credential-only refusal
+						is generic. A refusal inside the rotation window (
+						<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
 						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>) mails nothing,
 						carries no weight, and reports <InlineCode>TOO_SOON_SINCE_LAST_RESET</InlineCode>.
 					</PanelRow>
 					<PanelRow label="credential failure">
 						The op’s <InlineCode>rateAllowance</InlineCode> sets the weight. Password and passcode
 						ops choose it inline; token entries are tabulated under token failure weights. Wrong
-						passwords, unknown emails, and bad codes share one generic message.
+						passwords and unknown emails share one generic message; passcode verification reports
+						wrong, expired, and too-many-attempts failures distinctly; email-change recovery returns
+						one generic failure, while restore returns state-specific terminal and code messages.
 					</PanelRow>
 					<PanelRow label="rate-limit denial">
 						Carries the full {threshold}. A denied attempt while a ban is active extends it, so a
