@@ -7,7 +7,6 @@ import {dbLayer} from '#/db/index.ts'
 import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
 import {AuthTokenError, DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
 import type {verifyAccess as verifyAccessOpType} from '#/db/ops/auth/tokens/verify-access'
-import {RateLimitError} from '#/db/ops/rate-limit-error.ts'
 import {emailLayer} from '#/email/layer.ts'
 
 import {SERVICE_UNAVAILABLE_MESSAGE} from './_messages.ts'
@@ -65,7 +64,7 @@ export const verifyAuth = createMiddleware()
 					} as AuthContext,
 				})
 			} catch (error) {
-				/** 429 from the rate limiter. Propagate untouched */
+				/** Direct 429 from an op control failure. Propagate untouched */
 				if (error instanceof KnownServerError) throw error
 
 				/**
@@ -85,11 +84,11 @@ export const verifyAuth = createMiddleware()
 				 * Infrastructure failure. Never treat an outage as an invalid token:
 				 * throw 503 so the request stops and the cookies stay.
 				 */
-				if (!Schema.is(AuthTokenError)(error) && !Schema.is(RateLimitError)(error)) {
+				if (!Schema.is(AuthTokenError)(error)) {
 					throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)
 				}
 
-				/** Invalid or rate-limited access token. Fall through and try the refresh token */
+				/** Invalid access token. Fall through and try the refresh token */
 			}
 		}
 
@@ -141,12 +140,6 @@ export const verifyAuth = createMiddleware()
 					deleteCookie(REFRESH_TOKEN_COOKIE_NAME, authCookiesConfig)
 
 					// SAFETY: definitive invalid token, so null is the cleared-identity context.
-					return next({context: {auth: null} as AuthContext})
-				}
-
-				/** Ban/rate-limit rejection. Keep the cookies and fall through to anon */
-				if (Schema.is(RateLimitError)(error)) {
-					// SAFETY: rate-limited request, so identity is null while the cookies are kept.
 					return next({context: {auth: null} as AuthContext})
 				}
 

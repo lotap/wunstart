@@ -8,7 +8,6 @@ import {ANON_TOKEN_RENEWAL_MILLISECONDS} from '#/db/ops/auth/anons/consts.ts'
 import {signAnon} from '#/db/ops/auth/tokens/sign-anon.ts'
 import {AuthTokenError} from '#/db/ops/auth/tokens/token-error.ts'
 import type {verifyAnon as verifyAnonOpType} from '#/db/ops/auth/tokens/verify-anon.ts'
-import {RateLimitError} from '#/db/ops/rate-limit-error.ts'
 
 import {SERVICE_UNAVAILABLE_MESSAGE} from './_messages.ts'
 import {runOp} from './_run-op.server.ts'
@@ -87,11 +86,11 @@ export const verifyAnon = createMiddleware({type: 'function'})
 				 * Infrastructure failure. Throw 503 rather than issuing a fresh
 				 * identity.
 				 */
-				if (!Schema.is(AuthTokenError)(error) && !Schema.is(RateLimitError)(error)) {
+				if (!Schema.is(AuthTokenError)(error)) {
 					throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)
 				}
 
-				/** Invalid, expired, or rate-limited anon token. Fall through and issue a fresh one */
+				/** Invalid or expired anon token. Fall through and issue a fresh one */
 			}
 		}
 
