@@ -1,4 +1,7 @@
-import {PendingActionButton} from '#/components/global/pending-action-button.tsx'
+import {
+	PendingActionButton,
+	type PendingNoticeConfig,
+} from '#/components/global/pending-action-button.tsx'
 import type {ButtonProps} from '#/components/ui/button.tsx'
 import {Field} from '#/components/ui/field.tsx'
 import {Spinner} from '#/components/ui/spinner.tsx'
@@ -15,7 +18,7 @@ export function SubmitButton({
 	changeLabelWhileSubmitting?: boolean
 	labelWhileSubmitting?: string
 	buttonProps?: ButtonProps
-	submittingNotice?: {text: string; delayMs?: number}
+	submittingNotice?: PendingNoticeConfig
 }) {
 	const form = useFormContext()
 	const {disabled, ...restButtonProps} = buttonProps

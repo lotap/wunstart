@@ -4,7 +4,7 @@ import {useServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 import {REGEXP_ONLY_DIGITS} from 'input-otp'
 import {RotateCw} from 'lucide-react'
-import {useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 
 import {SLOW_AUTH_REQUEST_NOTICE} from '#/components/auth/slow-auth-request-notice.ts'
 import {FormError} from '#/components/form-fields/form-error.tsx'
@@ -39,9 +39,11 @@ function RecoveryCodeField({
 		<Field data-invalid={isInvalid}>
 			<FieldLabel htmlFor={id}>Recovery code</FieldLabel>
 
+			{/* Controlled so resetting the form after a resend clears the visible cells. */}
 			<InputOTP
 				id={id}
 				name={field.name}
+				value={field.value}
 				maxLength={8}
 				pattern={REGEXP_ONLY_DIGITS}
 				onChange={field.handleChange}
@@ -84,6 +86,14 @@ export function RecoverEmailPage() {
 	const [resendIsPending, setResendIsPending] = useState(false)
 	const [resendMessage, setResendMessage] = useState<string | null>(null)
 
+	const headingRef = useRef<HTMLHeadingElement>(null)
+
+	// Submitting replaces the form with the outcome; move focus to the heading
+	// so keyboard and screen-reader users are not left on a removed control.
+	useEffect(() => {
+		if (recovered) headingRef.current?.focus()
+	}, [recovered])
+
 	const form = useConfiguredAppForm({
 		defaultValues: {email: '', code: ''},
 		onSubmitSchema: EmailChangeRecoveryCredentials,
@@ -98,7 +108,13 @@ export function RecoverEmailPage() {
 	if (recovered)
 		return (
 			<div className="mx-auto flex w-full max-w-sm flex-col items-center p-4 text-center">
-				<h2 className="mb-3 font-heading text-4xl font-bold text-primary">Email restored</h2>
+				<h2
+					ref={headingRef}
+					tabIndex={-1}
+					className="mb-3 font-heading text-4xl font-bold text-primary outline-none"
+				>
+					Email restored
+				</h2>
 				<p className="mb-8 text-base leading-relaxed text-muted-foreground">
 					Your email is back to <strong className="dark:font-semibold">{recovered.email}</strong>.{' '}
 					{recovered.passwordRemoved
@@ -158,6 +174,8 @@ export function RecoverEmailPage() {
 
 								try {
 									await handleResendEmailChangeRecoveryFn({data: {email}})
+									// A resend rotates the code; clear typed digits so the user starts clean.
+									form.resetField('code')
 									setResendMessage(
 										`If we can send a code to that address, it’s on its way. If it doesn’t arrive, wait ${RECOVERY_RESEND_FLOOR} and try again.`,
 									)
@@ -180,7 +198,13 @@ export function RecoverEmailPage() {
 							/>
 							Send me a new code
 						</PendingActionButton>
-						{resendMessage && <FieldDescription>{resendMessage}</FieldDescription>}
+						{/**
+						 * Always mounted, even while empty, so screen readers have a live region
+						 * before the notice text is inserted.
+						 */}
+						<div aria-live="polite" className={resendMessage ? 'block' : 'sr-only'}>
+							{resendMessage && <FieldDescription>{resendMessage}</FieldDescription>}
+						</div>
 
 						<form.OnSubmitErrors />
 

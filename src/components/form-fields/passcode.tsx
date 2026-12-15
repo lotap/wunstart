@@ -26,9 +26,11 @@ export function PasscodeField({
 				Passcode
 			</FieldLabel>
 
+			{/* Controlled so form resets (for example after a passcode resend) clear the visible cells. */}
 			<InputOTP
 				id={id}
 				name={field.name}
+				value={field.value}
 				maxLength={6}
 				pattern={REGEXP_ONLY_DIGITS}
 				onChange={field.handleChange}

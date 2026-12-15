@@ -5,7 +5,7 @@ import {useServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 import {REGEXP_ONLY_DIGITS} from 'input-otp'
 import {RotateCw} from 'lucide-react'
-import {useState} from 'react'
+import {useEffect, useRef, useState, type ReactNode} from 'react'
 
 import {clearIdentityCache} from '#/components/auth/identity-cache.ts'
 import {SLOW_AUTH_REQUEST_NOTICE} from '#/components/auth/slow-auth-request-notice.ts'
@@ -51,9 +51,11 @@ function RestoreCodeField({
 		<Field data-invalid={isInvalid}>
 			<FieldLabel htmlFor={id}>Reactivation code</FieldLabel>
 
+			{/* Controlled so resetting the form after a resend clears the visible cells. */}
 			<InputOTP
 				id={id}
 				name={field.name}
+				value={field.value}
 				maxLength={8}
 				pattern={REGEXP_ONLY_DIGITS}
 				onChange={field.handleChange}
@@ -84,10 +86,32 @@ function RestoreCodeField({
 	)
 }
 
+/**
+ * Terminal-state heading. Focuses on mount so keyboard and screen-reader users
+ * land on the outcome rather than the dropped submit button.
+ */
+function TerminalHeading({children}: {children: ReactNode}) {
+	const headingRef = useRef<HTMLHeadingElement>(null)
+
+	useEffect(() => {
+		headingRef.current?.focus()
+	}, [])
+
+	return (
+		<h2
+			ref={headingRef}
+			tabIndex={-1}
+			className="mb-3 font-heading text-4xl font-bold text-primary outline-none"
+		>
+			{children}
+		</h2>
+	)
+}
+
 function RestoredState({bannedUntil}: {bannedUntil: Date | null}) {
 	return (
 		<div className="mx-auto flex w-full max-w-sm flex-col items-center p-4 text-center">
-			<h2 className="mb-3 font-heading text-4xl font-bold text-primary">Account reactivated</h2>
+			<TerminalHeading>Account reactivated</TerminalHeading>
 			<p className="mb-8 text-base leading-relaxed text-muted-foreground">
 				{bannedUntil
 					? `Your account is back, but access is paused until ${bannedDateFormatter.format(bannedUntil)} because of a security restriction. Try signing in after that.`
@@ -103,9 +127,9 @@ function TerminalStateView({state}: {state: TerminalState}) {
 
 	return (
 		<div className="mx-auto flex w-full max-w-sm flex-col items-center p-4 text-center">
-			<h2 className="mb-3 font-heading text-4xl font-bold text-primary">
+			<TerminalHeading>
 				{isExpired ? 'This reactivation link has expired' : 'Account already reactivated'}
-			</h2>
+			</TerminalHeading>
 			<p className="mb-8 text-base leading-relaxed text-muted-foreground">{state.message}</p>
 			<RouterButton to={isExpired ? '/' : '/sign-in'}>
 				{isExpired ? 'Back to home' : 'Go to sign in'}
@@ -129,9 +153,9 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 	const form = useConfiguredAppForm({
 		defaultValues: {grantId, code: ''},
 		onSubmitSchema: RestoreUserCredentials,
-		onSubmitTry: async ({grantId: submittedGrantId, code}) => {
+		onSubmitTry: async ({code}) => {
 			const result = await handleRestoreUserFn({
-				data: {grantId: submittedGrantId, code},
+				data: {grantId, code},
 			})
 
 			if (result.outcome === 'link_expired' || result.outcome === 'already_restored') {
@@ -209,6 +233,8 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 
 								try {
 									await handleResendRestoreCodeFn({data: {grantId}})
+									// A resend rotates the code; clear typed digits so the user starts clean.
+									form.resetField('code')
 									setResendMessage(
 										`If this link can still be used, a new code is on its way. Wait ${RESTORE_RESEND_FLOOR} before requesting another.`,
 									)
@@ -231,7 +257,13 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 							/>
 							Send me a new code
 						</PendingActionButton>
-						{resendMessage && <FieldDescription>{resendMessage}</FieldDescription>}
+						{/**
+						 * Always mounted, even while empty, so screen readers have a live region
+						 * before the notice text is inserted.
+						 */}
+						<div aria-live="polite" className={resendMessage ? 'block' : 'sr-only'}>
+							{resendMessage && <FieldDescription>{resendMessage}</FieldDescription>}
+						</div>
 
 						<form.OnSubmitErrors />
 

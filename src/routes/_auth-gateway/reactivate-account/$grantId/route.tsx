@@ -20,7 +20,11 @@ function App() {
 	return (
 		<section className="flex min-h-svh flex-col justify-center">
 			<h1 className="sr-only">Reactivate your account</h1>
-			<RestoreUserPage grantId={grantId} />
+			{/**
+			 * Key on the grant id so navigating between reactivation links remounts the
+			 * page and discards stale outcome and resend state.
+			 */}
+			<RestoreUserPage key={grantId} grantId={grantId} />
 		</section>
 	)
 }
