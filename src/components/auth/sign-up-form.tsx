@@ -148,7 +148,7 @@ export function SignUpForm() {
 									label="Continue"
 									changeLabelWhileSubmitting={branch === 'default'}
 									labelWhileSubmitting="Sending code"
-									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
+									submittingNotice={branch === 'default' ? SLOW_AUTH_REQUEST_NOTICE : undefined}
 								/>
 
 								<step0Form.SubmitButton
@@ -188,7 +188,6 @@ export function SignUpForm() {
 									label="Have a passcode?"
 									changeLabelWhileSubmitting={branch === 'skip'}
 									labelWhileSubmitting="Loading"
-									submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
 								/>
 							</FieldGroup>
 

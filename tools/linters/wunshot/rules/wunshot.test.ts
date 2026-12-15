@@ -196,6 +196,11 @@ tester.run('wunshot/no-dynamic-sql-fragment', noDynamicSqlFragmentRule, {
 		'const sql = {raw: (value: string) => value}; sql.raw(userInput);',
 		// Only `raw` and `identifier` splice text; other builders stay allowed.
 		"import {sql} from 'drizzle-orm'; sql.mapWith(() => userInput);",
+		"import {sql} from 'drizzle-orm'; sql['mapWith'](() => userInput);",
+		"import {sql} from 'drizzle-orm'; const s = sql; s.identifier('users');",
+		"import {sql} from 'drizzle-orm'; const {identifier} = sql; identifier('users');",
+		"import {sql} from 'drizzle-orm'; const s = sql; function run(s: {raw: (v: string) => string}) { s.raw(userInput); }",
+		'const {raw} = {raw: (value: string) => value}; raw(userInput);',
 	],
 	invalid: [
 		{
@@ -240,6 +245,46 @@ tester.run('wunshot/no-dynamic-sql-fragment', noDynamicSqlFragmentRule, {
 		},
 		{
 			code: "const drizzle = await import('drizzle-orm'); drizzle.sql.raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql['raw'](userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql['identifier'](req.body.column);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql[`raw`](userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql[method](userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const s = sql; s.raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "const drizzle = await import('drizzle-orm'); const d = drizzle; d['sql']['raw'](userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const {raw} = sql; raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const {identifier: ident} = sql; ident(req.body.column);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const raw = sql.raw; raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'; drizzle.sql['raw'](userInput);",
 			errors: [{messageId: 'dynamicSqlFragment'}],
 		},
 	],

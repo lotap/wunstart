@@ -316,6 +316,44 @@ tester.run('wunstart/server-fn-guard', serverFnGuardRule, {
 					.handler(async () => null)
 			`,
 		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAuth} from '#/middleware/require-auth.ts'
+				export default createServerFn({method: 'GET'})
+					.middleware([requireAuth])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import * as start from '@tanstack/react-start'
+				import * as guards from '#/middleware/guards.ts'
+				export const handleGet = start.createServerFn({method: 'GET'})
+					.middleware([guards.requireAuth])
+					.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAuth} from '#/middleware/require-auth.ts'
+				const base = createServerFn({method: 'GET'})
+				const guarded = base.middleware([requireAuth])
+				export const handleGet = guarded.handler(async () => null)
+			`,
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAnon as anonGuard} from '#/middleware/require-anon.ts'
+				export function makeHandler() {
+					return createServerFn({method: 'POST'})
+						.middleware([anonGuard])
+						.handler(async () => null)
+				}
+			`,
+		},
 	],
 	invalid: [
 		{
@@ -381,6 +419,80 @@ tester.run('wunstart/server-fn-guard', serverFnGuardRule, {
 					.handler(async () => null)
 			`,
 			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				export default createServerFn({method: 'GET'})
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import * as start from '@tanstack/react-start'
+				export const handleGet = start.createServerFn({method: 'GET'})
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				const base = createServerFn({method: 'GET'})
+				export const handleGet = base.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {rateLimit} from '#/middleware/rate-limit.ts'
+				const base = createServerFn({method: 'GET'})
+					.middleware([rateLimit])
+				export const handleGet = base.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				export function makeHandler() {
+					return createServerFn({method: 'POST'}).handler(async () => null)
+				}
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				const requireAuth = () => null
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([requireAuth])
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {rateLimit as requireAuth} from '#/middleware/rate-limit.ts'
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([requireAuth])
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'missingGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAuth} from '#/middleware/require-auth.ts'
+				const guards = {requireAuth}
+				export const handleGet = createServerFn({method: 'GET'})
+					.middleware([guards.requireAuth])
+					.handler(async () => null)
+			`,
+			errors: [{messageId: 'uninspectableGuard'}],
 		},
 	],
 })

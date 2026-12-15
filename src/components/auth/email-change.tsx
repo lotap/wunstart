@@ -133,6 +133,8 @@ function SignOutAllSessionsField({
 	)
 }
 
+const userEmailQueryKey = ['userEmail'] as const
+
 function VerifyNewEmailForm({
 	newEmail,
 	closeEmailChangeDrawer,
@@ -187,6 +189,7 @@ function VerifyNewEmailForm({
 						if (result.sudoExpiresAt) setSudoExpiresAt(result.sudoExpiresAt)
 
 						clearLastUsedEmail(queryClient)
+						queryClient.removeQueries({queryKey: userEmailQueryKey})
 
 						await Promise.all([
 							queryClient.invalidateQueries({
@@ -236,7 +239,7 @@ const userEmailQueryOptions = ({
 	serverFn: ReturnType<typeof useServerFn<typeof handleGetUserEmail>>
 }) =>
 	queryOptions({
-		queryKey: ['userEmail'],
+		queryKey: userEmailQueryKey,
 		queryFn: () => serverFn(),
 	})
 
