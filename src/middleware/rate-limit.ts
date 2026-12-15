@@ -179,11 +179,13 @@ export function createRateLimit(max: number, scope?: string) {
 }
 
 /**
- * Auth lane: 10 requests per minute per network. It caps a short burst; the
- * durable auth attempt allowance (12 credential / 60 network per 10 minutes)
- * bounds sustained presentations.
+ * Auth lane: 10 requests per minute per network, keyed `auth|<network>`. Its own
+ * bucket keeps the global limiter’s per-request weight from spending this
+ * allowance; the global lane stays the outer bound. The durable auth attempt
+ * allowance (12 credential / 60 network per 10 minutes) bounds sustained
+ * presentations.
  */
-export const rateLimit = createRateLimit(10)
+export const rateLimit = createRateLimit(10, 'auth')
 
 /**
  * Sign-out lane: 30 requests per minute per network, keyed `sign-out|<network>`.
