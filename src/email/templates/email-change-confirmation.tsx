@@ -2,7 +2,6 @@
 
 import {appInfo} from '#/app-info.ts'
 
-import {emailChangeRecoveryUrl} from '../auth-urls.ts'
 import {EmailText} from '../components/email-typography.tsx'
 import {emailPreview} from '../preview.ts'
 import {
@@ -37,8 +36,8 @@ export default function EmailChangeConfirmation({
 			<EmailText className="mb-4">If you made this change, you can ignore this email.</EmailText>
 
 			<EmailText>
-				If you didn’t, you can undo it. Go to {emailChangeRecoveryUrl(appUrl)} and enter the email
-				address you used before these changes. We’ll send a code there.
+				If you didn’t make this change, someone else may have access to your {appInfo.name} account.
+				This address is no longer on the account, so it can’t be used to undo the change.
 			</EmailText>
 		</SecurityNotificationLayout>
 	)
