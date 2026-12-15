@@ -2,36 +2,54 @@ import {defineRule} from '@oxlint/plugins'
 import type {Context, ESTree, Variable} from '@oxlint/plugins'
 
 import {
+	assignmentRights,
+	hasReassignment,
 	importedName,
+	isStringLiteral,
+	memberName,
+	patternKeyName,
 	resolveVariable,
-	staticMemberName,
 	staticStringValue,
+	unwrapExpression,
 } from '../../shared/estree.ts'
 
+/** The two drizzle builders that splice text into SQL. */
 const SQL_METHODS = new Set(['raw', 'identifier'])
 
-/** Drizzle's `sql` fragment builders, the two that splice text into SQL */
 type SqlMethod = 'raw' | 'identifier'
 
-type SqlExpression =
+type SqlComputedMethod = SqlMethod | '[computed]'
+
+type SqlValue =
 	| {kind: 'sql'}
-	| {kind: 'drizzleNamespace'}
+	| {kind: 'namespace'}
 	| {kind: 'method'; method: SqlMethod}
-	| {kind: 'dynamicSqlMember'}
+	| {kind: 'dynamicMember'}
+	| {kind: 'indirectSql'}
+	| {kind: 'indirectNamespace'}
+	| {kind: 'indirectMethod'; method: SqlComputedMethod}
 
 function isSqlMethod(name: string): name is SqlMethod {
 	return SQL_METHODS.has(name)
 }
 
-/**
- * True when the variable is a module-level binding whose value cannot be a
- * request value: an import binding, or a top-level `const`.
- *
- * `variable.scope` is the declaring scope, so a function parameter or a local
- * `const` that shadows a module-level name resolves to that nearer variable and
- * fails here.
- */
-function isModuleLevelValue(variable: Variable | null) {
+function indirectOf(value: SqlValue): SqlValue {
+	switch (value.kind) {
+		case 'sql':
+			return {kind: 'indirectSql'}
+		case 'namespace':
+			return {kind: 'indirectNamespace'}
+		case 'method':
+			return {kind: 'indirectMethod', method: value.method}
+		case 'dynamicMember':
+			return {kind: 'indirectMethod', method: '[computed]'}
+		default:
+			return value
+	}
+}
+
+/** True for a module-level import or top-level const binding. */
+function isModuleLevelValue(variable: Variable | null): boolean {
 	const [definition] = variable?.defs ?? []
 
 	if (!definition) return false
@@ -46,125 +64,174 @@ function isModuleLevelValue(variable: Variable | null) {
 	)
 }
 
-/** Static property name of a destructuring pattern key (`{raw}` / `{'raw': raw}`). */
-function patternKeyName(key: ESTree.Expression | ESTree.PrivateIdentifier, computed: boolean) {
-	if (!computed) return key.type === 'Identifier' ? key.name : null
-
-	return staticStringValue(key)
-}
-
-function classifiedDefinition(
-	context: Context,
-	definition: Variable['defs'][number],
-	variableName: string,
-	seen: ReadonlySet<Variable>,
-): SqlExpression | null {
-	if (definition.type === 'ImportBinding') {
-		if (definition.parent?.type !== 'ImportDeclaration') return null
-
-		if (definition.parent.source.value !== 'drizzle-orm') return null
-
-		if (definition.node.type === 'ImportSpecifier') {
-			return importedName(definition.node) === 'sql' ? {kind: 'sql'} : null
-		}
-
-		if (definition.node.type === 'ImportNamespaceSpecifier') {
-			return {kind: 'drizzleNamespace'}
-		}
-
-		return null
-	}
-
-	if (definition.type !== 'Variable' || definition.node.type !== 'VariableDeclarator') return null
-
-	const {id, init} = definition.node
-
-	if (!init) return null
-
-	if (id.type === 'Identifier') return classifySqlExpression(context, init, seen)
-
-	if (id.type !== 'ObjectPattern') return null
-
-	const initKind = classifySqlExpression(context, init, seen)
-
-	if (!initKind) return null
-
-	for (const property of id.properties) {
-		if (property.type === 'RestElement') {
-			if (
-				property.argument.type === 'Identifier' &&
-				property.argument.name === variableName &&
-				initKind.kind === 'sql'
-			)
-				return {kind: 'sql'}
-
+/** `sql` for drizzle's named import binding, `namespace` for its namespace import. */
+function directImportKind(variable: Variable | null): 'sql' | 'namespace' | null {
+	for (const definition of variable?.defs ?? []) {
+		if (
+			definition.type !== 'ImportBinding' ||
+			definition.parent?.type !== 'ImportDeclaration' ||
+			definition.parent.source.value !== 'drizzle-orm'
+		)
 			continue
-		}
 
-		const key = patternKeyName(property.key, property.computed)
+		if (definition.node.type === 'ImportSpecifier' && importedName(definition.node) === 'sql')
+			return 'sql'
 
-		if (key === null) continue
-
-		const value = property.value.type === 'AssignmentPattern' ? property.value.left : property.value
-
-		if (value.type !== 'Identifier' || value.name !== variableName) continue
-
-		if (initKind.kind === 'drizzleNamespace' && key === 'sql') return {kind: 'sql'}
-
-		if (initKind.kind === 'sql' && isSqlMethod(key)) return {kind: 'method', method: key}
+		if (definition.node.type === 'ImportNamespaceSpecifier') return 'namespace'
 	}
 
 	return null
 }
 
-/** Classify an expression as drizzle's `sql` object, its module namespace, or a splice method. */
-function classifySqlExpression(
+/** Classify direct drizzle `sql` access: imports, const aliases/destructuring, TS casts, computed members. */
+function classifySqlValue(
 	context: Context,
 	expression: ESTree.Expression,
 	seen: ReadonlySet<Variable> = new Set(),
-): SqlExpression | null {
-	if (expression.type === 'AwaitExpression') {
-		return classifySqlExpression(context, expression.argument, seen)
+): SqlValue | null {
+	const unwrapped = unwrapExpression(expression)
+
+	if (unwrapped.type === 'AwaitExpression')
+		return classifySqlValue(context, unwrapped.argument, seen)
+
+	if (unwrapped.type === 'ImportExpression') {
+		return staticStringValue(unwrapped.source) === 'drizzle-orm' ? {kind: 'namespace'} : null
 	}
 
-	if (expression.type === 'ImportExpression') {
-		const {source} = expression
+	if (unwrapped.type === 'Identifier') {
+		const variable = resolveVariable(context.sourceCode, unwrapped)
 
-		return source.type === 'Literal' && source.value === 'drizzle-orm'
-			? {kind: 'drizzleNamespace'}
-			: null
-	}
+		if (!variable) return null
+		const direct = directImportKind(variable)
 
-	if (expression.type === 'Identifier') {
-		const variable = resolveVariable(context.sourceCode, expression)
+		if (direct === 'sql') return {kind: 'sql'}
 
-		if (!variable || seen.has(variable)) return null
+		if (direct === 'namespace') return {kind: 'namespace'}
 
+		if (seen.has(variable)) return null
 		const nextSeen = new Set(seen)
 		nextSeen.add(variable)
 
+		// Non-const/reassigned bindings are indirect: a mutable binding is not a
+		// const alias, even when its initializer is direct sql.
 		for (const definition of variable.defs) {
-			const classified = classifiedDefinition(context, definition, variable.name, nextSeen)
+			if (
+				definition.type !== 'Variable' ||
+				definition.node.type !== 'VariableDeclarator' ||
+				definition.node.id.type !== 'Identifier' ||
+				definition.node.init === null
+			)
+				continue
 
-			if (classified) return classified
+			const value = classifySqlValue(context, definition.node.init, nextSeen)
+
+			if (!value) continue
+
+			const directConst =
+				definition.node.parent.type === 'VariableDeclaration' &&
+				definition.node.parent.kind === 'const' &&
+				!hasReassignment(variable)
+
+			return directConst ? value : indirectOf(value)
+		}
+
+		for (const right of assignmentRights(variable)) {
+			const value = classifySqlValue(context, right, nextSeen)
+
+			if (value) return indirectOf(value)
+		}
+
+		// Direct object destructuring from sql/namespace (`const {raw} = sql`).
+		for (const definition of variable.defs) {
+			if (
+				definition.type !== 'Variable' ||
+				definition.node.type !== 'VariableDeclarator' ||
+				definition.node.id.type !== 'ObjectPattern' ||
+				definition.node.init === null
+			)
+				continue
+
+			const initValue = classifySqlValue(context, definition.node.init, nextSeen)
+
+			if (!initValue) continue
+
+			for (const property of definition.node.id.properties) {
+				if (property.type !== 'Property') continue
+
+				const binding =
+					property.value.type === 'AssignmentPattern' ? property.value.left : property.value
+
+				if (binding.type !== 'Identifier' || binding.name !== variable.name) continue
+				const key = patternKeyName(context, property.key, property.computed)
+
+				if (key === null) continue
+
+				let result: SqlValue | null = null
+
+				if (key === 'sql') {
+					if (initValue.kind === 'namespace') result = {kind: 'sql'}
+					else if (initValue.kind === 'indirectNamespace') result = {kind: 'indirectSql'}
+				} else if (isSqlMethod(key)) {
+					if (initValue.kind === 'sql') result = {kind: 'method', method: key}
+					else if (initValue.kind === 'indirectSql') result = {kind: 'indirectMethod', method: key}
+				}
+
+				if (!result) continue
+
+				const directConst =
+					definition.node.parent.type === 'VariableDeclaration' &&
+					definition.node.parent.kind === 'const' &&
+					!hasReassignment(variable)
+
+				return directConst ? result : indirectOf(result)
+			}
 		}
 
 		return null
 	}
 
-	if (expression.type === 'MemberExpression') {
-		const property = staticMemberName(expression)
-		const object = classifySqlExpression(context, expression.object, seen)
+	if (unwrapped.type === 'MemberExpression') {
+		const property = memberName(context, unwrapped)
+		const object = classifySqlValue(context, unwrapped.object, seen)
 
 		if (!object) return null
 
 		if (property === null) {
-			return object.kind === 'sql' ? {kind: 'dynamicSqlMember'} : null
+			if (object.kind === 'sql') return {kind: 'dynamicMember'}
+
+			if (
+				object.kind === 'method' ||
+				object.kind === 'indirectSql' ||
+				object.kind === 'indirectMethod'
+			)
+				return {kind: 'indirectMethod', method: '[computed]'}
+
+			return null
 		}
 
-		if (object.kind === 'drizzleNamespace' && property === 'sql') return {kind: 'sql'}
+		if (property === 'call' || property === 'apply' || property === 'bind') {
+			if (object.kind === 'method') return {kind: 'indirectMethod', method: object.method}
+
+			if (object.kind === 'indirectMethod') return object
+
+			return null
+		}
+
+		if (object.kind === 'namespace' && property === 'sql') return {kind: 'sql'}
+
+		if (
+			(object.kind === 'indirectNamespace' || object.kind === 'indirectSql') &&
+			property === 'sql'
+		)
+			return {kind: 'indirectSql'}
 
 		if (object.kind === 'sql' && isSqlMethod(property)) return {kind: 'method', method: property}
+
+		if (object.kind === 'indirectSql' && isSqlMethod(property))
+			return {kind: 'indirectMethod', method: property}
+
+		if (object.kind === 'indirectMethod' && isSqlMethod(property))
+			return {kind: 'indirectMethod', method: property}
 
 		return null
 	}
@@ -172,63 +239,92 @@ function classifySqlExpression(
 	return null
 }
 
-/** A string literal is the only literal whose value equals its own `String()` form */
-const isStringLiteral = (node: ESTree.Argument): node is ESTree.StringLiteral =>
-	node.type === 'Literal' && String(node.value) === node.value
+/** Static SQL text: literals, templates/concats of statics, module-level const/import, or TS casts of those. */
+function isStaticExpression(context: Context, node: ESTree.Expression): boolean {
+	const unwrapped = unwrapExpression(node)
+
+	if (unwrapped !== node) return isStaticExpression(context, unwrapped)
+
+	if (unwrapped.type === 'Literal' && isStringLiteral(unwrapped)) return true
+
+	if (unwrapped.type === 'Literal') return true
+
+	if (unwrapped.type === 'Identifier')
+		return isModuleLevelValue(resolveVariable(context.sourceCode, unwrapped))
+
+	if (unwrapped.type === 'TemplateLiteral')
+		return unwrapped.expressions.every((expression) => isStaticExpression(context, expression))
+
+	if (unwrapped.type === 'BinaryExpression' && unwrapped.operator === '+')
+		return (
+			isStaticExpression(context, unwrapped.left) && isStaticExpression(context, unwrapped.right)
+		)
+
+	return false
+}
+
+function isStaticArgument(context: Context, node: ESTree.Argument): boolean {
+	if (node.type === 'SpreadElement') return false
+
+	return isStaticExpression(context, node)
+}
 
 /**
- * Ban `sql.raw` / `sql.identifier` with a dynamic argument, including computed
- * access and local aliases of `sql` or its methods.
+ * Ban dynamic arguments to drizzle `sql.raw` / `sql.identifier`, including
+ * direct computed access and const aliases/direct destructuring of `sql`.
  *
- * The two builders splice their argument into the statement text, so a request
- * value reaching them is SQL injection. A string literal or a module-level
- * `const`/import is static by construction; a call, member access, parameter,
- * or local/shadowed variable is not.
+ * Scope: a syntactic backstop for direct calls through the `drizzle-orm`
+ * import, literal `import('drizzle-orm')`, const aliases/direct object
+ * destructuring, and syntax-only TS casts/optional chains. Non-const or
+ * reassigned bindings and assignment writes are indirect routing: a mutable
+ * binding is not a const alias. `.call`/`.apply`/`.bind` and computed access
+ * on a method (`sql.raw[key]`) are rejected as indirect method calls.
+ *
+ * Out of scope (review-enforced; keep `sql` imports direct): wrapper modules
+ * and re-exports, `require`/nonliteral module loading, parameters, holders,
+ * conditionals, function returns, array destructuring, and `.bind`-fed/spread
+ * aliases beyond the const surface.
+ * Unrelated `raw`/`identifier` functions and unresolvable receivers stay
+ * unflagged. Static arguments are literals, templates/concatenations over
+ * static text, module-level const/import identifiers, or TS casts of those;
+ * member expressions and local variables are not static.
  */
 export const noDynamicSqlFragmentRule = defineRule({
 	meta: {
 		type: 'problem',
 		docs: {
 			description:
-				'Disallow dynamic arguments to drizzle `sql.raw` / `sql.identifier`; use a string literal or a module-level const.',
+				'Disallow dynamic arguments to drizzle `sql.raw` / `sql.identifier` and non-const or indirect routing of `sql`; use the direct import with static text.',
 		},
 		messages: {
 			dynamicSqlFragment:
-				'`sql.{{method}}` splices its argument into SQL. Pass a string literal or a module-level const, or bind the value with `sql.placeholder`.',
+				'`sql.{{method}}` splices its argument into SQL. Pass a string literal, static template/concatenation, or module-level const/import, or bind the value with `sql.placeholder`.',
+			indirectSqlFragment:
+				'`sql.{{method}}` must be called directly on the const `drizzle-orm` `sql` import (const aliases and direct destructuring allowed). A non-const/reassigned binding, assignment write, `.call`/`.apply`/`.bind`, or computed access on a method routes `sql` indirectly; call the method directly with a static argument.',
 		},
 	},
 	create(context) {
-		const isStaticArgument = (node: ESTree.Argument): boolean => {
-			if (node.type === 'SpreadElement') return false
-
-			if (isStringLiteral(node)) return true
-
-			if (node.type === 'Identifier')
-				return isModuleLevelValue(resolveVariable(context.sourceCode, node))
-
-			if (node.type === 'TemplateLiteral') {
-				return node.expressions.every(
-					(expression) =>
-						expression.type === 'Identifier' &&
-						isModuleLevelValue(resolveVariable(context.sourceCode, expression)),
-				)
-			}
-
-			return false
-		}
-
 		return {
 			CallExpression(node) {
-				const callee = classifySqlExpression(context, node.callee)
+				const callee = classifySqlValue(context, node.callee)
 
 				if (!callee) return
 
-				if (callee.kind !== 'method' && callee.kind !== 'dynamicSqlMember') return
+				if (callee.kind === 'indirectMethod') {
+					context.report({
+						node,
+						messageId: 'indirectSqlFragment',
+						data: {method: callee.method},
+					})
 
-				const method = callee.kind === 'method' ? callee.method : '[computed]'
+					return
+				}
+
+				if (callee.kind !== 'method' && callee.kind !== 'dynamicMember') return
+				const method = callee.kind === 'dynamicMember' ? '[computed]' : callee.method
 				const [argument] = node.arguments
 
-				if (argument && isStaticArgument(argument)) return
+				if (argument !== undefined && isStaticArgument(context, argument)) return
 
 				context.report({
 					node,

@@ -188,24 +188,54 @@ tester.run('wunshot/no-dynamic-sql-fragment', noDynamicSqlFragmentRule, {
 		"import {sql} from 'drizzle-orm'; sql.raw(`select 1`);",
 		"import {sql} from 'drizzle-orm'; import {PASSCODE_EXPIRATION} from './consts.ts'; sql.raw(`now() + '${PASSCODE_EXPIRATION}'::interval`);",
 		"import {sql} from 'drizzle-orm'; import {PENALTY_INTERVAL_INITIAL} from './consts.ts'; sql.raw(PENALTY_INTERVAL_INITIAL);",
+		"import {sql} from 'drizzle-orm'; import {COL} from './consts.ts'; sql.raw('select ' + COL);",
+		"import {sql} from 'drizzle-orm'; import {COL} from './consts.ts'; sql.raw(COL as string);",
 		"import {sql} from 'drizzle-orm'; sql.identifier('users');",
 		"import {sql as drizzleSql} from 'drizzle-orm'; const COLUMN = 'email'; drizzleSql.identifier(COLUMN);",
 		"import * as drizzle from 'drizzle-orm'; const COLUMN = 'email'; drizzle.sql.identifier(COLUMN);",
 		"const drizzle = await import('drizzle-orm'); const COLUMN = 'email'; drizzle.sql.identifier(COLUMN);",
-		// An unrelated local `sql` object is not drizzle's.
+		// Unrelated local objects, imports, and other drizzle methods stay allowed.
 		'const sql = {raw: (value: string) => value}; sql.raw(userInput);',
-		// Only `raw` and `identifier` splice text; other builders stay allowed.
 		"import {sql} from 'drizzle-orm'; sql.mapWith(() => userInput);",
 		"import {sql} from 'drizzle-orm'; sql['mapWith'](() => userInput);",
 		"import {sql} from 'drizzle-orm'; const s = sql; s.identifier('users');",
 		"import {sql} from 'drizzle-orm'; const {identifier} = sql; identifier('users');",
-		"import {sql} from 'drizzle-orm'; const s = sql; function run(s: {raw: (v: string) => string}) { s.raw(userInput); }",
+		"import * as drizzle from 'drizzle-orm'; const {sql} = drizzle; sql.identifier('users');",
+		"import {raw} from './util.ts'; raw(userInput);",
+		"import * as ns from './util.ts'; ns.identifier(userInput);",
+		"import * as ns from 'some-lib'; ns.raw(userInput);",
+		"import {getThing} from './util.ts'; getThing().raw(userInput);",
+		"const m = await import('./x.ts'); m.raw(userInput);",
+		'foo.raw(userInput);',
+		'mysql.raw(userInput);',
+		'mysql.sql.raw(userInput);',
+		"import {sql} from 'some-lib'; sql.raw(userInput);",
 		'const {raw} = {raw: (value: string) => value}; raw(userInput);',
+		"import {sql} from 'drizzle-orm'; const C = {sql: {raw: (v: string) => v}}; C.sql.raw(userInput);",
+		// Boundary: wrappers, parameters, holders, conditionals, function results,
+		// array destructuring, and .bind/spread forms are out of lint scope
+		// (review-enforced; keep sql imports direct).
+		"import {sql} from './wrap.ts'; sql.raw(userInput);",
+		"import {sql} from 'drizzle-orm'; function run(s: any) { s.raw(userInput); } run(sql);",
+		"import {sql} from 'drizzle-orm'; const C = {s: sql}; C.s.raw(userInput);",
+		"import {sql} from 'drizzle-orm'; const s = cond ? sql : sql; s.raw(userInput);",
+		"import {sql} from 'drizzle-orm'; function getSql() { return sql; } getSql().raw(userInput);",
+		"import {sql} from 'drizzle-orm'; const [raw] = [sql.raw]; raw(userInput);",
+		"import {sql} from 'drizzle-orm'; function f(s: any) { s.raw(userInput); } f.bind(null, sql)();",
+		"import {sql} from 'drizzle-orm'; const holder = {}; function f(h: any) { h.s.raw(userInput); } f({...holder, s: sql});",
 	],
 	invalid: [
 		{
 			code: "import {sql} from 'drizzle-orm'; sql.raw(userInput);",
-			errors: [{messageId: 'dynamicSqlFragment'}],
+			errors: [
+				{
+					messageId: 'dynamicSqlFragment',
+					line: 1,
+					column: 33,
+					endLine: 1,
+					endColumn: 51,
+				},
+			],
 		},
 		{
 			code: "import {sql} from 'drizzle-orm'; sql.raw(req.body.column);",
@@ -264,6 +294,10 @@ tester.run('wunshot/no-dynamic-sql-fragment', noDynamicSqlFragmentRule, {
 			errors: [{messageId: 'dynamicSqlFragment'}],
 		},
 		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw<T>(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
 			code: "import {sql} from 'drizzle-orm'; const s = sql; s.raw(userInput);",
 			errors: [{messageId: 'dynamicSqlFragment'}],
 		},
@@ -285,6 +319,69 @@ tester.run('wunshot/no-dynamic-sql-fragment', noDynamicSqlFragmentRule, {
 		},
 		{
 			code: "import * as drizzle from 'drizzle-orm'; drizzle.sql['raw'](userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const {'raw': r} = sql; r(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const k = 'raw'; const {[k]: r} = sql; r(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			// TS casts are syntax-only; dynamic arguments still report dynamic.
+			code: "import {sql} from 'drizzle-orm'; (sql as any).raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			// Static text does not include member expressions.
+			code: "import {sql} from 'drizzle-orm'; const C = {k: 'col'}; sql.raw(C.k);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			// Non-const and assignment bindings are indirect routing even with static args.
+			code: "import {sql} from 'drizzle-orm'; let s; s = sql; s.raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; let s = sql; s.raw('select 1');",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; let {raw} = sql; raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw.call(null, userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const r = sql.raw; r.call(null, userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const {raw} = sql; raw.call(null, userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw.apply(null, [userInput]);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw.bind(null)(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql.raw[method](null, userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; const m = 'call'; sql.raw[m](null, userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql?.raw(userInput);",
 			errors: [{messageId: 'dynamicSqlFragment'}],
 		},
 	],
@@ -367,6 +464,19 @@ tester.run('wunshot/no-consts-imports', noConstsImportsRule, {
 			code: "import {value} from './value.ts';",
 			filename: 'src/db/models/users/schemas.ts',
 		},
+		{
+			code: "const value = require('./value.ts');",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			// A locally declared `require` is not the CJS global.
+			code: 'function require(x: string) { return x; } const v = require("./value.ts");',
+			filename: 'src/db/models/users/consts.ts',
+		},
+		{
+			code: 'const require = (x: string) => x; const v = require("./value.ts");',
+			filename: 'src/db/models/users/consts.ts',
+		},
 	],
 	invalid: [
 		{
@@ -407,6 +517,16 @@ tester.run('wunshot/no-consts-imports', noConstsImportsRule, {
 		{
 			code: "import {value} from './value.ts';",
 			filename: 'src/db/models/activities---bans/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/users/nested/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "const value = require('./value.ts');",
+			filename: 'src/db/models/users/consts.ts',
 			errors: [{messageId: 'constsImport'}],
 		},
 	],

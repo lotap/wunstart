@@ -1,8 +1,10 @@
 import {defineRule} from '@oxlint/plugins'
 import type {ESTree} from '@oxlint/plugins'
 
+import {resolveVariable} from '../../shared/estree.ts'
+
 function isModelConstsFile(filename: string): boolean {
-	return /(?:^|\/)models\/[^/]+\/consts\.ts$/u.test(filename.replaceAll('\\', '/'))
+	return /(?:^|\/)models\/[^/]+\/(?:.*\/)?consts\.ts$/u.test(filename.replaceAll('\\', '/'))
 }
 
 /** True when every specifier is an inline `type` import (erased at compile, so no runtime dependency). */
@@ -45,6 +47,18 @@ export const noConstsImportsRule = defineRule({
 			},
 			ImportExpression(node) {
 				context.report({node: node.source, messageId: 'constsImport'})
+			},
+			CallExpression(node) {
+				// CommonJS `require()` is a runtime import too — but only the
+				// unresolved global one; a locally declared `require` is not it.
+				const callee = node.callee
+
+				if (
+					callee.type === 'Identifier' &&
+					callee.name === 'require' &&
+					resolveVariable(context.sourceCode, callee) === null
+				)
+					context.report({node, messageId: 'constsImport'})
 			},
 		}
 	},
