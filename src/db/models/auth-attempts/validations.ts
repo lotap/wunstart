@@ -16,12 +16,20 @@ export type AttemptScope = (typeof attemptScopesSelectPrimitive)['Type']
 
 /// INSERT ///
 
-export const Upsert = insertPrimitive.mapFields(Struct.pick(['scope', 'target'])).mapFields(
-	Struct.assign({
-		window: PGVerboseInterval,
-		allowance: PositiveInt,
-	}),
-)
+export const Upsert = insertPrimitive
+	.mapFields(Struct.pick(['scope', 'target']))
+	.mapFields(
+		Struct.evolve({
+			/** Attempt targets are capped at 255 characters. */
+			target: () => Schema.String.check(Schema.isMaxLength(255)),
+		}),
+	)
+	.mapFields(
+		Struct.assign({
+			window: PGVerboseInterval,
+			allowance: PositiveInt,
+		}),
+	)
 
 /// DELETE ///
 

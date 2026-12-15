@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm'
-import {integer, text, uniqueIndex, varchar} from 'drizzle-orm/pg-core'
+import {integer, text, uniqueIndex} from 'drizzle-orm/pg-core'
 
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
 
@@ -9,7 +9,7 @@ export const tableName = 'users'
 export const activeTable = createActiveTable(
 	tableName,
 	{
-		email: varchar({length: 254}).notNull(),
+		email: text().notNull(),
 		passwordHash: text(),
 		/**
 		 * Identity generation. Credential ops capture it before verifying and
@@ -23,5 +23,5 @@ export const activeTable = createActiveTable(
 
 /** The users archive table. Preserves relations while keeping the users table small and efficient */
 export const archiveTable = createArchiveTable(`${tableName}_archive`, {
-	email: varchar({length: 254}), // nullable so PII can be erased while maintaining a record
+	email: text(), // nullable so PII can be erased while maintaining a record
 })

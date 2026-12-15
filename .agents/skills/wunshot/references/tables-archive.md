@@ -43,7 +43,7 @@ Rejected: `deleted_at` column (dangling FKs), hard delete (loses audit), event s
 
 ## Data-structure values
 
-Schemas stay as self-contained as reasonable: arrays as column types (`inet().array()` / `uuid().array()` for ban `activityIds`), denormalized data. Application flexibility over DB rigidity — most logic changes should not need a migration. `text` over `varchar(n)` or enums for new columns (legacy `varchar(254/255)` in `users`/`bans` predates this); an enum only for values never expected to grow (e.g. `banScopes`). Check constraints sparingly (each one needs a migration, and every existing row must pass): Effect schemas are the source of truth for data integrity, not the DB.
+Schemas stay as self-contained as reasonable: arrays as column types (`inet().array()` / `uuid().array()` for ban `activityIds`), denormalized data. Application flexibility over DB rigidity — most logic changes should not need a migration. `text` over `varchar(n)` or enums for columns; an enum only for values never expected to grow (e.g. `banScopes`). Check constraints sparingly (each one needs a migration, and every existing row must pass): Effect schemas are the source of truth for data integrity, not the DB.
 
 ## Why archive pairs (not soft deletes)
 
