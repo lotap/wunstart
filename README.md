@@ -190,7 +190,7 @@ The repo has some automated processes designed to make development easier. But t
 
 **On a build.** `vite build` runs `vite-imagetools` and `sharp` over every `?responsive` image import and emits AVIF variants as static assets. Native `sharp` must be able to run where the build runs; it never ships to the Worker.
 
-**Config files beat exports.** The dev server and the database scripts load `.env.development` then `.env.local`, and the files win over anything exported in the shell, with `.env.local` winning between the two. `branch-env` owns the per-worktree values there, like `DATABASE_URL`, ports, and mail URLs. Anything else you add survives beside them. So a `DATABASE_URL` exported from another checkout never leaks across, and overrides belong in `.env.local`, never in exports. The one exception is the `archive-old-activities` cron job, which reads an exported `DATABASE_URL` first because production has no files.
+**Config files beat exports.** The dev server and the database scripts load `.env.development` then `.env.local`, and the files win over anything exported in the shell, with `.env.local` winning between the two. `branch-env` owns the per-worktree values there, like `DATABASE_URL`, ports, and mail URLs. Anything else you add survives beside them. So a `DATABASE_URL` exported from another checkout never leaks across, and overrides belong in `.env.local`, never in exports. The exception is the VPS cron scripts (`archive-old-activities`, `purge-auth-attempts`, `purge-restore-grants`), which read an exported `DATABASE_URL` first (then `.env.local`, then `.env`) because production has no files.
 
 **Double Effect reports are on purpose.** The typecheck `bunx tsc --noEmit` and the linter `bun run lint:check` share most of their Effect checks, so some findings appear in both. That overlap is on purpose. The typecheck runs 43 checks the linter cannot. Only errors fail the typecheck. Warnings and suggestions do not fail it.
 
@@ -244,7 +244,7 @@ Images without `?responsive` remain normal Vite URL imports. Files in `public/` 
 
 There is no product test suite yet.
 
-Run `bun run check` for the full compliance gate: `fmt:check`, `lint:check`, `lint:tailwind`, `bunx tsc --noEmit`, and `db:check`, in that order and fail-fast. Run `bun run fmt` first to apply formatting.
+Run `bun run check` for the full compliance gate: `fmt:check`, `lint:check`, `lint:tailwind`, `bunx tsc --noEmit`, `check:cookies`, `check:token-pair`, and `db:check`, in that order and fail-fast. Run `check:cookies` or `check:token-pair` alone to run that check by itself. Run `bun run fmt` first to apply formatting.
 
 Linter rule tests run with `bun run test:lint`. Run them when you edit linter rules.
 
@@ -398,7 +398,7 @@ src/
 │   └── static-images.ts       # ?responsive ladder, overrides, placeholder, import type
 ├── middleware/                # Request/function middleware (auth, rate-limit, CSRF)
 ├── routes/                    # File-based routing; <segment>/route.tsx, (<page>)/index.tsx, private -components/ -hooks/ -utils/ -content/ -images/
-├── scripts/                   # One-off scripts (archive-old-activities)
+├── scripts/                   # Runnable task scripts (retention crons, cookie/token checks)
 ├── server-fns/                # TanStack Start server functions
 ├── app-info.ts                # Committed app identity (name/description; managed by app-identity)
 ├── routeTree.gen.ts           # Generated dev route tree (don’t hand-edit); production tree in .tanstack/

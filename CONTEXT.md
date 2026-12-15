@@ -38,7 +38,7 @@ The fixed number of unauthenticated credential presentations one target — a cl
 _Avoid_: Attempt ceiling, attempt cap
 
 **Archive**:
-The app’s no-hard-delete guarantee: removed data leaves the live tables for an archive twin, so it disappears from the product while audit history survives. A derived counter records no fact the archive does not already hold, so it is swept instead.
+The app’s no-hard-delete guarantee: removed data leaves the live tables for an archive twin, so it disappears from the product while audit history survives. Derived counters and expiring capabilities record no lasting fact, so they have no archive twin and are swept instead.
 
 **Email verification**:
 Verify-before-create: a six-digit passcode authorizes User creation, so every User is verified by construction.
@@ -55,7 +55,7 @@ The 15-day grace period after account removal in which the owner can reactivate 
 _Avoid_: Undelete
 
 **Restore grant**:
-An expiring capability for one address a removal notice went to: the current address, or the recovery anchor that was live at removal. Its random UUID is the public page handle, so the reactivation page never asks for or displays the email.
+An expiring capability for one address a removal notice went to: the current address, or the recovery anchor that was live at removal. Its random UUID is the public page handle, so the reactivation page never asks for or displays the email. A grant has no archive twin; once its window has been expired for the retention period it is hard-deleted, while the User archive and removal Activity remain the permanent record.
 _Avoid_: Restore channel, recovery channel, restore link
 
 **Restore code**:
