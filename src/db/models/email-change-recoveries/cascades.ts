@@ -20,11 +20,7 @@ export const archiveByUser = createArchiveFn({
 	archiveTable,
 })
 
-/**
- * Removes expired anchors for one address. Recovery and resend call this on
- * access, so a window that ends while nobody is looking is cleaned up by the
- * next request that names the address.
- */
+/** Lazily archives expired anchors for one address. */
 export const archiveExpiredByAnchorEmail = createArchiveFn({
 	selectFn: queries.selectExpiredByAnchorEmail,
 	selectBy: 'anchorEmail',
@@ -34,14 +30,12 @@ export const archiveExpiredByAnchorEmail = createArchiveFn({
 
 /// RESTORE ///
 
-/** The restored user and the code hashed for the re-armed anchor before the transaction */
 type RestoreInput = {
 	usersArchiveId: bigint
 	userId: string
 	codeHash: string
 }
 
-/** The archived anchor columns a re-arm reads; `attempts` and `lastSentAt` reset with the new code */
 type ArchivedAnchor = {
 	id: string
 	createdAt: Date
@@ -49,15 +43,7 @@ type ArchivedAnchor = {
 	windowExpiresAt: Date
 }
 
-/**
- * Re-arms the live anchor of a restored user on the old address. Runs only for
- * a restore through the CURRENT grant; restoring through the ANCHOR grant returns
- * the account to the old address and leaves the anchor archived.
- *
- * The new code is hashed before the transaction and delivered after it. The
- * archived anchor keeps its email and window, while the active row starts a
- * fresh code generation: attempts and the send floor reset with it.
- */
+/** Re-arms a live anchor after a CURRENT restore; the code is hashed before the transaction. */
 export const restoreByUsersArchiveId = createRestoreFn<
 	RestoreInput,
 	ArchivedAnchor,

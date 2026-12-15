@@ -24,9 +24,6 @@ import type {RestoreUserCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {sendEmailChangeRecoveryCode} from './_email-change-notifications.ts'
 import {verifyDummyRecoveryCode} from './_email-change-recovery.ts'
-import {checkRestoreUserAccess} from './_restore-user-access.ts'
-import {generateRestoreCode} from './_restore-user-code.ts'
-import {RestoreAlreadyCompletedError, RestoreLinkExpiredError} from './_restore-user-errors.ts'
 import {
 	RESTORE_ADDRESS_TAKEN_MESSAGE,
 	RESTORE_ALREADY_RESTORED_MESSAGE,
@@ -34,17 +31,15 @@ import {
 	RESTORE_CODE_INVALID_MESSAGE,
 	RESTORE_LINK_EXPIRED_MESSAGE,
 	RESTORE_LINK_INVALID_MESSAGE,
-} from './_restore-user-messages.ts'
+} from './_messages.ts'
+import {checkRestoreUserAccess} from './_restore-user-access.ts'
+import {generateRestoreCode} from './_restore-user-code.ts'
+import {RestoreAlreadyCompletedError, RestoreLinkExpiredError} from './restore-user-errors.ts'
 
 /**
- * Restore a removed User from one of its restore grants.
- *
- * The grant id replaces the email: the page never asks for or displays an
- * address. An unknown grant burns the same hash work as a real code check. A
- * valid code restores the User, its live anchor (only through the CURRENT
- * grant), and any opt-in app models in one transaction, then closes every
- * grant of the removed User. A live User ban restores the User but withholds
- * the session; the delete/restore evasion ends there.
+ * Restores a removed User from a grant id and code. A valid CURRENT restore
+ * re-arms the live anchor; a live User ban restores the account but withholds
+ * the session. Unknown grants still burn the same hash work.
  */
 const _restoreUser = Effect.fn('restoreUser')(function* ({
 	input: {grantId, code},
@@ -131,11 +126,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				message: RESTORE_CODE_INVALID_MESSAGE,
 			})
 
-		/**
-		 * A CURRENT restore also re-arms the live anchor with a fresh code. The
-		 * code is hashed here, outside the transaction; the cascade re-checks the
-		 * anchor window and ignores it if the window closed.
-		 */
+		/** CURRENT re-arms the live anchor; hash outside the transaction. */
 		const anchorCode =
 			grant.kind === 'CURRENT'
 				? yield* Effect.gen(function* () {
@@ -154,11 +145,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 		const restored = yield* db
 			.transaction((tx) =>
 				Effect.gen(function* () {
-					/**
-					 * Lock the whole grant group. The target is re-read by id under the
-					 * lock, so a concurrent CURRENT/ANCHOR restore cannot both win and a
-					 * resend that rotated the generation is visible here.
-					 */
+					/** Lock the grant group before re-checking the target. */
 					const lockedGrants = yield* restoreGrantsQueries.selectByUsersArchiveIdForUpdate(
 						{usersArchiveId: grant.usersArchiveId},
 						tx,
@@ -215,11 +202,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 					if (!restoredUser)
 						return yield* Effect.die(new Error('Problem restoring the removed user'))
 
-					/**
-					 * App-owned model restores run here, keyed by `usersArchiveId`, before
-					 * the grant group closes. The kit ships no domain models; the app's
-					 * restore op imports its own (no registry).
-					 */
+					/** App-owned restores run here, keyed by usersArchiveId. */
 
 					const closedGrants = yield* restoreGrantsQueries.markRestored(
 						{usersArchiveId: grant.usersArchiveId},

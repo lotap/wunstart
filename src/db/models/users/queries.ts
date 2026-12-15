@@ -1,4 +1,4 @@
-import {and, eq, getColumns, sql} from 'drizzle-orm'
+import {and, desc, eq, getColumns, sql} from 'drizzle-orm'
 
 import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
@@ -183,19 +183,16 @@ const {id: activeId, archiveId} = getColumns(archiveTable)
 
 /// SELECT ///
 
-/**
- * The archived row a restore grant names, read for restoration. The archive is
- * never mutated; the caller maps this row into a fresh active row.
- */
-export const archiveSelect = createPreparedQuery({
-	vSchema: V.ByArchive,
+/** The archived row named by a restore grant. */
+export const archiveSelectByArchiveId = createPreparedQuery({
+	vSchema: V.ByArchiveId,
 	stmtFn: (qx) =>
 		qx
 			.select()
 			.from(archiveTable)
 			.where(eq(archiveId, sql.placeholder('archiveId')))
 			.limit(1)
-			.prepare(`${labelPrefix}_archive_select`),
+			.prepare(`${labelPrefix}_archive_select_by_archive_id`),
 })
 
 export const archiveSelectByActiveId = createPreparedQuery({
@@ -205,6 +202,8 @@ export const archiveSelectByActiveId = createPreparedQuery({
 			.select({archiveId})
 			.from(archiveTable)
 			.where(eq(activeId, sql.placeholder('id')))
+			/** Restored ids can be removed again, so pick the newest archive row. */
+			.orderBy(desc(archiveId))
 			.limit(1)
 			.prepare(`${labelPrefix}_archive_select_by_active_id`),
 })
