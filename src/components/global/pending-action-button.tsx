@@ -6,7 +6,7 @@ import {cn} from '#/lib/utils.ts'
 
 function NoticeOutput({text, className}: {text: string; className?: string}) {
 	return (
-		<output
+		<div
 			aria-live="polite"
 			className={cn(
 				'block text-left text-sm leading-normal font-normal text-muted-foreground',
@@ -14,7 +14,7 @@ function NoticeOutput({text, className}: {text: string; className?: string}) {
 			)}
 		>
 			{text}
-		</output>
+		</div>
 	)
 }
 
