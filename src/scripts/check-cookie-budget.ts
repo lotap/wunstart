@@ -10,15 +10,17 @@ import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {ANON_METADATA_COOKIE_CAPS, generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
+import {MAX_TOKEN_KID_LENGTH} from '#/lib/token-secrets.ts'
 
 /**
  * Cookie-budget gate for the access, refresh, and Anon cookies.
  *
  * Browsers silently drop a cookie over ~4 KB, so an over-budget token would
  * break auth in a way that is hard to diagnose. This mints each token with
- * every capped field at its schema maximum using single-byte characters that
- * serialize without JSON escaping, then asserts the serialized cookie stays
- * under the limit; it fails the check, never truncates a token at request time.
+ * every capped field at its schema maximum and the maximum operator `kid`
+ * ({@link MAX_TOKEN_KID_LENGTH}) using single-byte characters that serialize
+ * without JSON escaping, then asserts the serialized cookie stays under the
+ * limit; it fails the check, never truncates a token at request time.
  *
  * This is the unescaped single-byte worst case, not a hard byte maximum for
  * every valid payload: multi-byte or JSON-escaped header values can exceed the
@@ -50,8 +52,8 @@ const MAX_IPV6 = '2001:0db8:85a3:0000:0000:8a2e:0370:7334'
 /** The real refresh nonce is 32 random bytes encoded as base64url. */
 const REFRESH_NONCE_LENGTH = 43
 
-/** A UUID-sized `kid`; production ids are operator-chosen and the JWT header is not encrypted. */
-const TEST_KID = 'k'.repeat(36)
+/** Longest operator `kid` allowed at the token-secrets boundary; the JWT header is not encrypted. */
+const TEST_KID = 'k'.repeat(MAX_TOKEN_KID_LENGTH)
 
 const TEST_SECRETS = `${TEST_KID}:test-secret`
 

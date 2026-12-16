@@ -1,32 +1,47 @@
-import {ConfigProvider, DateTime, Effect, Layer, Schema} from 'effect'
+import {ConfigProvider, DateTime, Effect, Layer, Option, Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
-import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
+import {
+	AccessTokenSecretsConfig,
+	AnonTokenSecretsConfig,
+	authLayer,
+	RefreshGraceTokenSecretsConfig,
+	RefreshTokenSecretsConfig,
+} from '#/db/ops/auth/_auth-layer.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
+import {extractAnonTokenPayload, generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
 import {verifyAccess} from '#/db/ops/auth/tokens/verify-access.ts'
 
 /**
- * Pair-binding gate for the access and refresh cookies.
+ * Pair-binding gate for the access and refresh cookies, plus purpose-config
+ * isolation for every token secret set.
  *
- * The access token and refresh token must name the same session.
- * This exercises `verifyAccess` with matching, mismatched, invalid, and
- * expired refresh tokens; it needs no database or `.env` values because the
- * test secrets are supplied in-process and failure logging is disabled.
+ * The access token and refresh token must name the same session. This exercises
+ * `verifyAccess` with matching, mismatched, invalid, and expired refresh tokens,
+ * and exercises each token purpose against its own distinct test secret so a
+ * cross-purpose config/purpose mix-up fails instead of passing because all four
+ * values are identical. It needs no database or `.env` values because the test
+ * secrets are supplied in-process and failure logging is disabled.
  *
  * Runs through `check:token-pair` and the full `check` gate.
  */
 
-const TEST_SECRETS = 'test-kid:test-secret'
+const TEST_KIDS = {
+	access: 'access-kid',
+	anon: 'anon-kid',
+	refresh: 'refresh-kid',
+	refreshGrace: 'grace-kid',
+} as const
 
 const configLayer = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
-		ACCESS_TOKEN_SECRETS: TEST_SECRETS,
-		ANON_TOKEN_SECRETS: TEST_SECRETS,
+		ACCESS_TOKEN_SECRETS: `${TEST_KIDS.access}:access-secret`,
+		ANON_TOKEN_SECRETS: `${TEST_KIDS.anon}:anon-secret`,
 		DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',
-		REFRESH_GRACE_TOKEN_SECRETS: TEST_SECRETS,
-		REFRESH_TOKEN_SECRETS: TEST_SECRETS,
+		REFRESH_GRACE_TOKEN_SECRETS: `${TEST_KIDS.refreshGrace}:grace-secret`,
+		REFRESH_TOKEN_SECRETS: `${TEST_KIDS.refresh}:refresh-secret`,
 	}),
 )
 
@@ -49,6 +64,24 @@ const isDeadPair = (result: {ok: boolean; error?: unknown}, failureCause: string
 	!result.ok &&
 	Schema.is(DeadSessionError)(result.error) &&
 	result.error.activity.failureCause === failureCause
+
+const TokenHeader = Schema.Struct({kid: Schema.String})
+
+/** Reads the unencrypted protected-header `kid` from a compact JWS/JWE. */
+const tokenHeaderKid = (token: string) => {
+	const header = token.split('.')[0]
+
+	if (!header) return null
+
+	try {
+		const parsed: unknown = JSON.parse(Buffer.from(header, 'base64url').toString('utf8'))
+		const decoded = Schema.decodeUnknownOption(TokenHeader)(parsed)
+
+		return Option.isSome(decoded) ? decoded.value.kid : null
+	} catch {
+		return null
+	}
+}
 
 const program = Effect.gen(function* () {
 	const now = yield* DateTime.now
@@ -80,6 +113,8 @@ const program = Effect.gen(function* () {
 		sudoExpiresAt: now,
 	})
 
+	const anon = yield* generateAnonToken({id: USER_A, createdAt: now})
+
 	const verify = (refreshToken: string) =>
 		verifyAccess({
 			token: access.token,
@@ -88,7 +123,22 @@ const program = Effect.gen(function* () {
 			logOnFailure: false,
 		})
 
+	const accessConfig = yield* AccessTokenSecretsConfig
+	const anonConfig = yield* AnonTokenSecretsConfig
+	const refreshConfig = yield* RefreshTokenSecretsConfig
+	const refreshGraceConfig = yield* RefreshGraceTokenSecretsConfig
+
 	return {
+		accessKid: tokenHeaderKid(access.token),
+		anonKid: tokenHeaderKid(anon.token),
+		refreshKid: tokenHeaderKid(matchingRefresh),
+		configKids: {
+			access: accessConfig.secretsEntries[0]?.[0] ?? null,
+			anon: anonConfig.secretsEntries[0]?.[0] ?? null,
+			refresh: refreshConfig.secretsEntries[0]?.[0] ?? null,
+			refreshGrace: refreshGraceConfig.secretsEntries[0]?.[0] ?? null,
+		},
+		anonRoundTrip: yield* classify(extractAnonTokenPayload(anon.token)),
 		matching: yield* classify(verify(matchingRefresh)),
 		mismatch: yield* classify(verify(otherSessionRefresh)),
 		invalid: yield* classify(verify('not-a-token')),
@@ -101,6 +151,30 @@ async function main() {
 		const results = await Effect.runPromise(program.pipe(Effect.provide(layer)))
 
 		const checks = [
+			{
+				label: 'purpose configs map to distinct secrets',
+				pass:
+					results.configKids.access === TEST_KIDS.access &&
+					results.configKids.anon === TEST_KIDS.anon &&
+					results.configKids.refresh === TEST_KIDS.refresh &&
+					results.configKids.refreshGrace === TEST_KIDS.refreshGrace,
+			},
+			{
+				label: 'access token uses access config',
+				pass: results.accessKid === TEST_KIDS.access,
+			},
+			{
+				label: 'refresh token uses refresh config',
+				pass: results.refreshKid === TEST_KIDS.refresh,
+			},
+			{
+				label: 'anon token uses anon config',
+				pass: results.anonKid === TEST_KIDS.anon,
+			},
+			{
+				label: 'anon round trip',
+				pass: results.anonRoundTrip.ok && results.anonRoundTrip.value.id === USER_A,
+			},
 			{
 				label: 'matching pair',
 				pass: results.matching.ok && results.matching.value.sessionId === SESSION_A,

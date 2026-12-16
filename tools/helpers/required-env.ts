@@ -8,7 +8,8 @@ import {basename} from 'node:path'
  * loader and validator below (same functions in every flow).
  * Shapes mirror the runtime
  * consumers: `DATABASE_URL` per `src/db/index.ts`, `*_SECRETS` per
- * `src/db/ops/auth/_auth-layer.ts` (`id:secret` CSV pairs).
+ * `src/lib/token-secrets.ts` (`id:secret` CSV pairs, token ids at most
+ * `MAX_TOKEN_KID_LENGTH` characters).
  *
  * Dependency-free (node builtins only) so app-identity can use it before
  * `bun install`. Library in tools/helpers: imported by the setup phases
@@ -23,6 +24,12 @@ const REQUIRED_ENV_KEYS: Array<string> = [
 	'REFRESH_GRACE_TOKEN_SECRETS',
 	'CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE',
 ]
+
+/**
+ * Mirrors `MAX_TOKEN_KID_LENGTH` in `src/lib/token-secrets.ts`; tools cannot
+ * import from `src/`.
+ */
+const MAX_TOKEN_KID_LENGTH = 128
 
 type EnvIssue = {
 	key: string
@@ -157,28 +164,26 @@ function parseEnvFile(text: string): Map<string, string> {
 	return vars
 }
 
-/** Mirror of the auth layer: comma-separated `id:secret` pairs, both sides non-empty. */
-function isValidSecrets(value: string): boolean {
+/**
+ * Mirror of `parseTokenSecrets`: comma-separated `id:secret` pairs, exactly one
+ * colon, both sides trimmed and non-empty, and token ids within the runtime cap.
+ */
+function tokenSecretsProblem(value: string): string | null {
 	for (const pair of value.split(',')) {
-		const colon: number = pair.indexOf(':')
+		const parts: Array<string> = pair.trim().split(':')
+		const kid: string | undefined = parts[0]?.trim()
+		const secret: string | undefined = parts[1]?.trim()
 
-		if (colon <= 0) {
-			return false
+		if (parts.length !== 2 || !kid || !secret) {
+			return 'must be comma-separated `id:secret` pairs'
 		}
 
-		// Exactly one colon: the consumer splits on ':' and keeps the
-		// first two segments, so a second colon would silently drop part
-		// of the secret instead of failing loudly here.
-		if (pair.indexOf(':', colon + 1) !== -1) {
-			return false
-		}
-
-		if (pair.slice(0, colon) === '' || pair.slice(colon + 1) === '') {
-			return false
+		if (kid.length > MAX_TOKEN_KID_LENGTH) {
+			return `must use token ids of at most ${MAX_TOKEN_KID_LENGTH} characters`
 		}
 	}
 
-	return true
+	return null
 }
 
 /** Parse one env file without overlaying anything. */
@@ -286,8 +291,12 @@ export function validateEnvVars(vars: Map<string, string>): Array<EnvIssue> {
 	]) {
 		const value: string | undefined = vars.get(key)
 
-		if (value !== undefined && value !== '' && !isValidSecrets(value)) {
-			issues.push({key, problem: 'must be comma-separated `id:secret` pairs'})
+		if (value !== undefined && value !== '') {
+			const problem: string | null = tokenSecretsProblem(value)
+
+			if (problem !== null) {
+				issues.push({key, problem})
+			}
 		}
 	}
 
