@@ -22,21 +22,25 @@ import {KnownServerError, throwKnownServerError} from './known-server-error.ts'
 import {addRateLimitEvent, allowPerWindow} from './rate-limit.ts'
 
 /**
- * `auth` is the authenticated payload or null. Verification failures that are not
+ * `auth` is the authenticated identity or null. It carries the claims handlers
+ * use; `sessionId` is intentionally absent because the refresh fallback has no
+ * access-token payload to take it from. Verification failures that are not
  * token verdicts throw 503, so a handler never sees an unknown identity.
  */
 export type AuthContext = {
 	auth:
 		| ({
 				readonly refreshToken: string
-		  } & Effect.Success<ReturnType<typeof verifyAccessOpType>>)
+		  } & Omit<Effect.Success<ReturnType<typeof verifyAccessOpType>>, 'sessionId'>)
 		| null
 }
 
+const toAuthContext = (auth: AuthContext['auth']): AuthContext => ({auth})
+
 /**
  * Fallback refresh attempts allowed per network per minute. A browser refreshes about
- * once per 15 minutes, so this leaves headroom for a shared NAT while rejecting
- * a dead-pair loop before it runs the refresh op and writes an activity.
+ * once per access-token lifetime, so this leaves headroom for a shared NAT while
+ * rejecting a dead-pair loop before it runs the refresh op and writes an activity.
  */
 const REFRESH_ATTEMPTS_PER_MINUTE = 30
 
@@ -57,12 +61,9 @@ export const verifyAuth = createMiddleware()
 					layers: [authLayer, dbLayer],
 				})
 
-				// SAFETY: tokenData is the server-verified verifyAccess payload.
-				return next({
-					context: {
-						auth: {refreshToken, ...tokenData},
-					} as AuthContext,
-				})
+				const {userId, sudoExpiresAt} = tokenData
+
+				return next({context: toAuthContext({refreshToken, userId, sudoExpiresAt})})
 			} catch (error) {
 				/** Direct 429 from an op control failure. Propagate untouched */
 				if (error instanceof KnownServerError) throw error
@@ -76,8 +77,7 @@ export const verifyAuth = createMiddleware()
 					deleteCookie(ACCESS_TOKEN_COOKIE_NAME, authCookiesConfig)
 					deleteCookie(REFRESH_TOKEN_COOKIE_NAME, authCookiesConfig)
 
-					// SAFETY: a dead pair authorizes nothing; null is the cleared-identity context.
-					return next({context: {auth: null} as AuthContext})
+					return next({context: toAuthContext(null)})
 				}
 
 				/**
@@ -97,7 +97,7 @@ export const verifyAuth = createMiddleware()
 			 * A failed access check falls back to the refresh cookie. Count the
 			 * attempt in its own per-network bucket so a dead or forged pair cannot turn
 			 * a request stream into an unbounded run of refresh ops and activity
-			 * rows. The global 150/min function limit remains the outer bound. Both
+			 * rows. The global per-network request limiter remains the outer bound. Both
 			 * are in-memory per isolate; production still needs an edge rate limit.
 			 */
 			addRateLimitEvent({
@@ -124,12 +124,8 @@ export const verifyAuth = createMiddleware()
 					session: {refreshToken: newRefreshToken, expiresAt: sessionExpiresAt},
 				})
 
-				// SAFETY: refreshData is the server-verified refresh payload with the new
-				// tokens and the session's user id.
 				return next({
-					context: {
-						auth: {refreshToken: newRefreshToken, userId},
-					} as AuthContext,
+					context: toAuthContext({refreshToken: newRefreshToken, userId}),
 				})
 			} catch (error) {
 				if (error instanceof KnownServerError) throw error
@@ -139,8 +135,7 @@ export const verifyAuth = createMiddleware()
 					deleteCookie(ACCESS_TOKEN_COOKIE_NAME, authCookiesConfig)
 					deleteCookie(REFRESH_TOKEN_COOKIE_NAME, authCookiesConfig)
 
-					// SAFETY: definitive invalid token, so null is the cleared-identity context.
-					return next({context: {auth: null} as AuthContext})
+					return next({context: toAuthContext(null)})
 				}
 
 				/** Infrastructure failure. Keep the cookies and stop with 503. */
@@ -148,6 +143,5 @@ export const verifyAuth = createMiddleware()
 			}
 		}
 
-		// SAFETY: no tokens presented, so null is the no-identity context.
-		return next({context: {auth: null} as AuthContext})
+		return next({context: toAuthContext(null)})
 	})

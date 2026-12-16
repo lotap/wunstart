@@ -12,19 +12,36 @@ const deployedServer = import.meta.env.MODE === 'production'
 /**
  * A loopback host never owns TLS, so redirecting it dead-ends the browser. This
  * covers a production-mode build served locally (a bare `vite preview`, a
- * container) as well as the dev forwarder.
+ * container) as well as the dev forwarder, including trailing-dot aliases,
+ * `127.0.0.0/8`, and IPv4-mapped IPv6 loopback addresses.
  */
-const isLoopbackHost = (url: URL) => {
-	const host = url.hostname
+const isLoopbackIpv4 = (host: string) => {
+	const octets = host.split('.')
 
 	return (
-		host === 'localhost' ||
-		host === '127.0.0.1' ||
-		host === '[::1]' ||
-		host === '::1' ||
-		host === '0.0.0.0' ||
-		host.endsWith('.localhost')
+		octets.length === 4 &&
+		octets[0] === '127' &&
+		octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)
 	)
+}
+
+const isLoopbackHost = (url: URL) => {
+	const host = url.hostname.toLowerCase().replace(/\.+$/, '')
+
+	if (host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0') {
+		return true
+	}
+
+	if (isLoopbackIpv4(host)) return true
+
+	const ipv6 = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
+
+	if (ipv6 === '::1') return true
+
+	/** WHATWG URL canonicalizes `::ffff:127.0.0.1` to `::ffff:7f00:1`. */
+	const mapped = /^::ffff:([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(ipv6)
+
+	return mapped !== null && Number.parseInt(mapped[1] ?? '', 16) >> 8 === 0x7f
 }
 
 /**
@@ -71,7 +88,8 @@ const productionCsp = (nonce: string, upgradeInsecureRequests: boolean) =>
 	].join('; ')
 
 /**
- * Security headers for every response Start handles.
+ * Security headers for every response Start handles, including
+ * `X-Content-Type-Options: nosniff`.
  *
  * Documents are no-store: the root loader resolves identity and the router
  * serializes loader data into the hydration payload, so a stored document
@@ -117,9 +135,13 @@ export const securityHeaders = createMiddleware().server(({next, request, handle
 			headers: {
 				'location': `https://${target.host}${target.pathname}${target.search}`,
 				'Cache-Control': 'no-store',
+				'X-Content-Type-Options': 'nosniff',
 			},
 		})
 	}
+
+	/** Defense in depth for every response Start handles; CSP bounds documents. */
+	setResponseHeader('X-Content-Type-Options', 'nosniff')
 
 	if (handlerType !== 'router') return next()
 

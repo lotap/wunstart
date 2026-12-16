@@ -45,10 +45,13 @@ const toRateLimitKey = (ipAddress: string) => {
 	}
 }
 
-let cleanCounter = 0
+/** Sweep the store once this many middleware requests have accumulated. */
+const SWEEP_REQUESTS_THRESHOLD = 10_000
 
-/** Cleans up store by removing expired events and network keys without active events */
-const cleanup = () => {
+let requestsSinceSweep = 0
+
+/** Removes expired events and network keys without active events from the store. */
+const sweepExpiredEntries = () => {
 	for (const [ip, events] of store) {
 		const filteredEvents = events.filter((event) => event.timestamp > Date.now() - WINDOW_MS)
 
@@ -59,7 +62,7 @@ const cleanup = () => {
 		}
 	}
 
-	cleanCounter = 0
+	requestsSinceSweep = 0
 }
 
 /** Calculate the per-request weight for a given max-requests-per-window.*/
@@ -114,7 +117,7 @@ export function addRateLimitEvent({
 	if (!store.has(key) && store.size >= MAX_STORE_ENTRIES) {
 		/**
 		 * O(1) least-recently-used eviction. The full prune stays on the amortized
-		 * cleanup path above; sweeping 10k keys here would let an attacker at
+		 * cleanup path above; sweeping the whole store here would let an attacker at
 		 * capacity trigger an O(store × events) scan on every new key.
 		 */
 		const oldestKey = store.keys().next().value
@@ -159,7 +162,7 @@ const SIGN_OUT_ATTEMPTS_PER_MINUTE = 30
  * Each request adds ({@link THRESHOLD} / max) weight to the network's score with a timestamp; events older than {@link WINDOW_MS} are ignored.
  * Requests over the limit are rejected with HTTP 429.
  *
- * Expired events are purged every 10_000 requests as a safeguard.
+ * Expired events are purged at {@link SWEEP_REQUESTS_THRESHOLD} requests as a safeguard.
  *
  * @argument max The number of requests allowed by a network within {@link WINDOW_MS}. Must be a positive integer to function as intended
  * @argument scope Optional namespace for a dedicated bucket; omit to spend the shared per-network score
@@ -168,9 +171,9 @@ export function createRateLimit(max: number, scope?: string) {
 	return createMiddleware({type: 'function'})
 		.middleware([getRequestInfo])
 		.server(async ({next, context: {ipAddress}}) => {
-			cleanCounter++
+			requestsSinceSweep++
 
-			if (cleanCounter > 10_000) cleanup()
+			if (requestsSinceSweep >= SWEEP_REQUESTS_THRESHOLD) sweepExpiredEntries()
 
 			addRateLimitEvent({ipAddress, weight: allowPerWindow(max), scope})
 
@@ -178,18 +181,23 @@ export function createRateLimit(max: number, scope?: string) {
 		})
 }
 
-/**
- * Auth lane: 10 requests per minute per network, keyed `auth|<network>`. Its own
- * bucket keeps the global limiter’s per-request weight from spending this
- * allowance; the global lane stays the outer bound. The durable auth attempt
- * allowance (12 credential / 60 network per 10 minutes) bounds sustained
- * presentations.
- */
-export const rateLimit = createRateLimit(10, 'auth')
+/** Auth requests allowed per network per minute. */
+const AUTH_REQUESTS_PER_MINUTE = 10
 
 /**
- * Sign-out lane: 30 requests per minute per network, keyed `sign-out|<network>`.
- * Both sign-out handlers run the refresh nonce check, so the lane bounds the
- * Argon2 work without charging it to the shared auth budget.
+ * Auth middleware: {@link AUTH_REQUESTS_PER_MINUTE} requests per minute per
+ * network, keyed `auth|<network>`. Its own bucket keeps the global limiter’s
+ * per-request weight from spending this allowance; the global bucket stays the
+ * outer bound. The durable auth attempt allowance
+ * ([consts.ts]{@link (file://./../db/models/auth-attempts/consts.ts)}) bounds
+ * sustained presentations.
+ */
+export const rateLimit = createRateLimit(AUTH_REQUESTS_PER_MINUTE, 'auth')
+
+/**
+ * Sign-out lane: {@link SIGN_OUT_ATTEMPTS_PER_MINUTE} requests per minute per
+ * network, keyed `sign-out|<network>`. Both sign-out handlers run the refresh
+ * nonce check, so the lane bounds the Argon2 work without charging it to the
+ * shared auth budget.
  */
 export const signOutRateLimit = createRateLimit(SIGN_OUT_ATTEMPTS_PER_MINUTE, 'sign-out')

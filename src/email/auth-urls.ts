@@ -4,7 +4,7 @@ const EMAIL_CHANGE_RECOVERY_PATH = '/recover-email'
 /** Public path of the signed-out reactivation page; code names say restore. */
 const RESTORE_PAGE_PATH = '/reactivate-account'
 
-const baseUrl = (appUrl: string) => appUrl.replace(/\/$/, '')
+const baseUrl = (appUrl: string) => appUrl.replace(/\/+$/, '')
 
 /**
  * Typed addresses for account mail. Built from `APP_URL` alone, never request
