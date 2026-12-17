@@ -24,13 +24,12 @@ function ToastPortal({...props}: ToastPrimitive.Portal.Props) {
 	return <ToastPrimitive.Portal data-slot="toast-portal" {...props} />
 }
 
-/** Above modal drawers: both portal to the body, so the z-index decides. */
 function ToastViewport({className, ...props}: ToastPrimitive.Viewport.Props) {
 	return (
 		<ToastPrimitive.Viewport
 			data-slot="toast-viewport"
 			className={cn(
-				'pointer-events-none fixed inset-x-4 bottom-4 z-100 mx-auto w-auto max-w-sm outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full',
+				'pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto w-auto max-w-sm outline-none sm:right-4 sm:left-auto sm:mx-0 sm:w-full',
 				className,
 			)}
 			{...props}
@@ -190,12 +189,23 @@ function ToastList() {
 	))
 }
 
-function Toaster({children, toastManager = toast, ...props}: ToastPrimitive.Provider.Props) {
+/**
+ * Local extension for the root layout: forward `viewportClassName` to the
+ * internal viewport (which already accepts `className`) so root can raise
+ * toasts to `z-100` above the `z-50` drawers sharing the portal. Preserve this
+ * prop when updating the generated component.
+ */
+function Toaster({
+	children,
+	toastManager = toast,
+	viewportClassName,
+	...props
+}: ToastPrimitive.Provider.Props & {viewportClassName?: string}) {
 	return (
 		<ToastProvider toastManager={toastManager} {...props}>
 			{children}
 			<ToastPortal>
-				<ToastViewport>
+				<ToastViewport className={viewportClassName}>
 					<ToastList />
 				</ToastViewport>
 			</ToastPortal>

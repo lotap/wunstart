@@ -9,6 +9,25 @@ const ReverifyDrawer = lazy(() =>
 )
 
 /**
+ * Chunk-load failure fallback: the lazy import caches its rejection, so only a
+ * page reload can retry. Keep the action’s reverify prompt visible with the
+ * reload affordance so the gate never renders blank.
+ */
+function ReverifyLoadError({text}: {text: string}) {
+	return (
+		<div role="alert" className="flex flex-col gap-3 text-center">
+			<p>{text}</p>
+			<p className="text-sm text-muted-foreground">
+				Couldn’t load the verification form. Check your connection and reload the page.
+			</p>
+			<Button variant="outline" type="button" onClick={() => window.location.reload()}>
+				Reload page
+			</Button>
+		</div>
+	)
+}
+
+/**
  * Renders the children only while the sudo lease is live. Otherwise it opens
  * the reverify drawer and keeps a prompt with a manual trigger behind it.
  */
@@ -34,7 +53,7 @@ export function SudoGate({
 	if (hasSudo) return children
 
 	return (
-		<AsyncBoundary>
+		<AsyncBoundary errorFallback={<ReverifyLoadError text={text} />}>
 			<ReverifyDrawer
 				open={reverifyOpen}
 				setOpen={setReverifyOpen}
@@ -43,7 +62,7 @@ export function SudoGate({
 			{!reverifyOpen && (
 				<div className="flex flex-col gap-3 text-center">
 					<p>{text}</p>
-					<Button variant="outline" onClick={() => setReverifyOpen(true)}>
+					<Button variant="outline" type="button" onClick={() => setReverifyOpen(true)}>
 						Reverify
 					</Button>
 				</div>

@@ -27,7 +27,7 @@ export const handleEmailChange = createServerFn({method: 'POST'})
 				auth: {userId, sudoExpiresAt, refreshToken},
 			},
 		}) => {
-			const {reissued, signOutAllSessions} = await runOpClearingDeadSession({
+			const {reissued, signOutOtherSessions} = await runOpClearingDeadSession({
 				op: emailChange,
 				data: {
 					input: data,
@@ -45,16 +45,16 @@ export const handleEmailChange = createServerFn({method: 'POST'})
 			})
 
 			/**
-			 * Email is the recovery channel, so signing out other sessions is the
-			 * default. Never return the refresh token or session row to the client;
-			 * they only travel as httpOnly cookies.
+			 * The recovery anchor is an email address the account left, so signing
+			 * out other sessions is the default. Never return the refresh token or
+			 * session row to the client; they only travel as httpOnly cookies.
 			 */
 			if (reissued) {
 				setAuthCookies({access: reissued.access, session: reissued.session})
 			}
 
 			return {
-				signOutAllSessions,
+				signOutOtherSessions,
 				sudoExpiresAt: reissued ? DateTime.toDate(reissued.sudoExpiresAt) : undefined,
 			}
 		},

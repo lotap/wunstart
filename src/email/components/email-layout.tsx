@@ -1,8 +1,8 @@
+import {cn} from 'cn'
 import type {ReactNode} from 'react'
 import {Body, Container, Head, Html, Img, Preview, Section, Tailwind, Text} from 'react-email'
 
 import {appInfo} from '#/app-info.ts'
-import {cn} from '#/lib/utils.ts'
 
 import {emailTailwindConfig} from '../tailwind-config.ts'
 

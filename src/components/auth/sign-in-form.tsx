@@ -24,8 +24,8 @@ import {
 } from './_hooks.ts'
 import {PasscodeForm} from './_passcode-form.tsx'
 import {safeRedirectTarget} from './_safe-redirect.ts'
+import {SIGN_IN_FORM_STATE_KEY} from './auth-form-storage.ts'
 import {clearIdentityCache} from './identity-cache.ts'
-import {SIGN_IN_FORM_STATE_KEY} from './sign-in-form-storage.ts'
 import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 const LinkToSignUp = () => (

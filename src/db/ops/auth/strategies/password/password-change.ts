@@ -20,7 +20,7 @@ import {renderPasswordChangeConfirmation} from '#/email/templates/password-chang
 import {PasswordChangeCredentials} from '#/isomorphic/validations/auth.ts'
 
 const _passwordChange = Effect.fn('passwordChange')(function* ({
-	input: {password, signOutAllSessions},
+	input: {password, signOutOtherSessions},
 	ipAddress,
 	userAgent,
 	country,
@@ -59,25 +59,22 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 			message: GENERIC_AUTH_FAILURE_MESSAGE,
 		})
 
-	const firstPasswordSet = user.passwordHash === null
-	const signOutAll = !firstPasswordSet && signOutAllSessions !== false
-
 	return yield* Effect.gen(function* () {
 		const passwordHash = yield* hashTarget(password)
-		const sessionNonce = signOutAll ? yield* generateNonce() : null
+		const sessionNonce = signOutOtherSessions ? yield* generateNonce() : null
 
 		const db = yield* DB
 
 		/**
 		 * Update the hash, bump the identity generation, archive every outstanding
-		 * email passcode, and, unless this is a first-time set or
-		 * `signOutAllSessions` is false, archive every session and reissue this
-		 * device in one transaction. The bump rejects a sign-in that verified the
-		 * old password before this commit; the session archive removes every session
-		 * that already existed; the passcode archive makes a code minted before the
-		 * change unredeemable. A concurrent archive can make a delete remove fewer
-		 * rows than its select found; `retryTransientOrArchiveRace` retries that
-		 * mismatch in a fresh transaction instead of committing a duplicate
+		 * email passcode, and, unless `signOutOtherSessions` is false, archive every
+		 * session and reissue this device in one transaction. The bump rejects a
+		 * sign-in that verified the old password before this commit; the session
+		 * archive removes every session that already existed; the passcode archive
+		 * makes a code minted before the change unredeemable. A concurrent archive
+		 * can make a delete remove fewer rows than its select found;
+		 * `retryTransientOrArchiveRace` retries that mismatch in a fresh transaction
+		 * instead of committing a duplicate
 		 */
 		const {updatedUser, reissued} = yield* retryTransientOrArchiveRace(
 			db.transaction((tx) =>
@@ -169,9 +166,8 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 
 		return {
 			reissued,
-			firstPasswordSet,
-			signOutAllSessions: signOutAll,
-			logging: {meta: {firstPasswordSet, signOutAllSessions: signOutAll}},
+			signOutOtherSessions,
+			logging: {meta: {signOutOtherSessions}},
 		}
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide

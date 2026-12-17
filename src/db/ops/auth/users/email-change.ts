@@ -1,17 +1,24 @@
 import {Effect, type DateTime} from 'effect'
 
 import {DB} from '#/db/index.ts'
+import {RECOVERY_CODE_LENGTH} from '#/db/models/email-change-recoveries/consts.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
+import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
-import {EMAIL_UNCHANGED_MESSAGE, GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {
+	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+	EMAIL_UNCHANGED_MESSAGE,
+	GENERIC_AUTH_FAILURE_MESSAGE,
+} from '#/db/ops/auth/messages.ts'
 import {reissueSession} from '#/db/ops/auth/sessions/_reissue-session.ts'
 import {burnPasscode} from '#/db/ops/auth/strategies/email/_burn-passcode.ts'
 import {verify} from '#/db/ops/auth/strategies/email/_verify.ts'
@@ -28,7 +35,7 @@ import {
 } from './_email-change-notifications.ts'
 
 const _emailChange = Effect.fn('emailChange')(function* ({
-	input: {email: newEmail, passcode, signOutAllSessions},
+	input: {email: newEmail, passcode, signOutOtherSessions},
 	ipAddress,
 	userAgent,
 	country,
@@ -76,6 +83,16 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 			message: EMAIL_UNCHANGED_MESSAGE,
 		})
 
+	/** Bound account credential presentations before hashing; USER weight is never charged. */
+	const accountAttempt = yield* enforceAccountAuthAttemptAllowance({userId})
+
+	if (!accountAttempt.allowed)
+		return yield* authAttemptAllowanceFailure({
+			message: AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+			meta: {scope: 'ACCOUNT'},
+			userId,
+		})
+
 	/**
 	 * Verify the passcode outside any transaction. Wrong codes persist their attempt
 	 * and fail here; only a verified code proceeds to the authoritative transaction.
@@ -83,12 +100,10 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 	 */
 	const verification = yield* verify({email: newEmail, passcode, userId, ipAddress})
 
-	const signOutAll = signOutAllSessions !== false
-
 	const db = yield* DB
 
 	return yield* Effect.gen(function* () {
-		const sessionNonce = signOutAll ? yield* generateNonce() : null
+		const sessionNonce = signOutOtherSessions ? yield* generateNonce() : null
 
 		/**
 		 * Hash the recovery code before the transaction opens. The code is only
@@ -96,7 +111,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 		 * transaction across the Durable Object round-trip. A kept anchor discards
 		 * it; a post-commit send failure leaves the anchor resendable.
 		 */
-		const recoveryCode = generateNumericCode(8)
+		const recoveryCode = generateNumericCode(RECOVERY_CODE_LENGTH)
 		const recoveryCodeHash = yield* hashTarget(recoveryCode)
 
 		const result = yield* retryTransientOrArchiveRace(
@@ -189,7 +204,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 						updatedAt: rowData.updatedAt,
 						anchor,
 						reissued,
-						signOutAllSessions: signOutAll,
+						signOutOtherSessions,
 					}
 				}),
 			),
@@ -253,7 +268,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 				break
 			case 'cleared':
 				/**
-				 * The new address already received the 6-digit verification email, and
+				 * The new address already received the verification email, and
 				 * the previous address got its notice above. No extra recovery mail.
 				 */
 				break
@@ -262,10 +277,10 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 		return {
 			email: result.email,
 			reissued: result.reissued,
-			signOutAllSessions: result.signOutAllSessions,
+			signOutOtherSessions: result.signOutOtherSessions,
 			logging: {
 				meta: {
-					signOutAllSessions: result.signOutAllSessions,
+					signOutOtherSessions: result.signOutOtherSessions,
 					recoveryAnchor: result.anchor.kind,
 				},
 			},

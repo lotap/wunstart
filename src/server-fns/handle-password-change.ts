@@ -46,7 +46,7 @@ export const handlePasswordChange = createServerFn({method: 'POST'})
 
 			if (!isStrong) throwKnownServerError(422, message)
 
-			const {reissued, firstPasswordSet, signOutAllSessions} = await runOpClearingDeadSession({
+			const {reissued, signOutOtherSessions} = await runOpClearingDeadSession({
 				op: passwordChange,
 				data: {
 					input: data,
@@ -65,16 +65,15 @@ export const handlePasswordChange = createServerFn({method: 'POST'})
 
 			/**
 			 * Signing out other sessions archives every existing session, so the
-			 * current device gets a fresh pair. A first-time set and an unchecked
-			 * sign-out keep the existing cookies.
+			 * current device gets a fresh pair. An unchecked sign-out keeps the
+			 * existing cookies.
 			 */
 			if (reissued) {
 				setAuthCookies({access: reissued.access, session: reissued.session})
 			}
 
 			return {
-				firstPasswordSet,
-				signOutAllSessions,
+				signOutOtherSessions,
 				sudoExpiresAt: reissued ? DateTime.toDate(reissued.sudoExpiresAt) : undefined,
 			}
 		},

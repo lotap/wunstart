@@ -27,13 +27,13 @@ export const EmailPasscodeCredentials = Schema.Struct({
 })
 
 /**
- * Email change adds the session policy to the passcode proof. Omitted means
- * sign out other sessions, so a client cannot keep them by forgetting the field.
+ * Email change adds an explicit session policy to the passcode proof, so a
+ * client cannot keep other sessions by forgetting the field.
  */
 export const EmailChangeCredentials = Schema.Struct({
 	email: Email,
 	passcode: Passcode,
-	signOutAllSessions: Schema.optional(Schema.Boolean),
+	signOutOtherSessions: Schema.Boolean,
 })
 
 export const EmailPasswordCredentials = Schema.Struct({
@@ -43,17 +43,17 @@ export const EmailPasswordCredentials = Schema.Struct({
 
 /**
  * Signed-out email-change recovery. The email is the anchor’s address, which
- * may no longer be on any account, and the code is the 8-digit recovery code.
+ * may no longer be on any account, and the code is the recovery code.
  */
 export const EmailChangeRecoveryCredentials = Schema.Struct({
 	email: Email,
 	code: RecoveryCode,
 })
 
-/** The restore grant id is the public link handle; the restore page never asks for the email */
-const RestoreGrantId = Schema.String.check(Schema.isUUID())
+/** The restore grant id is the public handle; the restore page never asks for the email */
+export const RestoreGrantId = Schema.String.check(Schema.isUUID())
 
-/** Signed-out user restore: grant handle plus the 8-digit code from the removal notice. */
+/** Signed-out user restore: grant handle plus the recovery code from the removal notice. */
 export const RestoreUserCredentials = Schema.Struct({
 	grantId: RestoreGrantId,
 	code: RecoveryCode,
@@ -76,7 +76,12 @@ export const EmailPasscodeIntentCredentials = Schema.Struct({
 	intent: RequestPasscodeOriginator,
 })
 
+/**
+ * Password change always states the session policy explicitly: the client sends
+ * `false` when its sign-out checkbox is not shown, so omission fails validation
+ * rather than silently retaining other sessions.
+ */
 export const PasswordChangeCredentials = Schema.Struct({
 	password: Password,
-	signOutAllSessions: Schema.optional(Schema.Boolean),
+	signOutOtherSessions: Schema.Boolean,
 })

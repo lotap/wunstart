@@ -4,6 +4,6 @@
  * hashing never shows the notice, short enough to explain a saturated queue.
  */
 export const SLOW_AUTH_REQUEST_NOTICE = {
-	text: 'This is taking longer than usual. Keep this page open — there’s no need to refresh.',
+	text: 'This is taking longer than usual. Keep this page open. There’s no need to refresh.',
 	delayMs: 10_000,
 }

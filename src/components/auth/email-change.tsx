@@ -27,6 +27,7 @@ import {toast} from '#/components/ui/toast.tsx'
 import {useHasSudo} from '#/contexts/has-sudo.tsx'
 import {RECOVERY_WINDOW} from '#/db/models/email-change-recoveries/consts.ts'
 import {useConfiguredAppForm, validateAfterFirstSubmit} from '#/hooks/use-app-form.ts'
+import {maskEmail} from '#/isomorphic/mask-email.ts'
 import {EmailCredentials, EmailPasscodeCredentials} from '#/isomorphic/validations/auth.ts'
 import {Email} from '#/isomorphic/validators.ts'
 import {handleEmailChange} from '#/server-fns/handle-email-change.ts'
@@ -106,7 +107,7 @@ function NewEmailForm({onCodeSent}: {onCodeSent: (email: string) => void}) {
 	)
 }
 
-function SignOutAllSessionsField({
+function SignOutOtherSessionsField({
 	checked,
 	onCheckedChange,
 }: {
@@ -117,12 +118,12 @@ function SignOutAllSessionsField({
 		<Field orientation="horizontal">
 			<Checkbox
 				className="cursor-pointer"
-				id="email-change-sign-out-all"
+				id="email-change-sign-out-other-sessions"
 				checked={checked}
 				onCheckedChange={onCheckedChange}
 			/>
 			<FieldContent>
-				<FieldLabel className="cursor-pointer" htmlFor="email-change-sign-out-all">
+				<FieldLabel className="cursor-pointer" htmlFor="email-change-sign-out-other-sessions">
 					Sign out of other sessions
 				</FieldLabel>
 				<FieldDescription>
@@ -156,7 +157,7 @@ function VerifyNewEmailForm({
 
 	const recoverDeadSession = useDeadSessionRecovery()
 
-	const [signOutAllSessions, setSignOutAllSessions] = useState(true)
+	const [signOutOtherSessions, setSignOutOtherSessions] = useState(true)
 
 	const requestServerFn = () =>
 		handleEmailRequestPasscodeForEmailChangeFn({data: {email: newEmail}})
@@ -183,7 +184,7 @@ function VerifyNewEmailForm({
 				onSubmitTry={async ({passcode}) => {
 					try {
 						const result = await handleEmailChangeFn({
-							data: {email: newEmail, passcode, signOutAllSessions},
+							data: {email: newEmail, passcode, signOutOtherSessions},
 						})
 
 						if (result.sudoExpiresAt) setSudoExpiresAt(result.sudoExpiresAt)
@@ -201,12 +202,15 @@ function VerifyNewEmailForm({
 						])
 
 						if (closeEmailChangeDrawer) closeEmailChangeDrawer()
+
+						const messages = [`Correspondence will be sent to ${maskEmail(newEmail)}.`]
+
+						if (result.signOutOtherSessions) messages.push('Other sessions were signed out.')
+
 						toast.add({
 							type: 'success',
 							title: 'Email updated',
-							description: result.signOutAllSessions
-								? 'Other sessions were signed out.'
-								: 'Other sessions stay signed in.',
+							description: messages.join(' '),
 						})
 					} catch (error) {
 						recoverDeadSession(error)
@@ -218,9 +222,9 @@ function VerifyNewEmailForm({
 				mutatePasscodeRequest={mutatePasscodeRequest}
 				mutatePasscodeRequestIsPending={passcodeRequestIsPending}
 			>
-				<SignOutAllSessionsField
-					checked={signOutAllSessions}
-					onCheckedChange={setSignOutAllSessions}
+				<SignOutOtherSessionsField
+					checked={signOutOtherSessions}
+					onCheckedChange={setSignOutOtherSessions}
 				/>
 			</PasscodeForm>
 		</div>

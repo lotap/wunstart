@@ -36,10 +36,13 @@ import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 export function ChangePasswordForm({
 	closePasswordChangeDrawer,
-	showSignOutAllSessions = false,
+	showSignOutOtherSessions = false,
+	showSuccessToast = true,
 }: {
 	closePasswordChangeDrawer?: () => void
-	showSignOutAllSessions?: boolean
+	showSignOutOtherSessions?: boolean
+	/** The onboarding drawer closes on success and gives its own completion cue. */
+	showSuccessToast?: boolean
 }) {
 	const handlePasswordChangeFn = useServerFn(handlePasswordChange)
 
@@ -76,12 +79,14 @@ export function ChangePasswordForm({
 	const form = useConfiguredAppForm({
 		defaultValues: {
 			password: '',
-			signOutAllSessions: true,
+			signOutOtherSessions: showSignOutOtherSessions,
 		},
 		onSubmitSchema: PasswordChangeCredentials,
-		onSubmitTry: async ({password, signOutAllSessions}) => {
+		onSubmitTry: async ({password, signOutOtherSessions}) => {
 			try {
-				const result = await handlePasswordChangeFn({data: {password, signOutAllSessions}})
+				const result = await handlePasswordChangeFn({
+					data: {password, signOutOtherSessions: showSignOutOtherSessions && signOutOtherSessions},
+				})
 
 				if (result.sudoExpiresAt) setSudoExpiresAt(result.sudoExpiresAt)
 
@@ -95,15 +100,18 @@ export function ChangePasswordForm({
 				])
 
 				if (closePasswordChangeDrawer) closePasswordChangeDrawer()
-				toast.add({
-					type: 'success',
-					title: result.firstPasswordSet ? 'Password set' : 'Password updated',
-					description: result.firstPasswordSet
-						? 'You can now sign in with your password.'
-						: result.signOutAllSessions
-							? 'Other sessions were signed out.'
-							: 'Other sessions stay signed in.',
-				})
+
+				if (showSuccessToast) {
+					const messages = ['Your new password can be used to sign in.']
+
+					if (result.signOutOtherSessions) messages.push('Other sessions were signed out.')
+
+					toast.add({
+						type: 'success',
+						title: 'Password set',
+						description: messages.join(' '),
+					})
+				}
 			} catch (error) {
 				recoverDeadSession(error)
 				throw error
@@ -166,8 +174,8 @@ export function ChangePasswordForm({
 								)}
 							</form.Field>
 
-							{showSignOutAllSessions && profile?.hasPassword ? (
-								<form.Field name="signOutAllSessions">
+							{showSignOutOtherSessions ? (
+								<form.Field name="signOutOtherSessions">
 									{(field) => (
 										<field.CheckboxField
 											label="Sign out of other sessions"
@@ -182,7 +190,7 @@ export function ChangePasswordForm({
 							{/**
 							 * Disabled until the password is strong; a disabled default button
 							 * also blocks implicit Enter submits. The validator covers only
-							 * the debounce race, and the server re-check stays authoritative
+							 * the debounce race, and the server re-check stays authoritative.
 							 */}
 							<form.SubmitButton
 								label="Set password"
@@ -226,7 +234,7 @@ export function PasswordChangeDrawer({
 					</DrawerHeader>
 					<div className="flex grow flex-col items-center justify-center p-4">
 						<ChangePasswordForm
-							showSignOutAllSessions
+							showSignOutOtherSessions
 							closePasswordChangeDrawer={() => {
 								setOpen(false)
 							}}

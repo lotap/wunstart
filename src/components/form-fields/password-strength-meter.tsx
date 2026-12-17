@@ -1,8 +1,8 @@
+import {cn} from 'cn'
 import {Check, X} from 'lucide-react'
 
 import {Badge} from '#/components/ui/badge.tsx'
 import type {PasswordStrength} from '#/isomorphic/password-strength.ts'
-import {cn} from '#/lib/utils.ts'
 
 const strengthMeta = [
 	{label: 'Very weak', filledCount: 1, barClassName: 'bg-destructive'},
