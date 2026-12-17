@@ -44,5 +44,7 @@ declare module '@tanstack/react-router' {
 	interface StaticDataRouteOption {
 		/** Which header/footer pairing the route serves; `adaptive` resolves by auth in the root shell. */
 		audience?: AudienceDeclaration
+		/** Capability or unlisted routes: root head emits robots noindex and omits canonical/og:url. */
+		noindex?: boolean
 	}
 }

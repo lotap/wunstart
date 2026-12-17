@@ -16,9 +16,9 @@ const {codeHash, ...nonsensitiveCols} = withCodeCols
 
 const {id, anchorEmail, windowExpiresAt, lastSentAt} = nonsensitiveCols
 
-const windowActive = sql<boolean>`${windowExpiresAt} > now()`
+const isWindowActive = sql<boolean>`${windowExpiresAt} > now()`
 
-const codeActive = sql<boolean>`${activeTable.codeExpiresAt} > now()`
+const isCodeActive = sql<boolean>`${activeTable.codeExpiresAt} > now()`
 
 /// INSERT ///
 
@@ -31,7 +31,7 @@ export const insert = createPreparedQuery({
 				userId: sql.placeholder('userId'),
 				anchorEmail: sql.placeholder('anchorEmail'),
 				codeHash: sql.placeholder('codeHash'),
-				codeExpiresAt: sql`now() + ${RECOVERY_CODE_EXPIRATION}::interval`,
+				codeExpiresAt: sql`LEAST(now() + ${RECOVERY_CODE_EXPIRATION}::interval, now() + ${RECOVERY_WINDOW}::interval)`,
 				windowExpiresAt: sql`now() + ${RECOVERY_WINDOW}::interval`,
 			})
 			.returning({id, anchorEmail, windowExpiresAt})
@@ -59,7 +59,7 @@ export const selectByUser = createPreparedQuery({
 	vSchema: V.ByUser,
 	stmtFn: (qx) =>
 		qx
-			.select({...nonsensitiveCols, isWindowActive: windowActive})
+			.select({...nonsensitiveCols, isWindowActive})
 			.from(activeTable)
 			.where(eq(nonsensitiveCols.userId, sql.placeholder('userId')))
 			.limit(1)
@@ -78,8 +78,8 @@ export const selectByAnchorEmail = createPreparedQuery({
 		qx
 			.select({
 				...withCodeCols,
-				isWindowActive: windowActive,
-				isCodeActive: codeActive,
+				isWindowActive,
+				isCodeActive,
 			})
 			.from(activeTable)
 			.where(sql`lower(${anchorEmail}) = lower(${sql.placeholder('anchorEmail')})`)
@@ -104,8 +104,8 @@ export const selectExpiredByAnchorEmail = createPreparedQuery({
 
 /**
  * Locks and re-reads the verified anchor generation inside the revert
- * transaction. Expiry is re-checked in SQL so a code that crossed its two-hour
- * boundary while the caller waited cannot be redeemed.
+ * transaction. Expiry is re-checked in SQL so a code that crossed its
+ * code-expiry boundary while the caller waited cannot be redeemed.
  */
 export const selectFromUnexpiredWithCodeForUpdate = createPreparedQuery({
 	vSchema: V.WithCode,
@@ -117,8 +117,8 @@ export const selectFromUnexpiredWithCodeForUpdate = createPreparedQuery({
 				and(
 					eq(id, sql.placeholder('id')),
 					eq(codeHash, sql.placeholder('codeHash')),
-					codeActive,
-					windowActive,
+					/** Code expiry is clamped to the window on every write, so this implies the window guard too */
+					isCodeActive,
 				),
 			)
 			.limit(1)
@@ -130,8 +130,8 @@ export const selectFromUnexpiredWithCodeForUpdate = createPreparedQuery({
 
 /**
  * Rotates the code for a resend. The CAS on the code hash means concurrent
- * resends cannot both mail a code, the window guard keeps the 15-day deadline
- * absolute, and the send floor serializes a burst on one anchor.
+ * resends cannot both mail a code, the window guard keeps the recovery-window
+ * deadline absolute, and the send floor serializes a burst on one anchor.
  */
 export const rotateCode = createPreparedQuery({
 	vSchema: V.Rotate,
@@ -140,7 +140,7 @@ export const rotateCode = createPreparedQuery({
 			.update(activeTable)
 			.set({
 				codeHash: sql.placeholder('nextCodeHash'),
-				codeExpiresAt: sql`now() + ${RECOVERY_CODE_EXPIRATION}::interval`,
+				codeExpiresAt: sql`LEAST(now() + ${RECOVERY_CODE_EXPIRATION}::interval, ${windowExpiresAt})`,
 				attempts: 0,
 				lastSentAt: sql`now()`,
 			})
@@ -148,7 +148,7 @@ export const rotateCode = createPreparedQuery({
 				and(
 					eq(id, sql.placeholder('id')),
 					eq(codeHash, sql.placeholder('codeHash')),
-					windowActive,
+					isWindowActive,
 					sql`${lastSentAt} <= now() - ${RECOVERY_RESEND_FLOOR}::interval`,
 				),
 			)
@@ -172,8 +172,8 @@ export const incrementAttempts = createPreparedQuery({
 				and(
 					eq(id, sql.placeholder('id')),
 					eq(codeHash, sql.placeholder('codeHash')),
-					codeActive,
-					windowActive,
+					/** Code expiry is clamped to the window on every write, so this implies the window guard too */
+					isCodeActive,
 				),
 			)
 			.returning({attempts: activeTable.attempts})

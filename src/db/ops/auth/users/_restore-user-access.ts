@@ -6,8 +6,8 @@ import {
 	enforceAuthAttemptAllowance,
 	enforceNetworkAuthAttemptAllowance,
 } from '#/db/ops/auth/_attempt-allowance.ts'
-import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {formatBanRetryWait} from '#/db/ops/ban-retry-wait.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 
 /**

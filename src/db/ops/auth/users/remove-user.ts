@@ -3,22 +3,34 @@ import {Effect, type DateTime} from 'effect'
 import {DB} from '#/db/index.ts'
 import * as emailChangeRecoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
+import type {RestoreGrantKind} from '#/db/models/user-restore-grants/schemas.ts'
 import {archive as archiveUser} from '#/db/models/users/cascades.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
+import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
+import {opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 
 import {sendAccountRemovalNotice} from './_account-removal-notifications.ts'
 import {generateRestoreCode} from './_restore-user-code.ts'
 
+type OpenedGrant = Effect.Success<ReturnType<typeof restoreGrantsQueries.insert>>[number]
+
+type RemovalOutcome =
+	| {status: 'removed-concurrently'}
+	| {status: 'opened-grants'; currentGrant: OpenedGrant; grants: OpenedGrant[]}
+
+type RemovalAttempt = RemovalOutcome | {status: 'needs-anchor-code'}
+
 /**
  * Removes the signed-in user and opens restore grants for the current address
  * and, when live, the recovery anchor. Codes are hashed before the transaction;
- * notices are best-effort afterward.
+ * a concurrent identity change aborts the locked removal; notices are
+ * best-effort afterward.
  */
 const _removeUser = Effect.fn('removeUser')(function* ({
 	ipAddress,
@@ -42,7 +54,23 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 	refreshToken: string
 }) {
 	return yield* Effect.gen(function* () {
+		/**
+		 * Capture the generation before checking that the session is live. A
+		 * sign-out before the check fails it; a sign-out after changes the
+		 * generation and fails the locked removal.
+		 */
+		const [entryIdentity] = yield* usersQueries.selectSessionGeneration({id: userId})
+
 		yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
+
+		if (!entryIdentity)
+			return yield* opsFailure({
+				failureCause: 'USER_NOT_FOUND',
+				/** meta, not the userId column: the referenced user may no longer exist, which would violate the FK */
+				meta: {userId},
+				rateAllowance: 4,
+				message: GENERIC_AUTH_FAILURE_MESSAGE,
+			})
 
 		const currentRestoreCode = yield* generateRestoreCode()
 
@@ -52,85 +80,98 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 		 * Hash outside the transaction. If an anchor appears after the pre-read,
 		 * retry once with a fresh code instead of dropping the ANCHOR grant.
 		 */
-		const {removed, anchorRestoreCode} = yield* Effect.gen(function* () {
-			const [anchorBeforeRemoval] = yield* emailChangeRecoveriesQueries.selectByUser({userId})
-			const anchorCode = anchorBeforeRemoval?.isWindowActive ? yield* generateRestoreCode() : null
+		const [anchorBeforeRemoval] = yield* emailChangeRecoveriesQueries.selectByUser({userId})
+		const anchorCode = anchorBeforeRemoval?.isWindowActive ? yield* generateRestoreCode() : null
 
-			const attemptRemoval = (
-				code: Effect.Success<ReturnType<typeof generateRestoreCode>> | null,
-			) =>
-				retryTransientOrArchiveRace(
-					db.transaction((tx) =>
-						Effect.gen(function* () {
-							/** Lock the row so a concurrent email change or removal serializes behind us */
-							const [user] = yield* usersQueries.selectForUpdate({id: userId}, tx)
+		const attemptRemoval = (code: Effect.Success<ReturnType<typeof generateRestoreCode>> | null) =>
+			retryTransientOrArchiveRace(
+				db.transaction((tx) =>
+					Effect.gen(function* () {
+						/** Lock the row so a concurrent email change or removal serializes behind us */
+						const [lockedUser] = yield* usersQueries.selectIdentityForUpdate({id: userId}, tx)
 
-							/** Another removal already finished. */
-							if (!user) return {kind: 'already-removed' as const}
+						/** Another removal already finished. */
+						if (!lockedUser) return {status: 'removed-concurrently'} satisfies RemovalAttempt
 
-							const [anchor] = yield* emailChangeRecoveriesQueries.selectByUser({userId}, tx)
+						/** A revocation or identity change that committed after the read wins */
+						if (lockedUser.sessionGeneration !== entryIdentity.sessionGeneration)
+							return yield* opsFailure({
+								failureCause: 'SESSION_GENERATION_CHANGED',
+								userId,
+								rateAllowance: Infinity,
+								message: GENERIC_AUTH_FAILURE_MESSAGE,
+							})
 
-							if (anchor?.isWindowActive && code === null)
-								return {kind: 'anchor-code-needed' as const}
+						const [anchor] = yield* emailChangeRecoveriesQueries.selectByUser({userId}, tx)
 
-							const [archived] = yield* archiveUser({id: userId}, {tx})
+						if (anchor?.isWindowActive && code === null)
+							return {status: 'needs-anchor-code'} satisfies RemovalAttempt
 
-							if (!archived)
-								return yield* Effect.die(new Error('Problem archiving the removed user'))
+						const [archived] = yield* archiveUser({id: userId}, {tx})
 
-							const grants: Array<{
-								usersArchiveId: bigint
-								kind: 'CURRENT' | 'ANCHOR'
-								email: string
-								codeHash: string
-							}> = [
-								{
-									usersArchiveId: archived.archiveId,
-									kind: 'CURRENT',
-									email: user.email,
-									codeHash: currentRestoreCode.codeHash,
-								},
-							]
+						if (!archived) return yield* Effect.die(new Error('Problem archiving the removed user'))
 
-							if (anchor?.isWindowActive && code !== null)
-								grants.push({
-									usersArchiveId: archived.archiveId,
-									kind: 'ANCHOR',
-									email: anchor.anchorEmail,
-									codeHash: code.codeHash,
-								})
+						const grants: Array<{
+							usersArchiveId: bigint
+							kind: RestoreGrantKind
+							email: string
+							codeHash: string
+						}> = [
+							{
+								usersArchiveId: archived.archiveId,
+								kind: 'CURRENT',
+								email: lockedUser.email,
+								codeHash: currentRestoreCode.codeHash,
+							},
+						]
 
-							const insertedGrants = yield* restoreGrantsQueries.insert(grants, tx)
+						if (anchor?.isWindowActive && code !== null)
+							grants.push({
+								usersArchiveId: archived.archiveId,
+								kind: 'ANCHOR',
+								email: anchor.anchorEmail,
+								codeHash: code.codeHash,
+							})
 
-							const currentGrant = insertedGrants.find((grant) => grant.kind === 'CURRENT')
+						const insertedGrants = yield* restoreGrantsQueries.insert(grants, tx)
 
-							if (!currentGrant)
-								return yield* Effect.die(new Error('Problem opening the current restore grant'))
+						const currentGrant = insertedGrants.find((grant) => grant.kind === 'CURRENT')
 
-							return {kind: 'removed' as const, currentGrant, grants: insertedGrants}
-						}),
-					),
-				)
+						if (!currentGrant)
+							return yield* Effect.die(new Error('Problem opening the current restore grant'))
 
-			const first = yield* attemptRemoval(anchorCode)
+						return {
+							status: 'opened-grants',
+							currentGrant,
+							grants: insertedGrants,
+						} satisfies RemovalAttempt
+					}),
+				),
+			)
 
-			if (first.kind !== 'anchor-code-needed')
-				return {removed: first.kind === 'removed' ? first : null, anchorRestoreCode: anchorCode}
+		const first = yield* attemptRemoval(anchorCode)
 
+		let outcome: RemovalOutcome
+		let anchorRestoreCode = anchorCode
+
+		if (first.status === 'needs-anchor-code') {
 			const retryAnchorCode = yield* generateRestoreCode()
 			const retry = yield* attemptRemoval(retryAnchorCode)
 
-			if (retry.kind === 'anchor-code-needed')
+			if (retry.status === 'needs-anchor-code')
 				return yield* Effect.die(new Error('Removal anchor changed while preparing the removal'))
 
-			return {removed: retry.kind === 'removed' ? retry : null, anchorRestoreCode: retryAnchorCode}
-		})
+			anchorRestoreCode = retryAnchorCode
+			outcome = retry
+		} else {
+			outcome = first
+		}
 
-		if (removed) {
+		if (outcome.status === 'opened-grants') {
 			/** The current grant carries the removal deadline both notices render */
 			const context = {
-				occurredAt: removed.currentGrant.createdAt,
-				windowExpiresAt: removed.currentGrant.windowExpiresAt,
+				occurredAt: outcome.currentGrant.createdAt,
+				windowExpiresAt: outcome.currentGrant.windowExpiresAt,
 				ipAddress,
 				userAgent,
 				country,
@@ -140,14 +181,14 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 			}
 
 			yield* sendAccountRemovalNotice({
-				to: removed.currentGrant.email,
+				to: outcome.currentGrant.email,
 				code: currentRestoreCode.code,
-				grantId: removed.currentGrant.id,
+				grantId: outcome.currentGrant.id,
 				kind: 'CURRENT',
 				...context,
 			}).pipe(Effect.ignore({log: true, message: 'Failed to dispatch the account removal notice'}))
 
-			const anchorGrant = removed.grants.find((grant) => grant.kind === 'ANCHOR')
+			const anchorGrant = outcome.grants.find((grant) => grant.kind === 'ANCHOR')
 
 			if (anchorGrant && anchorRestoreCode !== null)
 				yield* sendAccountRemovalNotice({

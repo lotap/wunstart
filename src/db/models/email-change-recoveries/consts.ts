@@ -8,6 +8,9 @@
  */
 export const RECOVERY_WINDOW = '15 days'
 
+/** Digits in a recovery code. */
+export const RECOVERY_CODE_LENGTH = 8
+
 /** The recovery code lifespan. A resend replaces the code and restarts this clock. */
 export const RECOVERY_CODE_EXPIRATION = '2 hours'
 

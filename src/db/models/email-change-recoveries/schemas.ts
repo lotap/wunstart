@@ -42,11 +42,21 @@ export const activeTable = createActiveTable(
  * audit but not `codeHash` or `codeExpiresAt`: a dead code is credential
  * material with no remaining reader.
  */
-export const archiveTable = createArchiveTable(`${tableName}_archive`, {
-	userId: uuid().references(() => users.id),
-	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
-	anchorEmail: text(), // nullable so PII can be erased while keeping the record
-	windowExpiresAt: timestamp(TIMESTAMPTZ_CONFIG),
-	attempts: smallint(),
-	lastSentAt: timestamp(TIMESTAMPTZ_CONFIG),
-})
+export const archiveTable = createArchiveTable(
+	`${tableName}_archive`,
+	{
+		userId: uuid().references(() => users.id),
+		usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
+		anchorEmail: text(), // nullable so PII can be erased while keeping the record
+		windowExpiresAt: timestamp(TIMESTAMPTZ_CONFIG),
+		attempts: smallint(),
+		lastSentAt: timestamp(TIMESTAMPTZ_CONFIG),
+	},
+	(t) => [
+		/**
+		 * The restore-side live-anchor lookup filters by the removed User before
+		 * taking the newest archive row.
+		 */
+		index().on(t.usersArchiveId),
+	],
+)

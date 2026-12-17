@@ -1,1 +1,0 @@
-ALTER TABLE "bans" ALTER COLUMN "expires_at" SET DEFAULT now() + '1 minute';

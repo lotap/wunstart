@@ -11,9 +11,10 @@ import {rateLimit} from '#/middleware/rate-limit.ts'
 import {requireAnon} from '#/middleware/require-anon.ts'
 
 /**
- * Requests a fresh recovery code for an anchor address. The response is the
- * same whether or not an anchor exists, so the page cannot be used to test
- * addresses.
+ * Requests a fresh recovery code for an anchor address. The response body and
+ * status are the same whether or not an anchor exists, so the payload cannot
+ * confirm one. Delivery timing still differs when an anchor awaits render and
+ * send; that narrow residual oracle is accepted (see the op).
  */
 export const handleResendEmailChangeRecovery = createServerFn({method: 'POST'})
 	.middleware([rateLimit, requireAnon])

@@ -50,7 +50,7 @@ export const sendEmailChangeConfirmation = Effect.fn('sendEmailChangeConfirmatio
 	yield* send({to, subject, html, text})
 })
 
-/** The only message that carries a usable reward code; it goes to the anchor. */
+/** The only message that carries a usable recovery code; it goes to the anchor. */
 export const sendEmailChangeRecoveryCode = Effect.fn('sendEmailChangeRecoveryCode')(function* ({
 	to,
 	code,

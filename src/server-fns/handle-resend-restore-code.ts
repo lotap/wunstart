@@ -11,26 +11,22 @@ import {rateLimit} from '#/middleware/rate-limit.ts'
 import {requireAnon} from '#/middleware/require-anon.ts'
 
 /**
- * Requests a fresh restore code for one grant. The response is identical whether
- * or not the grant exists; only the inbox owner learns anything from delivery.
- * The one-minute floor and the auth attempt allowance bound repeats.
+ * Requests a fresh restore code for one grant. The response body and status are
+ * identical whether or not the grant exists; delivery timing still differs when
+ * a live grant awaits render and send, an accepted residual (see the op). The
+ * resend floor and the auth attempt allowance bound repeats.
  */
 export const handleResendRestoreCode = createServerFn({method: 'POST'})
 	.middleware([rateLimit, requireAnon])
 	.validator(Schema.toStandardSchemaV1(RestoreGrantCredentials))
 	.handler(async ({data, context}) => {
-		const {ipAddress, userAgent, country, city, region, timezone, anon} = context
+		const {ipAddress, anon} = context
 
 		await runOp({
 			op: resendRestoreCode,
 			data: {
 				input: data,
 				ipAddress,
-				userAgent,
-				country,
-				city,
-				region,
-				timezone,
 				anonTokenPayload: anon,
 			},
 			layers: [authLayer, dbLayer, emailLayer],

@@ -54,20 +54,36 @@ export const selectByEmail = createPreparedQuery({
 
 /**
  * Locks the user row and returns the identity fields a caller must read and
- * mutate atomically. The recovery revert uses the current email for its
- * removed-address notice and whether a password is set, because it clears that
- * password in the same transaction.
+ * mutate atomically: the recovery revert reads the current email and whether a
+ * password is set because it clears that password in the same transaction, and
+ * removal compares the generation against the value captured at entry.
  */
-export const selectForUpdate = createPreparedQuery({
+export const selectIdentityForUpdate = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
 		qx
-			.select({id, email, updatedAt, passwordHash})
+			.select({id, email, updatedAt, passwordHash, sessionGeneration})
 			.from(activeTable)
 			.where(eq(id, sql.placeholder('id')))
 			.limit(1)
 			.for('update')
-			.prepare(`${labelPrefix}_select_for_update`),
+			.prepare(`${labelPrefix}_select_identity_for_update`),
+})
+
+/**
+ * Reads the identity generation without locking. Entry checks capture it
+ * before authorization so their transaction can detect a later revocation or
+ * identity change; authoritative transactions use the ForUpdate variant.
+ */
+export const selectSessionGeneration = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({sessionGeneration})
+			.from(activeTable)
+			.where(eq(id, sql.placeholder('id')))
+			.limit(1)
+			.prepare(`${labelPrefix}_select_session_generation`),
 })
 
 /**

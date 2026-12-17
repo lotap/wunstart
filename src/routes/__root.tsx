@@ -66,7 +66,8 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 	head: ({matches}) => {
 		const notFound = hasNotFound(matches)
 		const error = hasError(matches)
-		const noindex = notFound || error
+		const declaredNoindex = matches.some((match) => match.staticData.noindex === true)
+		const noindex = notFound || error || declaredNoindex
 		const pathname = matches[matches.length - 1]?.pathname ?? '/'
 		const canonicalPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
 		const url = `${getSiteOrigin()}${canonicalPath}`
@@ -161,7 +162,8 @@ function RootDocument({children}: {children: React.ReactNode}) {
 					<Header />
 					<main className="shrink-0 grow basis-auto">{children}</main>
 					<Footer audience={audience} />
-					<Toaster />
+					{/* Toasts outrank portaled drawers in the stacking contract; both portal to the body. */}
+					<Toaster viewportClassName="z-100" />
 					<TanStackDevtools
 						config={{
 							position: 'bottom-right',

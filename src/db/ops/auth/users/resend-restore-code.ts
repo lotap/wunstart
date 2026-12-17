@@ -1,6 +1,7 @@
-import {DateTime, Effect} from 'effect'
+import {Effect} from 'effect'
 
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
+import type {RestoreGrantKind} from '#/db/models/user-restore-grants/schemas.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {retryRollbackSafeDb} from '#/db/ops/_retry.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
@@ -14,105 +15,94 @@ import {generateRestoreCode} from './_restore-user-code.ts'
 /**
  * Rotate a restore grant's code and send it again.
  *
- * The response is identical whether or not the grant exists: only the inbox
- * owner learns anything from delivery. The stored window never extends; only
- * the code clock restarts, and the one-minute floor serializes resend clicks.
- * The success activity carries weight zero so an unauthenticated send cannot
- * ban the User.
+ * The response body and status are identical whether or not the grant exists,
+ * and a render or send failure is logged without changing the response. Only a
+ * resolved grant awaits render and transport delivery, so response timing can
+ * still distinguish a live grant from a miss; that narrow residual oracle is
+ * accepted because the grant id is an unguessable capability handle. The stored
+ * window never extends; only the code clock restarts, and the resend floor
+ * serializes resend clicks. The success activity carries weight zero so an
+ * unauthenticated send cannot ban the User.
  */
 const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 	input: {grantId},
 	ipAddress,
-	userAgent,
-	country,
-	city,
-	region,
-	timezone,
 	anonTokenPayload,
 }: {
 	input: (typeof RestoreGrantCredentials)['Type']
 	ipAddress: string
-	userAgent: string
-	country: string
-	city: string | null
-	region: string | null
-	timezone: string | null
 	anonTokenPayload: AnonTokenPayloadCustomClaims
 }) {
-	return yield* Effect.gen(function* () {
-		const registeredAnonId = anonTokenPayload.registered ? anonTokenPayload.id : undefined
+	const registeredAnonId = anonTokenPayload.registered ? anonTokenPayload.id : undefined
 
-		const [grant] = yield* restoreGrantsQueries.select({id: grantId})
+	const [grant] = yield* restoreGrantsQueries.select({id: grantId})
 
-		yield* checkRestoreUserAccess({
-			ipAddress,
-			anonId: registeredAnonId,
-			grantEmail: grant?.email,
-		})
-
-		/** Hash even when the grant is unknown, so timing does not reveal existence */
-		const nextRestoreCode = yield* generateRestoreCode().pipe(withPreAuthHashing(ipAddress))
-
-		let sent: {
-			grantId: string
-			email: string
-			kind: 'CURRENT' | 'ANCHOR'
-			windowExpiresAt: Date
-		} | null = null
-
-		if (grant) {
-			const [rotated] = yield* restoreGrantsQueries
-				.rotateCode({
-					id: grant.id,
-					codeHash: grant.codeHash,
-					nextCodeHash: nextRestoreCode.codeHash,
-				})
-				.pipe(retryRollbackSafeDb)
-
-			/** A refused floor, a closed grant, or a concurrent resend sends nothing */
-			if (rotated)
-				sent = {
-					grantId: rotated.id,
-					email: rotated.email,
-					kind: rotated.kind,
-					windowExpiresAt: rotated.windowExpiresAt,
-				}
-		}
-
-		if (sent) {
-			const occurredAt = DateTime.toDate(yield* DateTime.now)
-
-			yield* sendAccountRemovalNotice({
-				to: sent.email,
-				code: nextRestoreCode.code,
-				grantId: sent.grantId,
-				kind: sent.kind,
-				occurredAt,
-				windowExpiresAt: sent.windowExpiresAt,
-				ipAddress,
-				userAgent,
-				country,
-				city,
-				region,
-				timezone,
-			}).pipe(
-				Effect.ignore({
-					log: true,
-					message: 'Failed to dispatch the resend account removal notice',
-				}),
-			)
-		}
-
-		return {
-			ok: true as const,
-			logging: {
-				anonId: registeredAnonId,
-				/** Weight 0: an unauthenticated send a stranger can trigger for a guessed grant id */
-				weight: 0,
-				meta: {codeDelivery: sent ? 'rotated' : 'suppressed'},
-			},
-		}
+	yield* checkRestoreUserAccess({
+		ipAddress,
+		anonId: registeredAnonId,
+		grantEmail: grant?.email,
 	})
+
+	/**
+	 * Hash even when the grant is unknown, so the miss path still performs the
+	 * same derivation work; delivery timing is the accepted residual noted above.
+	 */
+	const nextRestoreCode = yield* generateRestoreCode().pipe(withPreAuthHashing(ipAddress))
+
+	let sent: {
+		grantId: string
+		email: string
+		kind: RestoreGrantKind
+		createdAt: Date
+		windowExpiresAt: Date
+	} | null = null
+
+	if (grant) {
+		const [rotated] = yield* restoreGrantsQueries
+			.rotateCode({
+				id: grant.id,
+				codeHash: grant.codeHash,
+				nextCodeHash: nextRestoreCode.codeHash,
+			})
+			.pipe(retryRollbackSafeDb)
+
+		/** A refused floor, a closed grant, or a concurrent resend sends nothing */
+		if (rotated)
+			sent = {
+				grantId: rotated.id,
+				email: rotated.email,
+				kind: rotated.kind,
+				createdAt: rotated.createdAt,
+				windowExpiresAt: rotated.windowExpiresAt,
+			}
+	}
+
+	if (sent) {
+		/** Resend is not a removal event: only the grant's removal time and deadline travel */
+		yield* sendAccountRemovalNotice({
+			to: sent.email,
+			code: nextRestoreCode.code,
+			grantId: sent.grantId,
+			kind: sent.kind,
+			occurredAt: sent.createdAt,
+			windowExpiresAt: sent.windowExpiresAt,
+		}).pipe(
+			Effect.ignore({
+				log: true,
+				message: 'Failed to dispatch the resend account removal notice',
+			}),
+		)
+	}
+
+	return {
+		ok: true as const,
+		logging: {
+			anonId: registeredAnonId,
+			/** Weight 0: an unauthenticated send a stranger can trigger for a guessed grant id */
+			weight: 0,
+			meta: {codeDelivery: sent ? 'rotated' : 'suppressed'},
+		},
+	}
 })
 
 export const resendRestoreCode = createOpsFn({

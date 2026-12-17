@@ -47,11 +47,11 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 	 * before the check fails it; a sign-out after changes the generation and fails
 	 * the transaction. Reading later would let a just-revoked session look valid.
 	 */
-	const [user] = yield* usersQueries.select({id: userId})
+	const [entryIdentity] = yield* usersQueries.selectSessionGeneration({id: userId})
 
 	yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
 
-	if (!user)
+	if (!entryIdentity)
 		return yield* opsFailure({
 			failureCause: 'USER_NOT_FOUND',
 			meta: {userId},
@@ -82,7 +82,7 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 					/** A revocation or identity change that committed after the read wins */
 					yield* assertSessionGeneration({
 						userId,
-						expectedSessionGeneration: user.sessionGeneration,
+						expectedSessionGeneration: entryIdentity.sessionGeneration,
 						tx,
 					})
 

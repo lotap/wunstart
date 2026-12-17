@@ -20,9 +20,31 @@ const selectPrimitive = createSelectSchema(activeTable, overrides)
 
 /// INSERT ///
 
-/** The current grant and, when the anchor was live, its anchor grant */
-export const InsertMany = Schema.Array(
+/**
+ * The current grant and, when the anchor was live, its anchor grant: one or
+ * two entries per removal, sharing one usersArchiveId with up to one of each kind.
+ */
+export const InsertManyDistinctKinds = Schema.Array(
 	insertPrimitive.mapFields(Struct.pick(['usersArchiveId', 'kind', 'email', 'codeHash'])),
+).check(
+	Schema.makeFilter(
+		(grants) => {
+			const [first] = grants
+
+			if (!first) return false
+
+			const kinds = new Set(grants.map((grant) => grant.kind))
+
+			return (
+				kinds.size === grants.length &&
+				grants.every((grant) => grant.usersArchiveId === first.usersArchiveId)
+			)
+		},
+		{
+			message:
+				'InsertManyDistinctKinds: grants must be a non-empty group for one usersArchiveId with up to one of each kind',
+		},
+	),
 )
 
 /// SELECT ///

@@ -59,7 +59,7 @@ export const restoreByUsersArchiveId = createRestoreFn<
 		userId: input.userId,
 		anchorEmail: archived.anchorEmail,
 		codeHash: input.codeHash,
-		codeExpiresAt: sql`now() + ${RECOVERY_CODE_EXPIRATION}::interval`,
+		codeExpiresAt: sql`LEAST(now() + ${RECOVERY_CODE_EXPIRATION}::interval, ${archived.windowExpiresAt})`,
 		windowExpiresAt: archived.windowExpiresAt,
 		attempts: 0,
 		lastSentAt: sql`now()`,

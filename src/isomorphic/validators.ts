@@ -1,5 +1,7 @@
 import {Schema, SchemaTransformation} from 'effect'
 
+import {RECOVERY_CODE_LENGTH} from '#/db/models/email-change-recoveries/consts.ts'
+
 /**
  * ASCII-only on purpose: under the `u` flag, `\w` Unicode-folds U+017F (long s)
  * to `s`, so an NFKC-normalizing mail provider could deliver one account string
@@ -75,8 +77,8 @@ export const Passcode = Schema.String.pipe(
 /** The emailed email-change recovery code. Distinct from a six-digit passcode. */
 export const RecoveryCode = Schema.String.pipe(
 	Schema.check(
-		Schema.isPattern(/^\d{8}$/, {
-			message: 'That code should be 8 digits. Check the email we sent.',
+		Schema.isPattern(new RegExp(`^\\d{${RECOVERY_CODE_LENGTH}}$`), {
+			message: `That code should be ${RECOVERY_CODE_LENGTH} digits. Check the email we sent.`,
 		}),
 	),
 )

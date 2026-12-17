@@ -1,17 +1,16 @@
+import {cn} from 'cn'
 import {Column, Row, Section, Text} from 'react-email'
-
-import {cn} from '#/lib/utils.ts'
 
 import {formatLocation} from '../format-location.ts'
 import {formatEmailTime} from '../format-time.ts'
 
 export type EmailDetailContext = {
-	ipAddress: string
-	country: string
-	city: string | null
-	region: string | null
-	timezone: string | null
-	device: string | null
+	ipAddress?: string | null
+	country?: string | null
+	city?: string | null
+	region?: string | null
+	timezone?: string | null
+	device?: string | null
 }
 
 type Detail = {
@@ -19,7 +18,11 @@ type Detail = {
 	value: string
 }
 
-/** Time, IP, location, and device, grouped into one bordered panel. */
+/**
+ * The security-context rows the event captured, grouped into one bordered
+ * panel. Fields absent from the captured context are omitted; a notice that
+ * reuses the original event time (such as a resend) passes only those details.
+ */
 export function EmailDetailRows({
 	occurredAt,
 	ipAddress,
@@ -29,11 +32,13 @@ export function EmailDetailRows({
 	timezone,
 	device,
 }: {occurredAt: Date} & EmailDetailContext) {
-	const location = formatLocation({city, region, country})
+	const location = country
+		? formatLocation({city: city ?? null, region: region ?? null, country})
+		: null
 
 	const details: Detail[] = [
 		{label: 'Time', value: formatEmailTime(occurredAt, timezone)},
-		{label: 'IP address', value: ipAddress},
+		...(ipAddress ? [{label: 'IP address', value: ipAddress}] : []),
 		...(location ? [{label: 'Location', value: location}] : []),
 		...(device ? [{label: 'Device', value: device}] : []),
 	]

@@ -11,7 +11,7 @@ import {rateLimit} from '#/middleware/rate-limit.ts'
 import {requireAnon} from '#/middleware/require-anon.ts'
 
 /**
- * Signed-out revert of an email change. The anchor and its 8-digit code prove
+ * Signed-out revert of an email change. The anchor and its recovery code prove
  * inbox control of the address the account left; no session is issued, because
  * every session is archived by the revert. Any password is cleared, so the
  * owner returns through a passcode and sets a new one.

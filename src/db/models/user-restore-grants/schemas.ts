@@ -1,4 +1,4 @@
-import {bigint, pgEnum, text, timestamp, uniqueIndex} from 'drizzle-orm/pg-core'
+import {bigint, index, pgEnum, text, timestamp, uniqueIndex} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 import {createActiveTable} from '#/db/helpers/table-fns.ts'
@@ -8,6 +8,8 @@ export const tableName = 'user_restore_grants'
 
 /** Address a removal notice targeted: the current address or the recovery anchor. */
 export const restoreGrantKinds = pgEnum('restore_grant_kinds', ['CURRENT', 'ANCHOR'])
+
+export type RestoreGrantKind = (typeof restoreGrantKinds.enumValues)[number]
 
 /**
  * Expiring restore capability: public row id plus emailed code. No archive twin;
@@ -29,5 +31,9 @@ export const activeTable = createActiveTable(
 		windowExpiresAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
 		restoredAt: timestamp(TIMESTAMPTZ_CONFIG),
 	},
-	(t) => [uniqueIndex(`${tableName}_users_archive_kind_unique`).on(t.usersArchiveId, t.kind)],
+	(t) => [
+		uniqueIndex(`${tableName}_users_archive_kind_unique`).on(t.usersArchiveId, t.kind),
+		/** The retention purge scans by window_expires_at (`deleteByCutoff`). */
+		index().on(t.windowExpiresAt),
+	],
 )

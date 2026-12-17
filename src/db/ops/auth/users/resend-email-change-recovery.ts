@@ -1,17 +1,18 @@
 import {Effect} from 'effect'
 
+import {RECOVERY_CODE_LENGTH} from '#/db/models/email-change-recoveries/consts.ts'
 import * as recoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {retryRollbackSafeDb} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
-import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
+import {formatBanRetryWait} from '#/db/ops/ban-retry-wait.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {EmailCredentials} from '#/isomorphic/validations/auth.ts'
 
@@ -19,12 +20,13 @@ import {sendEmailChangeRecoveryCode} from './_email-change-notifications.ts'
 import {retireExpiredRecoveryAnchors} from './_email-change-recovery.ts'
 
 /**
- * Sends a fresh 8-digit code to the anchor for one address.
+ * Sends a fresh recovery code to the anchor for one address.
  *
- * The response is identical whether or not an anchor exists: only the inbox
- * owner learns anything from delivery, and a render or send failure is logged
- * without changing the response. The 15-day window never extends; only the
- * code clock restarts.
+ * The response body and status are identical whether or not an anchor exists,
+ * and a render or send failure is logged without changing the response. Only
+ * an existing anchor awaits render and transport delivery, so response timing
+ * can still distinguish an anchor from a miss; that narrow residual oracle is
+ * accepted. The recovery window never extends; only the code clock restarts.
  */
 const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(function* ({
 	input: {email},
@@ -73,68 +75,66 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 	const hasExpiredAnchors = anchors.length !== activeAnchors.length
 	const [anchor] = activeAnchors
 
-	const recoveryCode = generateNumericCode(8)
+	const recoveryCode = generateNumericCode(RECOVERY_CODE_LENGTH)
 
 	const targetUserId = activeAnchors.length === 1 && anchor ? anchor.userId : undefined
 
-	return yield* Effect.gen(function* () {
-		/**
-		 * Hash even when no code will be sent, so a guessed address cannot be
-		 * distinguished from an anchor by response timing. The attempt allowance
-		 * above already bounds this work.
-		 */
-		const codeHash = yield* hashTarget(recoveryCode).pipe(withPreAuthHashing(ipAddress))
+	/**
+	 * Hash even when no code will be sent, so the miss path still performs the
+	 * same code-derivation work; delivery timing is the accepted residual noted
+	 * above. The attempt allowance above already bounds this work.
+	 */
+	const codeHash = yield* hashTarget(recoveryCode).pipe(withPreAuthHashing(ipAddress))
 
-		let rotatedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
+	let rotatedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
 
-		if (activeAnchors.length === 1 && anchor) {
-			const [rotated] = yield* recoveriesQueries
-				.rotateCode({
-					id: anchor.id,
-					codeHash: anchor.codeHash,
-					nextCodeHash: codeHash,
-				})
-				.pipe(retryRollbackSafeDb)
+	if (activeAnchors.length === 1 && anchor) {
+		const [rotated] = yield* recoveriesQueries
+			.rotateCode({
+				id: anchor.id,
+				codeHash: anchor.codeHash,
+				nextCodeHash: codeHash,
+			})
+			.pipe(retryRollbackSafeDb)
 
-			/** A refused floor, a concurrent resend, or an archived row sends nothing */
-			if (rotated)
-				rotatedAnchor = {
-					anchorEmail: rotated.anchorEmail,
-					windowExpiresAt: rotated.windowExpiresAt,
-				}
-		}
+		/** A refused floor, a concurrent resend, or an archived row sends nothing */
+		if (rotated)
+			rotatedAnchor = {
+				anchorEmail: rotated.anchorEmail,
+				windowExpiresAt: rotated.windowExpiresAt,
+			}
+	}
 
-		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
+	if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
 
-		if (rotatedAnchor)
-			yield* sendEmailChangeRecoveryCode({
-				to: rotatedAnchor.anchorEmail,
-				code: recoveryCode,
-				windowExpiresAt: rotatedAnchor.windowExpiresAt,
-				timezone,
-			}).pipe(
-				Effect.ignore({
-					log: true,
-					message: 'Failed to dispatch the email change recovery code',
-				}),
-			)
+	if (rotatedAnchor)
+		yield* sendEmailChangeRecoveryCode({
+			to: rotatedAnchor.anchorEmail,
+			code: recoveryCode,
+			windowExpiresAt: rotatedAnchor.windowExpiresAt,
+			timezone,
+		}).pipe(
+			Effect.ignore({
+				log: true,
+				message: 'Failed to dispatch the email change recovery code',
+			}),
+		)
 
-		return {
-			ok: true as const,
-			logging: {
-				anonId: registeredAnonId,
-				userId: targetUserId,
-				/**
-				 * Weight 0: this is an unauthenticated send that an attacker can
-				 * trigger for a guessed anchor address. The auth attempt allowance and
-				 * the database send floor are the bound; charging the User scope would
-				 * let a stranger ban the account.
-				 */
-				weight: 0,
-				meta: {codeDelivery: rotatedAnchor ? 'rotated' : 'suppressed'},
-			},
-		}
-	})
+	return {
+		ok: true as const,
+		logging: {
+			anonId: registeredAnonId,
+			userId: targetUserId,
+			/**
+			 * Weight 0: this is an unauthenticated send that an attacker can
+			 * trigger for a guessed anchor address. The auth attempt allowance and
+			 * the database send floor are the bound; auth logging never charges
+			 * USER scope.
+			 */
+			weight: 0,
+			meta: {codeDelivery: rotatedAnchor ? 'rotated' : 'suppressed'},
+		},
+	}
 })
 
 export const resendEmailChangeRecovery = createOpsFn({

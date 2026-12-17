@@ -5,6 +5,8 @@ import {pageMeta} from '#/lib/page-meta.ts'
 import {RestoreUserPage} from './-components/restore-user-page.tsx'
 
 export const Route = createFileRoute('/_auth-gateway/reactivate-account/$grantId')({
+	// The grant UUID is a capability handle; keep the page out of indexing and canonical URLs.
+	staticData: {noindex: true},
 	component: App,
 	head: () => ({
 		meta: pageMeta(

@@ -1,24 +1,24 @@
 import {Effect} from 'effect'
 
+import type {RestoreGrantKind} from '#/db/models/user-restore-grants/schemas.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {EmailService, toEmailRenderError} from '#/email/service.ts'
 import {renderAccountRemovalNotice} from '#/email/templates/account-removal-notice.tsx'
+import type {SecurityNotificationContext} from '#/email/templates/security-notification.tsx'
 
-/** Request context shared by the removal notice's security-detail block. */
+/**
+ * Grant facts plus the optional request evidence captured for a removal notice;
+ * a resend supplies only the grant facts and no evidence.
+ */
 type AccountRemovalNoticeContext = {
 	to: string
 	code: string
 	grantId: string
-	kind: 'CURRENT' | 'ANCHOR'
+	kind: RestoreGrantKind
 	occurredAt: Date
 	windowExpiresAt: Date
-	ipAddress: string
-	userAgent: string
-	country: string
-	city: string | null
-	region: string | null
-	timezone: string | null
-}
+	userAgent?: string
+} & Omit<SecurityNotificationContext, 'device'>
 
 /**
  * Mails one restore grant its code and typed restore address. A send failure is
@@ -26,17 +26,8 @@ type AccountRemovalNoticeContext = {
  */
 export const sendAccountRemovalNotice = Effect.fn('sendAccountRemovalNotice')(function* ({
 	to,
-	code,
-	grantId,
-	kind,
-	occurredAt,
-	windowExpiresAt,
-	ipAddress,
 	userAgent,
-	country,
-	city,
-	region,
-	timezone,
+	...notice
 }: AccountRemovalNoticeContext) {
 	const {send, appUrl} = yield* EmailService
 
@@ -44,17 +35,8 @@ export const sendAccountRemovalNotice = Effect.fn('sendAccountRemovalNotice')(fu
 		try: () =>
 			renderAccountRemovalNotice({
 				appUrl,
-				code,
-				grantId,
-				kind,
-				occurredAt,
-				windowExpiresAt,
-				ipAddress,
-				country,
-				city,
-				region,
-				timezone,
-				device: formatUserAgent(userAgent),
+				...notice,
+				device: userAgent ? formatUserAgent(userAgent) : null,
 			}),
 		catch: toEmailRenderError,
 	})

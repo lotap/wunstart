@@ -35,7 +35,7 @@ const grantSelection = {...grantCols, isWindowActive, isCodeActive}
 
 /** Inserts one or two grants, starting the code and window clocks now. */
 export const insert = createQueryFn({
-	vSchema: V.InsertMany,
+	vSchema: V.InsertManyDistinctKinds,
 	query: (qx, grants) =>
 		qx
 			.insert(activeTable)
@@ -97,7 +97,7 @@ export const rotateCode = createPreparedQuery({
 					isNull(restoredAt),
 				),
 			)
-			.returning({id: grantId, kind, email, windowExpiresAt})
+			.returning({id: grantId, kind, email, createdAt, windowExpiresAt})
 			.prepare(`${labelPrefix}_rotate_code`),
 })
 

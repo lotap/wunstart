@@ -9,7 +9,7 @@ import {Schema} from 'effect'
 import {CheckboxField} from '#/components/form-fields/checkbox.tsx'
 import {EmailField} from '#/components/form-fields/email.tsx'
 import {OnSubmitErrors} from '#/components/form-fields/on-submit-errors.tsx'
-import {PasscodeField} from '#/components/form-fields/passcode.tsx'
+import {OtpField} from '#/components/form-fields/otp.tsx'
 import {PasswordField} from '#/components/form-fields/password.tsx'
 import {SubmitButton} from '#/components/form-fields/submit-button.tsx'
 
@@ -17,14 +17,14 @@ const {fieldComponent} = getFormHookHelpers()
 
 const AppCheckboxField = fieldComponent.strict(CheckboxField, 'field')
 const AppEmailField = fieldComponent.strict(EmailField, 'field')
-const AppPasscodeField = fieldComponent.strict(PasscodeField, 'field')
+const AppOtpField = fieldComponent.strict(OtpField, 'field')
 const AppPasswordField = fieldComponent.strict(PasswordField, 'field')
 
 export const {useAppForm, useFormContext} = createFormHook({
 	fieldComponents: {
 		CheckboxField: AppCheckboxField,
 		EmailField: AppEmailField,
-		PasscodeField: AppPasscodeField,
+		OtpField: AppOtpField,
 		PasswordField: AppPasswordField,
 	},
 	formComponents: {SubmitButton, OnSubmitErrors},

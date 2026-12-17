@@ -1,1 +1,0 @@
-CREATE INDEX "bans_archive_activity_ids_index" ON "bans_archive" USING gin ("activity_ids");

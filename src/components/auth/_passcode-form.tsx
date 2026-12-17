@@ -13,7 +13,7 @@ import {FieldDescription, FieldGroup} from '#/components/ui/field.tsx'
 import {useConfiguredAppForm, validateAfterFirstSubmit} from '#/hooks/use-app-form.ts'
 import {Passcode} from '#/isomorphic/validators.ts'
 
-import {ResetEmailVerificationButton} from './_reset-email-verification-button.tsx'
+import {PasscodeResendButton} from './_passcode-resend-button.tsx'
 import type {PasscodeRequestQueryOptions, PasscodeRequestResult} from './_utils.ts'
 import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
@@ -110,8 +110,10 @@ export function PasscodeForm({
 						validators={[validateAfterFirstSubmit(Schema.toStandardSchemaV1(Passcode))]}
 					>
 						{(field) => (
-							<field.PasscodeField
+							<field.OtpField
 								formId="email-verification"
+								length={6}
+								label="Passcode"
 								/**
 								 * Extra controls (for example the sign-out policy) need a deliberate
 								 * submit, so only a bare passcode form submits on completion.
@@ -128,7 +130,7 @@ export function PasscodeForm({
 						</FieldDescription>
 					)}
 
-					<ResetEmailVerificationButton
+					<PasscodeResendButton
 						email={email}
 						queryOptions={passcodeRequestQueryOptions}
 						mutateAsync={mutatePasscodeRequest}

@@ -8,11 +8,11 @@ export const RECOVERY_GENERIC_FAILURE_MESSAGE =
 	'That email and code don’t match. Check them and try again, or request a new code.'
 
 /** Unknown grant id. */
-export const RESTORE_LINK_INVALID_MESSAGE =
+export const RESTORE_GRANT_INVALID_MESSAGE =
 	'This reactivation link is invalid or has expired. Check the email we sent you.'
 
-/** The stored restore window closed. */
-export const RESTORE_LINK_EXPIRED_MESSAGE = 'The account can no longer be reactivated.'
+/** The stored restore window (`RESTORE_WINDOW`) closed. */
+export const RESTORE_GRANT_EXPIRED_MESSAGE = 'The account can no longer be reactivated.'
 
 /** Another restore already closed this grant group. */
 export const RESTORE_ALREADY_RESTORED_MESSAGE = 'Sign in to continue.'
@@ -21,7 +21,7 @@ export const RESTORE_ALREADY_RESTORED_MESSAGE = 'Sign in to continue.'
 export const RESTORE_CODE_INVALID_MESSAGE =
 	'That reactivation code doesn’t match. Check it and try again, or request a new one.'
 
-/** The code generation outlived its two-hour lifespan. */
+/** The submitted code generation outlived its lifespan (`RESTORE_CODE_EXPIRATION`). */
 export const RESTORE_CODE_EXPIRED_MESSAGE =
 	'That reactivation code has expired. Request a new one and try again.'
 

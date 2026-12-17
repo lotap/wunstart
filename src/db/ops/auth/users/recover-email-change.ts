@@ -11,12 +11,12 @@ import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryRollbackSafeDb, retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
-import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
+import {formatBanRetryWait} from '#/db/ops/ban-retry-wait.ts'
 import {opsFailure, type OpsFailureFields} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {EmailChangeRecoveryCredentials} from '#/isomorphic/validations/auth.ts'
@@ -26,7 +26,7 @@ import {retireExpiredRecoveryAnchors, verifyDummyRecoveryCode} from './_email-ch
 import {RECOVERY_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
 
 /**
- * The email address before the first forward change, verified by the 8-digit
+ * The email address before the first forward change, verified by the recovery
  * code sent to it. Wrong guesses are audited and counted, but they never retire
  * the anchor: an attacker who knows the address must not be able to deny
  * recovery. The auth attempt allowance and failure-weighted bans are the
@@ -129,7 +129,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 		return yield* failure({
 			failureCause: 'CODE_EXPIRED',
-			/** Audit-only attribution: charging the USER scope would let guesses ban the account’s refresh */
+			/** Audit-only attribution; auth failure weight is attributed to IP/credential scopes */
 			meta: {anchorId: anchor.id, userId: anchor.userId},
 		})
 	}
@@ -154,7 +154,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 		return yield* failure({
 			failureCause: 'RESERVATION_REFUSED',
-			/** Audit-only attribution: charging the USER scope would let guesses ban the account’s refresh */
+			/** Audit-only attribution; auth failure weight is attributed to IP/credential scopes */
 			meta: {anchorId: anchor.id, userId: anchor.userId},
 		})
 	}
@@ -166,7 +166,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 		return yield* failure({
 			failureCause: 'WRONG_RECOVERY_CODE',
-			/** Audit-only attribution: charging the USER scope would let guesses ban the account’s refresh */
+			/** Audit-only attribution; auth failure weight is attributed to IP/credential scopes */
 			meta: {anchorId: anchor.id, userId: anchor.userId},
 		})
 	}
@@ -178,7 +178,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	const result = yield* retryTransientOrArchiveRace(
 		db.transaction((tx) =>
 			Effect.gen(function* () {
-				const [user] = yield* usersQueries.selectForUpdate({id: anchor.userId}, tx)
+				const [user] = yield* usersQueries.selectIdentityForUpdate({id: anchor.userId}, tx)
 
 				if (!user)
 					return yield* opsFailure({

@@ -1,7 +1,8 @@
 // @refresh reset
 
 import {appInfo} from '#/app-info.ts'
-import {RESTORE_CODE_EXPIRATION} from '#/db/models/user-restore-grants/consts.ts'
+import {RESTORE_CODE_EXPIRATION, RESTORE_WINDOW} from '#/db/models/user-restore-grants/consts.ts'
+import type {RestoreGrantKind} from '#/db/models/user-restore-grants/schemas.ts'
 
 import {restoreUserUrl} from '../auth-urls.ts'
 import {EmailAddress} from '../components/email-address.tsx'
@@ -21,7 +22,7 @@ type AccountRemovalNoticeProps = {
 	code: string
 	/** The restore grant's public handle; the reactivation page's only identifier */
 	grantId: string
-	kind: 'CURRENT' | 'ANCHOR'
+	kind: RestoreGrantKind
 	occurredAt: Date
 	windowExpiresAt: Date
 } & SecurityNotificationContext
@@ -53,8 +54,8 @@ export default function AccountRemovalNotice({
 
 			<EmailText className="mb-4">
 				{isAnchor
-					? `The ${appInfo.name} account that previously used this email address was removed. This address was kept as its recovery address. If you made this change, you can ignore this email.`
-					: `The ${appInfo.name} account for this email address was removed. If you made this change, you can ignore this email.`}
+					? `The ${appInfo.name} account that previously used this email address was removed. You have ${RESTORE_WINDOW} to reactivate it with this address. If you don’t wish to reactivate the account, you can ignore this email.`
+					: `The ${appInfo.name} account for this email address was removed. You have ${RESTORE_WINDOW} to reactivate it. If you don’t wish to reactivate the account, you can ignore this email.`}
 			</EmailText>
 
 			<EmailText className="mb-4">To reactivate your account, open this address:</EmailText>

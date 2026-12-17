@@ -22,7 +22,7 @@ const resetPasscodeIconVariants = cva('', {
 const calcTimeUntilEnabled = (enabledAt: DateTime.Utc) =>
 	DateTime.distance(DateTime.nowUnsafe(), enabledAt)
 
-export function ResetEmailVerificationButton({
+export function PasscodeResendButton({
 	email,
 	queryOptions,
 	mutateAsync,
