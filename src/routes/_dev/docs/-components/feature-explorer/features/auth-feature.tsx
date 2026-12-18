@@ -90,13 +90,17 @@ export function AuthFeature() {
 			<PanelSection id="auth-account" title="Manage the account">
 				<Prose>
 					Settings covers credentials and sessions. Changes that could lock someone out require
-					sudo: a short lease minted by re-entering a password or verifying an emailed code.
+					sudo: a short lease granted when a session is created (password/passcode sign-in, sign-up,
+					reactivation, or credential-change reissue) or minted again by re-entering a password or
+					verifying an emailed code.
 				</Prose>
 				<PanelList>
 					<PanelRow label="Password">
-						Change it in Settings → Access & security. Changing an existing password signs out other
-						sessions and reissues this device by default; clear the checkbox to keep them, and a
-						first-time set leaves sessions alone. It sends a confirmation email.
+						Change it in Settings → Access & security. In Settings, setting or changing a password
+						signs out other sessions and reissues this device by default; clear the checkbox to keep
+						them. The welcome setup drawer omits the checkbox and sends{' '}
+						<InlineCode>false</InlineCode>, so it keeps other sessions. It sends a confirmation
+						email.
 					</PanelRow>
 					<PanelRow label="Email">
 						Change it in Settings → Profile. Verify a code sent to the new address; the old address
@@ -117,13 +121,14 @@ export function AuthFeature() {
 						Settings → Access & security removes the account immediately and signs out every device.
 						The current address and, when it is live, the recovery anchor get a restore grant; the
 						account can be reactivated for {RESTORE_WINDOW} after removal with the reactivation
-						code. The notice carries the code and a{' '}
-						<InlineCode>/reactivate-account/&lt;grant-id&gt;</InlineCode> address.
+						code. The notice carries the code and a full typed{' '}
+						<InlineCode>APP_URL/reactivate-account/&lt;grant-id&gt;</InlineCode> address.
 					</PanelRow>
 					<PanelRow label="Account reactivation">
 						Open the removal notice’s address and enter the {RESTORE_CODE_LENGTH}-digit code. The
-						page never asks for or shows the email. The account is passwordless; an active USER ban
-						reactivates it but withholds the session. Details in the Auth reference.
+						page never asks for or shows the email. The account is passwordless and reactivation
+						signs you in; only a rare session-generation race leaves it restored without a session.
+						Details in the Auth reference.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

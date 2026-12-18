@@ -258,7 +258,7 @@ Three things update three ways:
     - Keep TanStack Form on the v2 prerelease line, since the interactive updater lists the older v1 stable as an update. Don't take it.
     - Keep Drizzle ORM and Drizzle Kit on the v1 release-candidate line (currently rc.5). The updater lists the older 0.x stable as an update. Don't take it. After a kit bump, run `db:up` then `db:generate` and expect no schema changes.
     - Keep the `solid-js` override at 1.9.17. The TanStack devtools are Solid-based, and without the override Bun installs nested copies that warn in the browser console about duplicate Solid instances and undisposed computations. The app itself is React. Remove the override only when a clean install resolves one copy.
-- **Skills.** `.agents/skills` holds managed skills. `npx skills check` shows what has drifted. `npx skills update` refreshes them.
+- **Skills.** `.agents/skills` holds repo-owned skills (`wunstart`, `wunshot`) plus managed skills listed in `skills-lock.json`. `npx skills check` shows what has drifted. `npx skills update` refreshes the managed entries only.
 - **Lint rules:**
   - _Anti-slop_ in `tools/linters/anti-slop/`. Paste this to an agent:
     ```
@@ -271,13 +271,13 @@ Three things update three ways:
 
 Before deploying:
 
-- **Rotate token secret sets when this release changes token derivation.** Any deploy that changes a token’s HKDF `info` string, payload shape, or a secret value under an existing `kid` must rotate the affected sets to a new `kid` and remove the old `kid` in the same deploy. Keeping the old `kid` charges stale access, refresh-entry, and Anon tokens as invalid credentials (an unreadable grace token is not charged), which can ban a shared NAT and block sign-in. Verify a pre-deploy token lands in the `unknown-kid` rotation path.
+- **Rotate token secret sets when this release changes token derivation.** Any deploy that changes a token’s HKDF `info` string, payload shape, or a secret value under an existing `kid` must rotate the affected sets to a new `kid` and remove the old `kid` in the same deploy. Keeping the old `kid` charges stale access, refresh-entry, and Anon tokens as invalid credentials (an unreadable grace token is not charged), which can ban a shared NAT and block sign-in. Verify a pre-deploy token lands in the `unknown-kid` rotation path. The first `kid:secret` entry signs new tokens, so keep the new `kid` first (or sole) and keep `kid` ids distinct within each set (the parser bounds `kid` length to `MAX_TOKEN_KID_LENGTH` characters but does not reject duplicates). Sets must be distinct per token purpose, environment, and database; `bun run check:token-pair` checks pair binding and per-purpose config with fixed in-process test secrets rather than deployment env values, and `bun run check:cookies` exercises the maximum `kid` against the cookie budget.
 - **Keep auth and Anon cookies host-only unless you need subdomain sharing.** Production sets `__Host-Http-` cookies: `Secure`, `HttpOnly`, `Path=/`, and no `Domain`, so the browser sends them only to the exact host. Do not set `VITE_COOKIE_DOMAIN` in the production build for this default; development does not need it. Setting it opts into `__Http-` cookies with that `Domain`; every subdomain under it can then set the cookie, so only do that when every subdomain is fully trusted. A sibling subdomain can also force a logout by setting a foreign refresh cookie; treat that as accepted denial of service, not account takeover. Keep untrusted content on a different registrable domain, or use a dedicated auth host with a short-lived exchange token instead of a shared cookie. The first deployment has no auth cookies to migrate: the build setting chooses the mode. Changing it later renames the cookies, so existing sessions sign out and Anon identities reset.
 - **Trust the client IP.** The request boundary reads `cf-connecting-ip`, which Cloudflare overwrites, then the runtime socket address. The socket fallback assumes a directly exposed Node process: behind a local proxy it is the proxy’s address, so a proxied deployment must supply `cf-connecting-ip` until the per-platform source setting lands. Production rejects the request with 503 when neither yields a valid client IP rather than inventing one; development and preview builds fall back to loopback so the app stays usable.
 
 Email needs two values in the deployed Worker environment:
 
-- `APP_URL` — the public origin, for example `https://your-domain.com`. It resolves the wordmark and the sign-up address in account email.
+- `APP_URL` — the public origin, for example `https://your-domain.com`. It builds the wordmark, footer URL text, sign-up address, and account recovery and reactivation addresses in email, and the email boundary rejects any rendered `href`/`src` outside that origin. Trailing slashes are trimmed from the built account addresses.
 - `EMAIL_FROM` — a sender address verified for that domain.
 
 Set them as Worker variables before deploying. In development they default to `http://localhost:3000` and `noreply@wunstart.com`.
@@ -326,7 +326,7 @@ If a worktree already has its own Postgres container, `branch-env` reuses or res
 
 `branch-env` writes per-worktree overrides to the gitignored `.env.local`. The dev server, `db:*` scripts, and `validate-setup` read that file.
 
-`branch-env` manages `DATABASE_URL`, `DEV_PORT`, `AGENT_DEV_PORT`, and `MAILPIT_URL`. Other keys you add survive re-runs. Delete `.env.local` and re-run `branch-env` to regenerate the managed keys. The dev server uses `DEV_PORT`, `3000` by default. Agents use `AGENT_DEV_PORT`. A worktree created before agent-dev existed needs one `bun run branch-env` run to add `AGENT_DEV_PORT` and keep a valid `DEV_PORT` (invalid or agent-range values are repaired to `3000`). `validate-setup` reports the missing key.
+`branch-env` manages `DATABASE_URL`, `DEV_PORT`, `AGENT_DEV_PORT`, `VITE_COOKIE_SUFFIX`, and `MAILPIT_URL`. Other keys you add survive re-runs. Delete `.env.local` and re-run `branch-env` to regenerate the managed keys. The dev server uses `DEV_PORT`, `3000` by default. Agents use `AGENT_DEV_PORT`. A worktree created before agent-dev existed needs one `bun run branch-env` run to add `AGENT_DEV_PORT` and keep a valid `DEV_PORT` (invalid or agent-range values are repaired to `3000`); one created before dev cookie namespacing gets `VITE_COOKIE_SUFFIX` on the next run. `validate-setup` reports the missing key.
 
 When you finish the branch, follow Teardown below: stop this worktree’s agent servers, drop the database, then run `docker compose down`. Never pass `-v` when storage is shared. Then from `trunk`, remove the worktree with `git worktree remove <path>`. Find the path with `git worktree list`.
 
@@ -366,12 +366,18 @@ When you finish the branch, follow Teardown below: stop this worktree’s agent 
 .agents/skills/                # Agent guidance (contents never listed)
 crates/
 └── argon2-do-hasher/          # Rust/Wasm Argon2id kernel for AuthHasher DO
+public/
+├── email/                     # Served email wordmark asset
+├── fonts/                     # Committed webfonts
+├── favicon.svg                # Site icon
+├── llms.txt                   # Stable public agent-facing summary
+└── theme-init.js              # Pre-paint theme initializer
 src/
 ├── assets/
 │   └── images/                # Shared committed images, optimized to AVIF at build time
 ├── components/
 │   ├── architecture/          # Framework/route diagrams shared by docs + landing preview
-│   ├── auth/                  # Sign-in, sign-up, password-change forms
+│   ├── auth/                  # Auth forms, recovery/resend UI, drawers, identity cache
 │   ├── form-fields/           # Shared form field components
 │   ├── global/                # App shell + domain-agnostic components (incl. static-image.tsx)
 │   └── ui/                    # shadcn components
@@ -412,6 +418,7 @@ tools/
 ├── helpers/                   # Neutral TS libraries shared by phases and checks
 ├── linters/
 │   ├── anti-slop/             # Type-assertion + slop-pattern rules
+│   ├── shared/                # Shared ESTree/source helpers for custom rules
 │   ├── tailwind/              # Tailwind IntelliSense diagnostics
 │   ├── wunshot/               # DB conformity rules
 │   └── wunstart/              # App-wiring conformity rules

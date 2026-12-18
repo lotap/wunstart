@@ -57,7 +57,7 @@ const flowGroups = [
 				where: 'src/server-fns',
 				job: (
 					<>
-						Validates input, unwraps identity from the context, and calls one op through runOp. See{' '}
+						Validates input, unwraps identity from the context, and calls ops through runOp. See{' '}
 						<PanelLink group="guide" panel="start-a-new-page">
 							Start a new page
 						</PanelLink>{' '}
@@ -78,7 +78,7 @@ const flowGroups = [
 			{
 				name: 'Op',
 				where: 'src/db/ops',
-				job: 'Runs the business logic in Effect and logs an Activity for the attempt.',
+				job: 'Runs the business logic in Effect and logs an Activity for the attempt. Activity weight counts only toward its attributed scopes; auth ops omit USER attribution, while product ops choose USER-ban checks and opt their own activity into USER attribution.',
 			},
 			{
 				name: 'Model',
@@ -97,7 +97,7 @@ const flowGroups = [
 					{
 						name: 'Tables',
 						where: 'schemas.ts',
-						job: 'Active and archive twins built through the table factories. Deletes move rows, never hard-delete audit data; a derived counter is swept instead.',
+						job: 'Active and archive twins built through the table factories. The activities---bans join model owns activity_ban_scopes attribution rows, and bans record their scope, target, expiry, total weight, and evidence; archive/restore cascades re-point subjects and move attribution rows with archived activities. Deletes move rows, never hard-delete audit data; two no-twin exceptions are swept instead — a derived counter (its presentations are already Activities; auth_attempts keys network, credential, and account targets) and an active-only expiring capability such as restore grants (no lasting fact beyond the user archive row and removal activity, hard-deleted past retention).',
 					},
 					{
 						name: 'Validations',
@@ -114,7 +114,7 @@ const flowGroups = [
 			{
 				name: 'Postgres',
 				where: 'Docker · Hyperdrive',
-				job: 'Stores live rows and their archive twins.',
+				job: 'Stores live rows, archive twins, and the active-only counter/capability rows.',
 			},
 		],
 	},

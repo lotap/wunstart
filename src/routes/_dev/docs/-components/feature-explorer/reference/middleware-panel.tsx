@@ -16,7 +16,7 @@ const middlewareLayers = [
 			{
 				name: 'securityHeaders',
 				description:
-					'Runs first and redirects a deployed, non-loopback HTTP request to HTTPS (308) before anything validates or renders. It reads the request URL scheme and ignores X-Forwarded-Proto because Workers is the runtime. Owns the document policy: CSP (nonce-based in a production build; upgrade-insecure-requests only on a deployed non-loopback response), X-Frame-Options, Cache-Control: no-store, and Vary: Cookie; adds HSTS only to HTTPS deployed responses. Loopback hosts skip the redirect, HSTS, and CSP upgrade. The nonce reaches the router through the Start context. Server functions keep their own no-store default.',
+					'Runs first and redirects a deployed, non-loopback HTTP request to HTTPS (308) before anything validates or renders. It reads the request URL scheme and ignores X-Forwarded-Proto because Workers is the runtime. Loopback hosts — localhost, *.localhost, trailing-dot aliases, 127.0.0.0/8, 0.0.0.0, [::1], and IPv4-mapped IPv6 loopback — skip the redirect, HSTS, and CSP upgrade. Owns X-Content-Type-Options: nosniff on every response Start handles, and for documents the policy: CSP (nonce-based in a production build; upgrade-insecure-requests only on a deployed non-loopback response), X-Frame-Options, Cache-Control: no-store, and Vary: Cookie; adds HSTS only to HTTPS deployed responses. The nonce reaches the router through the Start context. Server functions keep their own no-store default.',
 			},
 			{
 				name: 'csrfMiddleware',
@@ -60,7 +60,8 @@ const identityOutcomes = [
 	},
 	{
 		situation: 'Access token missing or invalid, refresh valid',
-		outcome: 'The refresh path rotates the session nonce and both token cookies.',
+		outcome:
+			'The refresh path rotates the session nonce and both token cookies for the current generation; a one-generation-behind token replays through the grace slot without rotating.',
 	},
 	{
 		situation: 'No auth tokens',
@@ -70,24 +71,25 @@ const identityOutcomes = [
 	{
 		situation: 'AuthTokenError',
 		outcome:
-			'The token is definitively invalid. Auth cookies are cleared and the request continues as an Anon.',
+			'A definitive refresh-token failure clears both auth cookies and continues as an Anon; an invalid access token alone falls through to refresh first. Token verdicts and weights live in Rate limits & bans.',
 		mono: true,
 	},
 	{
 		situation: 'DeadSessionError',
 		outcome:
-			'The access token is valid but its refresh pair is unusable or names a different session. Both cookies are cleared with no refresh fallback, and the request continues as an Anon.',
+			'Both cookies are present, the access token is valid, and its refresh pair is unusable or names a different session. Both cookies are cleared with no refresh fallback, and the request continues as an Anon.',
 		mono: true,
 	},
 	{
 		situation: 'KnownServerError',
 		outcome:
-			'Direct op control failures, such as a ban refusal or auth attempt allowance 429, propagate untouched without clearing cookies. verifyAuth and verifyAnon rethrow KnownServerError first; the request does not fall through to an Anon.',
+			'Direct op control failures, such as a ban refusal or auth attempt allowance 429, propagate untouched without clearing cookies. verifyAuth and verifyAnon rethrow KnownServerError first; the request does not fall through to an Anon. Refresh checks IP scope only: a USER ban never refuses refresh or auth, and an IP refusal keeps the cookies.',
 		mono: true,
 	},
 	{
 		situation: 'Anything else',
-		outcome: 'The verification middleware throws 503. No server function runs.',
+		outcome:
+			'Initial verification or fresh Anon signing throws 503 and no server function runs; a failed best-effort Anon renewal keeps the current verified token.',
 	},
 ] satisfies Array<{situation: string; outcome: string; mono?: boolean}>
 
@@ -260,8 +262,8 @@ export function MiddlewarePanel() {
 					<InlineCode>ipAddresses</InlineCode>, <InlineCode>userAgents</InlineCode>,{' '}
 					<InlineCode>countries</InlineCode>, <InlineCode>cities</InlineCode>,{' '}
 					<InlineCode>regions</InlineCode>, and <InlineCode>registered</InlineCode>. It stays
-					stateless until the first meaningful action, then the server materializes an{' '}
-					<InlineCode>anons</InlineCode> row and flips <InlineCode>registered</InlineCode>.
+					stateless until the first passcode request materializes an <InlineCode>anons</InlineCode>{' '}
+					row and flips <InlineCode>registered</InlineCode>.
 				</Prose>
 				<Prose>
 					<InlineCode>createdAt</InlineCode> is the identity birth and survives;{' '}

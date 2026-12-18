@@ -13,7 +13,7 @@ Which surface a page serves: `external` for marketing, landing, and auth pages; 
 _Avoid_: Surface, chrome
 
 **User**:
-A person with an account: the identity behind sign-in and the subject of bans. Code and models say User; product copy may say “account”.
+A person with an account: the identity behind sign-in and one Ban subject. Code and models say User; product copy may say “account”.
 
 **Session**:
 A single sign-in for a User, backed by a refresh/access token pair. The unit of revocation: signing out all ends every Session.
@@ -30,28 +30,37 @@ An append-only security log entry written by an Op: outcome, weight, IP, and cre
 **Weight**:
 How strongly an Activity counts toward a Ban; a wrong password and a rate-limit denial carry different weight.
 
+**Attributed scope**:
+The Ban subject scope an Activity’s Weight counts toward, recorded as join rows in `activity_ban_scopes` (archived with the Activity). Archived targets retain their active subject scope in these rows — `usersArchiveId` stores `USER`, `anonsArchiveId` stores `ANON` — while `ARCHIVED_*` is a Ban-row scope. Authentication Activity omits `USER` attribution by default; product Ops opt in with `countTowardUserBan: true` when their Activity should contribute to a User Ban.
+
 **Ban**:
-A temporary block on one scope — IP, credential (the email the attempt claimed), User, or Anon — once weighted Activity crosses the threshold within a window.
+A temporary block on one subject scope — IP network, failed credential (the email the attempt claimed), Anon, User, or an archive twin — once weighted Activity attributed to that scope crosses the threshold within a window. A Ban records scope, target, expiry, total Weight, and evidence arrays only; logging extends any active Ban for an implicated scope, with no policy matching.
+
+**Ban state**:
+The current restriction state for one selected product-ban scope — an active Ban or an over-threshold Activity candidate — returned by `getBanStates`. Each scope is evaluated independently; product Ops map the state to their own response.
+
+**Product-action restriction**:
+What a User Ban means in this baseline: authentication, sessions, reverify, account changes, and reactivation never enforce it. Product Ops check the app-facing ban helpers and choose their response — block an action or return a limit/quota message.
 
 **Auth attempt allowance**:
-The fixed number of unauthenticated credential presentations one target — a client network or a claimed email — may make per window. It bounds the hashing work an attacker can force; it is not a Ban, which failure Weight still decides. The network allowance is the durable backstop. When the allowance is exhausted, the request is denied before any hash.
+The fixed number of credential presentations or signed-in account credential requests one target — a client network, a claimed email, or a signed-in User account — may make per window. It bounds hashing, sending, and verification work; unauthenticated passcode requests are outside it and bounded by request lanes and send weight. It is not a Ban, which failure Weight still decides. The network allowance is the durable backstop. When the allowance is exhausted, the request is denied before hashing or sending.
 _Avoid_: Attempt ceiling, attempt cap
 
 **Archive**:
-The app’s no-hard-delete guarantee: removed data leaves the live tables for an archive twin, so it disappears from the product while audit history survives. Derived counters and expiring capabilities record no lasting fact, so they have no archive twin and are swept instead.
+The app’s no-hard-delete guarantee: removed data leaves the live tables for an archive twin, so it disappears from the product while audit history survives. Derived counters (`auth_attempts`) and one-off capabilities whose permanent record lives elsewhere (`user_restore_grants`) have no archive twin and are swept instead.
 
 **Email verification**:
 Verify-before-create: a six-digit passcode authorizes User creation, so every User is verified by construction.
 
 **Recovery anchor**:
-The email address an account had before its first forward email change, held for a 15-day recovery window. A signed-out 8-digit code sent to that address restores it. One active anchor per User; a revert clears it instead of arming another.
+The email address an account had before its first forward email change, held for the recovery window. A signed-out recovery code sent to that address restores it. One active anchor per User; a revert clears it instead of arming another.
 _Avoid_: Backup email, recovery email
 
 **Reactivation**:
-The user-facing action that restores a removed account. User copy says reactivate, reactivation code, and reactivation link; code and data names say restore (`restoreUser`, `user_restore_grants`, `RestoreGrant`). The public route is `/reactivate-account/$grantId`. Distinct from the email-change recovery flow.
+The user-facing action that restores a removed account. User copy says reactivate, reactivation code, and reactivation link; code and data names say restore or grant (`restoreUser`, `user_restore_grants`, `RestoreGrantExpiredError`). The public route is `/reactivate-account/$grantId`. Distinct from the email-change recovery flow.
 
 **Removal recovery**:
-The 15-day grace period after account removal in which the owner can reactivate the account with a reactivation code. The current address always gets a restore grant; the recovery anchor gets one only when it was live at removal. The window is absolute from removal, and resending a code never extends it.
+The grace period after account removal in which the owner can reactivate the account with a reactivation code. The current address always gets a restore grant; the recovery anchor gets one only when it was live at removal. The window is absolute from removal, and resending a code never extends it.
 _Avoid_: Undelete
 
 **Restore grant**:
@@ -59,7 +68,7 @@ An expiring capability for one address a removal notice went to: the current add
 _Avoid_: Restore channel, recovery channel, restore link
 
 **Restore code**:
-The eight-digit, two-hour code that authorizes a restore from one restore grant. It is Argon2-hashed, single-use, and rotated by resend. User copy calls it the reactivation code; code names say Restore. Distinct from the email-change recovery code.
+The numeric code that authorizes a restore from one restore grant. It is Argon2-hashed, single-use, and rotated by resend. User copy calls it the reactivation code; code names say Restore. Distinct from the email-change recovery code.
 
 **Static image**:
 A committed raster image imported with `?responsive` and emitted as AVIF variants at build time. Shared images live in `src/assets/images/<domain>`; private ones live in `-images` beside their owner.

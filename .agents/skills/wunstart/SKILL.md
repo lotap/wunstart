@@ -16,9 +16,12 @@ Full-stack TypeScript starter: TanStack Start (React) + Router + Query, Effect-w
 
 Client never sends or receives internal db ids; server fns unwrap cookie identity. The one capability-handle exception is owned by `references/middleware.md` § Server-fn shape.
 
+Host verification runs `bun run check` (format check, oxlint, Tailwind lint, `tsc`, `check:cookies`, `check:token-pair`, and `db:check`); the auth/anon references own what the cookie-budget and token-pair gates protect.
+
 ## Branch chooser
 
 - Auth wiring (sudo gate, sessions UI; strategy/invariants owned by `wunshot/references/auth.md`): `references/auth.md`
+- Product-action USER bans (app-facing `getBanStates` / `assertNotBanned` state checks and `getBanScopeWeights` raw active-ledger weight with an explicit `scopes` list, `countTowardUserBan: true`; portable scope-attribution contract owned by `wunshot/references/bans.md`): `references/app.md` § Product-action bans
 - Anon token lifecycle + conversion cascade: `references/anon.md`
 - Argon2 DO + wasm kernel: `references/hashing.md`
 - Email verification, transports, deliverable vs notification: `references/email.md`

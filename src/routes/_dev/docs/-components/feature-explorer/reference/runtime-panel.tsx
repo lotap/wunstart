@@ -8,11 +8,13 @@ import {PanelLink, PanelReferences} from '../../doc-links.tsx'
 import {DocBulletList, InlineCode, PanelHeader, PanelSection, Prose} from '../../doc-ui.tsx'
 
 /** Worker entry shown in the runtime reference. */
-const workerEntry = `export {AuthHasher} from './durable-objects/auth-hasher.ts'
+const workerEntry = `import handler from '@tanstack/react-start/server-entry'
+
+export {AuthHasher} from './durable-objects/auth-hasher.ts'
 
 export default {
 	fetch: handler.fetch,
-	scheduled,
+	scheduled, // defined above in this module
 }`
 
 /** Cloudflare bindings used by the app. */
@@ -28,7 +30,8 @@ const bindings = [
 	},
 	{
 		name: 'AUTH_HASHER',
-		description: 'Durable Object binding for Argon2id password hashing.',
+		description:
+			'Durable Object binding for Argon2id hashing of passwords, passcodes, recovery/restore codes, and refresh nonces.',
 	},
 ]
 
@@ -36,8 +39,8 @@ const bindings = [
 const hashingFacts = [
 	'Workers allows 10 ms of CPU per request on the free plan; Argon2id needs about 700 ms at the current parameters.',
 	'The AuthHasher Durable Object has a 30 s budget, so one hash costs about 2% of it.',
-	'Two namespaced key spaces plus the raw Anon id for the sign-up nonce: authenticated hashing uses user:<userId>; every unauthenticated pre-auth hash uses net:<ipNetwork(ipAddress)>, so a known email cannot target a victim’s shard and clearing cookies does not create new shards.',
-	'Parameters live in _hashing-config.ts: m=65536, t=3, p=1, dkLen=32. Password sign-in schedules a background rehash when the stored parameters lag.',
+	'_hasher-key.ts owns two namespaced keys: authenticated hashing uses user:<userId>; every unauthenticated pre-auth hash uses net:<ipNetwork(ipAddress)> through withPreAuthHashing, so a known email cannot target a victim’s shard and clearing cookies does not create new shards. The sign-up session nonce is the exception: _sign-up.ts passes the raw Anon id directly to HashingStub.layer.',
+	'Parameters live in _hashing-config.ts: m=65536, t=3, p=1, dkLen=32. Password sign-in returns a rehash hand-off to the host, which schedules it with Workers waitUntil (outside Workers it logs a scheduler failure instead of detaching work; if waitUntil rejects it awaits the rehash before logging). Password reverify rehashes inline best-effort after a correct password, catching/logging failure so it cannot block the sudo mint.',
 ]
 
 export function RuntimePanel() {
@@ -53,12 +56,12 @@ export function RuntimePanel() {
 					<InlineCode>src/server.ts</InlineCode> is the Wrangler entry point. It re-exports the
 					hasher Durable Object and exports the Start fetch handler plus a scheduled cron. The daily
 					job runs at 06:30 UTC: it archives activities past the retention window, deletes
-					auth-attempt rows past their retention window, and hard-deletes restore grants past the
-					retention window beyond their expiry. See{' '}
+					auth-attempt rows (network, claimed-email, and account targets) past their retention
+					window, and hard-deletes restore grants past the retention window beyond their expiry. See{' '}
 					<PanelLink panel="abuse">Rate limits & bans</PanelLink> and{' '}
 					<PanelLink panel="auth">Auth</PanelLink> for the owners.
 				</Prose>
-				<CodeBlock code={workerEntry} label="src/server.ts" language="typescript" />
+				<CodeBlock code={workerEntry} label="src/server.ts (excerpt)" language="typescript" />
 
 				<Prose>
 					<InlineCode>bun run archive-old-activities</InlineCode>,{' '}
@@ -94,7 +97,10 @@ export function RuntimePanel() {
 					, <InlineCode>REFRESH_TOKEN_SECRETS</InlineCode>, and{' '}
 					<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode>. Provision the same four variables in
 					production with <InlineCode>wrangler secret put</InlineCode>, using distinct values per
-					environment and database (<PanelLink panel="auth">Auth</PanelLink> owns the rule).
+					token purpose, environment, and database (<PanelLink panel="auth">Auth</PanelLink> owns
+					the rule). Operator <InlineCode>kid</InlineCode> values are length-capped at{' '}
+					<InlineCode>MAX_TOKEN_KID_LENGTH</InlineCode> because the unencrypted header travels in
+					every cookie; <InlineCode>bun run check:cookies</InlineCode> exercises that maximum.
 				</Prose>
 			</PanelSection>
 
@@ -111,10 +117,10 @@ export function RuntimePanel() {
 				<Prose>
 					Password hashing runs in <InlineCode>AuthHasher</InlineCode>, not in the request Worker.
 					The op asks for a stub, and the layer addresses the authenticated User shard or the client
-					network shard for pre-auth hashing (<InlineCode>_hasher-key.ts</InlineCode>). Pre-auth
+					network shard for pre-auth hashing (<InlineCode>_hasher-key.ts</InlineCode>); pre-auth
 					hashes pass through <InlineCode>withPreAuthHashing</InlineCode> (
 					<InlineCode>_pre-auth-hasher.ts</InlineCode>) to resolve the network key, and the sign-up
-					session nonce keeps the raw Anon id key.
+					session nonce passes the raw Anon id key directly.
 				</Prose>
 				<DocBulletList>
 					{hashingFacts.map((fact) => (
@@ -137,10 +143,13 @@ export function RuntimePanel() {
 			<PanelSection id="effect-services" title="Effect services">
 				<Prose>
 					Services are <InlineCode>Context.Service</InlineCode> tags; layers are provided per run by{' '}
-					<InlineCode>runOp</InlineCode> or by the middleware.{' '}
-					<InlineCode>cloudflare:workers</InlineCode> is imported lazily so modules stay importable
-					outside the Workers runtime. Ops never construct infrastructure; the call site supplies
-					the layer.
+					<InlineCode>runOp</InlineCode> or by the middleware (<InlineCode>dbLayer</InlineCode>,{' '}
+					<InlineCode>authLayer</InlineCode>, <InlineCode>emailLayer</InlineCode>). The one layer an
+					op scopes itself is <InlineCode>HashingStub.layer(name)</InlineCode> around its hashing
+					work — the tag and layer factory travel with the module — using{' '}
+					<InlineCode>userHasherKey</InlineCode>, <InlineCode>withPreAuthHashing</InlineCode>, or
+					the raw Anon id for the sign-up nonce. <InlineCode>cloudflare:workers</InlineCode> is
+					imported lazily so modules stay importable outside the Workers runtime.
 				</Prose>
 			</PanelSection>
 
