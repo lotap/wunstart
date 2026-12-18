@@ -57,7 +57,46 @@ function classifyDestructuredMember(initValue: SqlValue, key: string | null): Sq
 	} else if (isSqlMethod(key)) {
 		if (initValue.kind === 'sql') return {kind: 'method', method: key}
 
-		if (initValue.kind === 'indirectSql') return {kind: 'indirectMethod', method: key}
+		if (
+			initValue.kind === 'indirectSql' ||
+			initValue.kind === 'indirectNamespace' ||
+			initValue.kind === 'dynamicMember' ||
+			initValue.kind === 'indirectMethod'
+		)
+			return {kind: 'indirectMethod', method: key}
+	}
+
+	return null
+}
+
+/**
+ * Walks an object destructuring pattern for `variableName`, threading the
+ * member classification through nested property paths such as `{sql: {raw}}`.
+ */
+function classifyPatternMember(
+	context: Context,
+	pattern: ESTree.ObjectPattern,
+	initValue: SqlValue,
+	variableName: string,
+): SqlValue | null {
+	for (const property of pattern.properties) {
+		if (property.type !== 'Property') continue
+
+		const target =
+			property.value.type === 'AssignmentPattern' ? property.value.left : property.value
+
+		const key = patternKeyName(context, property.key, property.computed)
+		const member = classifyDestructuredMember(initValue, key)
+
+		if (!member) continue
+
+		if (target.type === 'Identifier' && target.name === variableName) return member
+
+		if (target.type === 'ObjectPattern') {
+			const nested = classifyPatternMember(context, target, member, variableName)
+
+			if (nested) return nested
+		}
 	}
 
 	return null
@@ -151,7 +190,8 @@ export function classifySqlValue(
 			if (result) return indirectOf(result)
 		}
 
-		// Direct object destructuring from sql/namespace (`const {raw} = sql`).
+		// Direct object destructuring from sql/namespace (`const {raw} = sql`,
+		// including nested paths like `{sql: {raw}}`).
 		for (const definition of variable.defs) {
 			if (
 				definition.type !== 'Variable' ||
@@ -165,25 +205,16 @@ export function classifySqlValue(
 
 			if (!initValue) continue
 
-			for (const property of definition.node.id.properties) {
-				if (property.type !== 'Property') continue
+			const result = classifyPatternMember(context, definition.node.id, initValue, variable.name)
 
-				const binding =
-					property.value.type === 'AssignmentPattern' ? property.value.left : property.value
+			if (!result) continue
 
-				if (binding.type !== 'Identifier' || binding.name !== variable.name) continue
-				const key = patternKeyName(context, property.key, property.computed)
-				const result = classifyDestructuredMember(initValue, key)
+			const directConst =
+				definition.node.parent.type === 'VariableDeclaration' &&
+				definition.node.parent.kind === 'const' &&
+				!hasReassignment(variable)
 
-				if (!result) continue
-
-				const directConst =
-					definition.node.parent.type === 'VariableDeclaration' &&
-					definition.node.parent.kind === 'const' &&
-					!hasReassignment(variable)
-
-				return directConst ? result : indirectOf(result)
-			}
+			return directConst ? result : indirectOf(result)
 		}
 
 		return null
@@ -200,20 +231,22 @@ export function classifySqlValue(
 
 			if (
 				object.kind === 'method' ||
+				object.kind === 'dynamicMember' ||
 				object.kind === 'indirectSql' ||
 				object.kind === 'indirectMethod'
 			)
 				return {kind: 'indirectMethod', method: '[computed]'}
 
-			if (object.kind === 'namespace') return {kind: 'indirectNamespace'}
-
-			return null
+			// Only a direct or indirect namespace member remains after the kinds above.
+			return {kind: 'indirectNamespace'}
 		}
 
 		if (property === 'call' || property === 'apply' || property === 'bind') {
 			if (object.kind === 'method') return {kind: 'indirectMethod', method: object.method}
 
 			if (object.kind === 'indirectMethod') return object
+
+			if (object.kind === 'dynamicMember') return {kind: 'indirectMethod', method: '[computed]'}
 
 			return null
 		}
@@ -232,6 +265,9 @@ export function classifySqlValue(
 			return {kind: 'indirectMethod', method: property}
 
 		if (object.kind === 'indirectNamespace' && isSqlMethod(property))
+			return {kind: 'indirectMethod', method: property}
+
+		if (object.kind === 'dynamicMember' && isSqlMethod(property))
 			return {kind: 'indirectMethod', method: property}
 
 		if (object.kind === 'indirectMethod' && isSqlMethod(property))

@@ -9,7 +9,8 @@ import {isStaticArgument} from './_no-dynamic-sql-fragment/static-expression.ts'
  *
  * Scope: a syntactic backstop for direct calls through the `drizzle-orm`
  * import, literal `import('drizzle-orm')`, const aliases/direct object
- * destructuring, and syntax-only TS casts/optional chains. Sequence
+ * destructuring (including nested property paths), and syntax-only TS
+ * casts/optional chains. Sequence
  * callees classify by their final expression. Non-const or reassigned
  * bindings, assignment writes (including object destructuring assignment
  * targets), and unresolvable computed destructuring keys are indirect

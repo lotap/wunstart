@@ -163,6 +163,41 @@ tester.run('wunshot/no-dynamic-sql-fragment', noDynamicSqlFragmentRule, {
 			errors: [{messageId: 'indirectSqlFragment'}],
 		},
 		{
+			// Repeated computed access stays indirect.
+			code: "import * as drizzle from 'drizzle-orm'; drizzle[k][j].raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'; sql[k][j](userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'; let dd = drizzle; dd[k].raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'; const {raw} = drizzle[k]; raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			// Nested object destructuring through the namespace follows the property path.
+			code: "import * as drizzle from 'drizzle-orm'; const {sql: {raw}} = drizzle; raw(userInput);",
+			errors: [{messageId: 'dynamicSqlFragment'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'; const {sql: {raw}} = drizzle[k]; raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			// Dynamic access followed by a static method name stays indirect.
+			code: "import {sql} from 'drizzle-orm'; sql[k].raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'; drizzle.sql[k].raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
 			code: "import {sql} from 'drizzle-orm'; const {'raw': r} = sql; r(userInput);",
 			errors: [{messageId: 'dynamicSqlFragment'}],
 		},
