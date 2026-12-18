@@ -230,10 +230,10 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 		}
 
 		/**
-		 * The previous address learns the account moved, but it is never the
-		 * anchor here: the anchor is the pre-change address and receives its own
-		 * message. A send failure never fails the change; the anchor stays
-		 * resendable from the recovery page.
+		 * The previous address learns the account moved unless it is the anchor
+		 * address itself; that address receives the anchor’s own message below
+		 * instead of a duplicate confirmation. A send failure never fails the
+		 * change; the anchor stays resendable from the recovery page.
 		 */
 		if (result.previousEmail.toLowerCase() !== result.anchor.anchorEmail.toLowerCase())
 			yield* sendEmailChangeConfirmation({to: result.previousEmail, ...context}).pipe(

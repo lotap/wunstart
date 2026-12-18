@@ -7,7 +7,7 @@
 /** The verification row is burned, expired, or superseded. */
 export const INVALID_PASSCODE_MESSAGE = 'That code is no longer valid. Request a fresh one.'
 
-/** The verification row reached the wrong-code attempt cap. */
+/** The verification row reached the wrong-code attempt budget. */
 export const TOO_MANY_PASSCODE_ATTEMPTS_MESSAGE =
 	'Too many tries. Request a fresh code to start over.'
 
