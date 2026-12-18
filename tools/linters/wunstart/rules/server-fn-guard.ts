@@ -22,8 +22,8 @@ import {extractedHandlerInspection} from './_server-fn-guard/handler.ts'
  * function calls and returns, and parameter/destructuring defaults;
  * untraceable extraction shapes fail closed. Known non-builders (object/array/
  * literal values, bare-package builders, local factories with no
- * builder-shaped return) are ignored, but a member call on a local object
- * holder fails closed as uninspectable. Parameter, member, and imported
+ * builder-shaped return) are ignored, but a member call on a local object or
+ * array holder fails closed as uninspectable. Parameter, member, and imported
  * repo-path factories stay uninspectable. Dynamic handler names fail closed
  * only on an unguarded factory-rooted chain; dynamic member extraction is
  * inspected only when its base is factory-rooted.

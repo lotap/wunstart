@@ -920,6 +920,23 @@ tester.run('wunstart/server-fn-guard', serverFnGuardRule, {
 			errors: [{messageId: 'uninspectableGuard'}],
 		},
 		{
+			// Array-member local factories stay uninspectable, not ignored.
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				const factories = [() => createServerFn({method: 'GET'})]
+				export const handleGet = factories[0]().handler(async () => null)
+			`,
+			errors: [{messageId: 'uninspectableGuard'}],
+		},
+		{
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				const builders = [createServerFn]
+				export const handleGet = builders[0]({method: 'GET'}).handler(async () => null)
+			`,
+			errors: [{messageId: 'uninspectableGuard'}],
+		},
+		{
 			// An unawaited factory import is not a factory namespace.
 			code: `
 				const start = import('@tanstack/react-start')

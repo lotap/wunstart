@@ -101,12 +101,12 @@ function applyMiddleware(base: ChainState, middleware: MiddlewareInspection): Ch
 }
 
 /**
- * True when an expression resolves to a local object literal (directly, through
- * a const alias, a branch, or a local call returning one). Used to fail closed
- * when a chain steps through a member call on such a holder: the member may be
- * a builder factory.
+ * True when an expression resolves to a local object or array literal (directly,
+ * through a const alias, a branch, or a local call returning one). Used to fail
+ * closed when a chain steps through a member call on such a holder: the member
+ * may be a builder factory.
  */
-function isLocalObjectValue(
+function isLocalHolderValue(
 	context: Context,
 	expression: ESTree.Expression,
 	seen: ReadonlySet<Variable> = new Set(),
@@ -114,18 +114,18 @@ function isLocalObjectValue(
 ): boolean {
 	const unwrapped = unwrapExpression(expression)
 
-	if (unwrapped.type === 'ObjectExpression') return true
+	if (unwrapped.type === 'ObjectExpression' || unwrapped.type === 'ArrayExpression') return true
 
 	if (unwrapped.type === 'ConditionalExpression')
 		return (
-			isLocalObjectValue(context, unwrapped.consequent, seen, seenFunctions) ||
-			isLocalObjectValue(context, unwrapped.alternate, seen, seenFunctions)
+			isLocalHolderValue(context, unwrapped.consequent, seen, seenFunctions) ||
+			isLocalHolderValue(context, unwrapped.alternate, seen, seenFunctions)
 		)
 
 	if (unwrapped.type === 'LogicalExpression')
 		return (
-			isLocalObjectValue(context, unwrapped.left, seen, seenFunctions) ||
-			isLocalObjectValue(context, unwrapped.right, seen, seenFunctions)
+			isLocalHolderValue(context, unwrapped.left, seen, seenFunctions) ||
+			isLocalHolderValue(context, unwrapped.right, seen, seenFunctions)
 		)
 
 	if (unwrapped.type === 'CallExpression') {
@@ -137,7 +137,7 @@ function isLocalObjectValue(
 			nextFunctions.add(fn)
 
 			return returnExpressionsOf(context, fn).some((returned) =>
-				isLocalObjectValue(context, returned, seen, nextFunctions),
+				isLocalHolderValue(context, returned, seen, nextFunctions),
 			)
 		})
 	}
@@ -152,7 +152,7 @@ function isLocalObjectValue(
 	const nextSeen = new Set(seen)
 	nextSeen.add(variable)
 
-	return isLocalObjectValue(context, init, nextSeen, seenFunctions)
+	return isLocalHolderValue(context, init, nextSeen, seenFunctions)
 }
 
 const NON_BUILDER_TYPES = new Set<ESTree.Node['type']>([
@@ -226,9 +226,9 @@ export function inspectChain(
 		const base = inspectChain(context, callee.object, seen)
 
 		if (base.kind === 'ignored') {
-			// A member call on a local object holder may be a builder factory;
-			// fail closed instead of silently ignoring the chain.
-			if (isLocalObjectValue(context, callee.object)) return {kind: 'unknown', factory: false}
+			// A member call on a local object or array holder may be a builder
+			// factory; fail closed instead of silently ignoring the chain.
+			if (isLocalHolderValue(context, callee.object)) return {kind: 'unknown', factory: false}
 
 			return base
 		}
