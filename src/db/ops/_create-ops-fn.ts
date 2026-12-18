@@ -19,6 +19,14 @@ type OpsInvocationOptions = {
 	ipAddress: string
 	anonId?: string
 	userId?: string
+	/**
+	 * Count this op's logged activity toward the USER ban when it carries a
+	 * User or archived User target: logging adds the canonical USER
+	 * attributed-scope row on both success and failure. Off by default so auth
+	 * activity never feeds or extends a USER ban; product ops set this when
+	 * their activity should count.
+	 */
+	countTowardUserBan?: boolean
 	logOnSuccess?: boolean
 	logOnFailure?: boolean
 }
@@ -63,6 +71,7 @@ export function createOpsFn<Params, A extends object, E, R>({
 	return (params: Params & OpsInvocationOptions) => {
 		const _logOnSuccess = params.logOnSuccess ?? logOnSuccess
 		const _logOnFailure = params.logOnFailure ?? logOnFailure
+		const countTowardUserBan = params.countTowardUserBan ?? false
 
 		return Effect.gen(function* () {
 			const prefetchedRowsRef = yield* Ref.make<CurrentBansAndExcessiveActivitiesCtx>(null)
@@ -72,20 +81,28 @@ export function createOpsFn<Params, A extends object, E, R>({
 				Effect.tap((data: A & LoggingFields) =>
 					_logOnSuccess
 						? ignoreLoggingFailure(
-								logSuccessfulActivity({
-									anonId: params.anonId,
-									userId: params.userId,
-									...data.logging,
-									label,
-									ipAddress: params.ipAddress,
-								}),
+								logSuccessfulActivity(
+									{
+										anonId: params.anonId,
+										userId: params.userId,
+										...data.logging,
+										label,
+										ipAddress: params.ipAddress,
+									},
+									{countTowardUserBan},
+								),
 							)
 						: Effect.void,
 				),
 				Effect.tapError((cause: unknown) =>
 					_logOnFailure
 						? ignoreLoggingFailure(
-								logFailedActivity({error: cause, label, ipAddress: params.ipAddress}),
+								logFailedActivity({
+									error: cause,
+									label,
+									ipAddress: params.ipAddress,
+									countTowardUserBan,
+								}),
 							)
 						: Effect.void,
 				),
@@ -103,6 +120,7 @@ export function createOpsFn<Params, A extends object, E, R>({
 									label,
 									ipAddress: params.ipAddress,
 									weight: 0,
+									countTowardUserBan,
 								}),
 							)
 						: Effect.void,

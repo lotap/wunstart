@@ -1,4 +1,4 @@
-import {and, desc, eq, getColumns, gte, sql} from 'drizzle-orm'
+import {eq, getColumns, sql} from 'drizzle-orm'
 
 import {createPreparedQuery, createQueryFn} from '#/db/helpers/query-fns.ts'
 import {EXCESSIVE_ACTIVITIES_THRESHOLD} from '#/db/models/activities/consts.ts'
@@ -34,7 +34,7 @@ export const insert = createPreparedQuery({
 				anonsArchiveId: sql.placeholder('anonsArchiveId'),
 				activityIds: sql.placeholder('activityIds'),
 				activitiesArchiveIds: sql.placeholder('activitiesArchiveIds'),
-				expiresAt: sql`now() + ${sql.placeholder('penaltyInterval')}::interval`,
+				expiresAt: sql`now() + make_interval(secs => ${sql.placeholder('penaltySeconds')}::double precision)`,
 			})
 			.returning({id})
 			.prepare(`${labelPrefix}_insert`),
@@ -54,11 +54,11 @@ export const insertOrMergeMany = createQueryFn({
 			.insert(activeTable)
 			.values(
 				inputs.map((input) => {
-					const {penaltyInterval, ...rest} = input
+					const {penaltySeconds, ...rest} = input
 
 					return {
 						...rest,
-						expiresAt: sql`now() + ${penaltyInterval}::interval`,
+						expiresAt: sql`now() + make_interval(secs => ${penaltySeconds}::double precision)`,
 					}
 				}),
 			)
@@ -105,25 +105,6 @@ export const select = createPreparedQuery({
 			.prepare(`${labelPrefix}_select`),
 })
 
-/** Latest live USER-scope ban; a restore withholds the session while it runs. */
-export const selectActiveByUser = createPreparedQuery({
-	vSchema: V.ByUser,
-	stmtFn: (qx) =>
-		qx
-			.select({expiresAt: sql<Date>`${activeTable.expiresAt}`})
-			.from(activeTable)
-			.where(
-				and(
-					eq(activeTable.scope, 'USER'),
-					eq(activeTable.userId, sql.placeholder('userId')),
-					gte(activeTable.expiresAt, sql`now()`),
-				),
-			)
-			.orderBy(desc(activeTable.expiresAt))
-			.limit(1)
-			.prepare(`${labelPrefix}_select_active_by_user`),
-})
-
 /// UPDATE ///
 
 /**
@@ -131,7 +112,7 @@ export const selectActiveByUser = createPreparedQuery({
  * its current stored total, so SQL calculates it while updating the row. Doing
  * this in TypeScript would require reading the totals first, leaving room for
  * another request to change them before the write. Keep this formula in sync
- * with calculatePenaltyTime. A zero weight records the activity without
+ * with calculatePenaltySeconds. A zero weight records the activity without
  * extending the ban; an update never shortens an existing expiry.
  */
 export const extendMany = createPreparedQuery({

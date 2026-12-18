@@ -11,14 +11,19 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {extractPgCode, extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
-import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
+import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
+import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
-import {ANON_SESSION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {
+	ANON_SESSION_EXPIRED_MESSAGE,
+	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {
 	extractErrorProps,
 	allowRatePerWindow,
@@ -121,17 +126,16 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 			})
 	}
 
-	/** Rate-limit check against ip address & id */
+	/** Rate-limit check against IP, Anon, and credential churn; USER bans never gate auth sends. */
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
 		ipAddress,
 		anonId: registeredAnonId,
 		failedCredential: email,
-		userId,
 	})
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
@@ -161,6 +165,22 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 			failureCause: 'MISSING_EMAIL',
 			message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
 		})
+
+	/**
+	 * Signed-in sends use the account attempt allowance (before hashing/sending)
+	 * instead of USER ban weight; unauthenticated sends keep the IP/Anon/credential
+	 * ban path and per-code reset cooldown unchanged.
+	 */
+	if (userId) {
+		const accountAttempt = yield* enforceAccountAuthAttemptAllowance({userId})
+
+		if (!accountAttempt.allowed)
+			return yield* authAttemptAllowanceFailure({
+				message: AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+				meta: {scope: 'ACCOUNT'},
+				userId,
+			})
+	}
 
 	/** Generate a uniform 6-digit verification code. */
 	const code = generateNumericCode(6)
@@ -339,13 +359,10 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		return {
 			...data,
 			/**
-			 * `PASSCODE_SENDS_PER_WINDOW` sends per activity window per network and
-			 * identity, enforced by the ban pipeline: the next pre-check denies and
-			 * creates the bans. An Anon send weighs on IP + Anon; a session send
-			 * weighs on IP + User, so a shared NAT can lose sign-in and refresh, and
-			 * the account can lose refresh until the ban lifts. The per-network middleware
-			 * is burst defense; this durable cap is the only per-account email-send
-			 * bound.
+			 * `PASSCODE_SENDS_PER_WINDOW` sends per activity window per network/identity
+			 * still feed IP/Anon ban weight. Auth logging excludes USER scope, so a
+			 * signed-in send weighs on IP only; the ACCOUNT attempt allowance above is
+			 * the per-account email-send bound and is checked before hashing/sending.
 			 */
 			logging: {anonId: registeredAnonId, weight: allowRatePerWindow(PASSCODE_SENDS_PER_WINDOW)},
 		}

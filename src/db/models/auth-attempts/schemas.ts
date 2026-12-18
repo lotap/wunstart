@@ -5,11 +5,11 @@ import {TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 export const tableName = 'auth_attempts'
 
 /**
- * What an auth attempt row's target identifies: the client network or the credential the
- * presentation claimed. A closed set by construction — a new dimension is a new
- * keying decision, not a value to append
+ * What an auth attempt row's target identifies: the client network, the credential the
+ * presentation claimed, or the signed-in account presenting a credential. A closed set by
+ * construction — a new dimension is a new keying decision, not a value to append
  */
-export const attemptScopes = pgEnum('attempt_scopes', ['CREDENTIAL', 'NETWORK'])
+export const attemptScopes = pgEnum('attempt_scopes', ['CREDENTIAL', 'NETWORK', 'ACCOUNT'])
 
 /**
  * Fixed-window auth attempt rows, upserted before any hashing.
@@ -24,8 +24,8 @@ export const activeTable = snakeCase.table(
 	{
 		scope: attemptScopes().notNull(),
 		/**
-		 * The network CIDR, or the email the presentation claimed — lowercased by the
-		 * email validator on decode, since the column has no such constraint
+		 * The network CIDR, the email the presentation claimed (lowercased by the
+		 * email validator on decode), or the signed-in user id for ACCOUNT
 		 */
 		target: text().notNull(),
 		windowStart: timestamp(TIMESTAMPTZ_CONFIG).notNull().defaultNow(),

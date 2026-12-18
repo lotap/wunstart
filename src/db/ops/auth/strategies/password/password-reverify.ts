@@ -1,16 +1,19 @@
-import {DateTime, Effect} from 'effect'
+import {Cause, DateTime, Effect} from 'effect'
 
 import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
-import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
+import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
+import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
+import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
@@ -51,15 +54,14 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 	/** The live refresh session is the only session this device may extend */
 	const session = yield* verifyLiveSession({refreshToken, userId})
 
-	/** Before processing, check if the ip address or user should be ratelimited */
+	/** Before processing, check the request network/abuse bans; USER bans never gate reverify. */
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
 		ipAddress,
-		userId,
 	})
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			userId,
 		})
 
@@ -82,6 +84,16 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 			message: PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE,
 		})
 
+	/** Bound account credential presentations before hashing; USER weight is never charged. */
+	const accountAttempt = yield* enforceAccountAuthAttemptAllowance({userId})
+
+	if (!accountAttempt.allowed)
+		return yield* authAttemptAllowanceFailure({
+			message: AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+			meta: {scope: 'ACCOUNT'},
+			userId,
+		})
+
 	/** Wrap in Effect.gen to provide the Hashing service to the internal Effects */
 	return yield* Effect.gen(function* () {
 		/** Verify the password against the stored hash */
@@ -98,7 +110,9 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 		/** Best-effort: a rehash failure must not block the mint below */
 		if (needsRehash(passwordHash)) {
 			yield* rehashPassword({userId, password, passwordHash}).pipe(
-				Effect.catchCause(() => Effect.logWarning('Failed to rehash the password after reverify')),
+				Effect.catchCause((cause) =>
+					Effect.logWarning('Failed to rehash the password after reverify', Cause.pretty(cause)),
+				),
 			)
 		}
 

@@ -21,7 +21,3 @@ export function calculatePenaltySeconds(totalWeight: bigint | null) {
 
 	return Math.min(quantity * PENALTY_INTERVAL_INITIAL_SECONDS, PENALTY_INTERVAL_MAX_SECONDS)
 }
-
-export function calculatePenaltyTime(totalWeight: bigint | null) {
-	return `${calculatePenaltySeconds(totalWeight)} seconds`
-}

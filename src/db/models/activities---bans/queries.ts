@@ -10,6 +10,7 @@ import {
 import {activeTable as activities} from '#/db/models/activities/schemas.ts'
 import {activeTable as bans, archiveTable as bansArchive} from '#/db/models/bans/schemas.ts'
 
+import {activeTable as activityScopes} from './schemas.ts'
 import * as V from './validations.ts'
 
 type Source = 'active_bans' | 'excessive_activities'
@@ -25,6 +26,28 @@ const {
 	usersArchiveId: activityUsersArchiveId,
 	weight: activityWeight,
 } = getColumns(activities)
+
+/** Canonical subject scope for each ban scope; archived twins share the active subject scope. */
+const attributedScopeForBanScope: Record<V.BanScope, V.AttributedBanScope> = {
+	IP_ADDRESS: 'IP_ADDRESS',
+	FAILED_CREDENTIAL: 'FAILED_CREDENTIAL',
+	ANON: 'ANON',
+	ARCHIVED_ANON: 'ANON',
+	USER: 'USER',
+	ARCHIVED_USER: 'USER',
+}
+
+/** True when the activity has an attribution row for the canonical scope. */
+const attributedTo = (scope: V.AttributedBanScope) =>
+	sql<boolean>`exists (select 1 from ${activityScopes} where ${activityScopes.activityId} = ${activities.id} and ${activityScopes.scope} = ${scope}::attributed_ban_scopes)`
+
+/// INSERT ///
+
+/** Records which canonical scopes an activity's weight counts toward. */
+export const insertActivityBanScopes = createQueryFn({
+	vSchema: V.InsertManyActivityBanScopes,
+	query: (qx, rows) => qx.insert(activityScopes).values(rows.map((row) => ({...row}))),
+})
 
 const {
 	id: banId,
@@ -94,6 +117,7 @@ const excessiveArm = (
 				withinWindow,
 				isNotNull(targetColumn),
 				eq(targetColumn, sql.placeholder(placeholderName)),
+				attributedTo(attributedScopeForBanScope[scope]),
 			),
 		)
 		.groupBy(targetColumn)
@@ -133,6 +157,65 @@ const bansArm = (qx: QueryExecutor, targetColumn: PgColumn, placeholderName: str
 		)
 
 /**
+ * One active-activity arm for a caller-supplied lookback. It aggregates the
+ * subject's own attributed weight over that span without applying a threshold
+ * or the ban window; the caller owns both choices.
+ */
+const activityWeightLookbackArm = (
+	qx: QueryExecutor,
+	scope: V.BanScope,
+	targetColumn: PgColumn,
+	placeholderName: string,
+) =>
+	qx
+		.select({
+			scope: sql<V.BanScope>`${scope}::ban_scopes`.as('scope'),
+			totalWeight: sql<bigint>`sum(${activityWeight})`.as('total_weight'),
+		})
+		.from(activities)
+		.where(
+			and(
+				gte(
+					activityTimestamp,
+					sql`now() - (${sql.placeholder('lookbackMs')}::double precision * interval '1 millisecond')`,
+				),
+				isNotNull(targetColumn),
+				eq(targetColumn, sql.placeholder(placeholderName)),
+				attributedTo(attributedScopeForBanScope[scope]),
+			),
+		)
+		.groupBy(targetColumn)
+
+/**
+ * Returns attributed activity weight in the active `activities` table over a
+ * caller-supplied lookback from the database clock, independently per subject.
+ * Archived activities are intentionally excluded: archives are inactive data,
+ * not a reputation store. No threshold or fixed window is applied here.
+ */
+export const selectActivityWeightsByTargetsForLookback = createPreparedQuery({
+	vSchema: V.ByManyActivityTargetsLookback,
+	stmtFn: (qx) =>
+		activityWeightLookbackArm(qx, 'IP_ADDRESS', activityIpNetwork, 'ipNetwork')
+			.unionAll(activityWeightLookbackArm(qx, 'USER', activityUserId, 'userId'))
+			.unionAll(activityWeightLookbackArm(qx, 'ANON', activityAnonId, 'anonId'))
+			.unionAll(
+				activityWeightLookbackArm(
+					qx,
+					'FAILED_CREDENTIAL',
+					activityFailedCredential,
+					'failedCredential',
+				),
+			)
+			.unionAll(
+				activityWeightLookbackArm(qx, 'ARCHIVED_USER', activityUsersArchiveId, 'usersArchiveId'),
+			)
+			.unionAll(
+				activityWeightLookbackArm(qx, 'ARCHIVED_ANON', activityAnonsArchiveId, 'anonsArchiveId'),
+			)
+			.prepare('activity_weights_by_targets_for_lookback_select'),
+})
+
+/**
  * The ban pre-check behind every logged activity and credential sign-in flow:
  * returns the subject's current bans and any scope whose windowed activity
  * weight has crossed the threshold.
@@ -145,8 +228,8 @@ const bansArm = (qx: QueryExecutor, targetColumn: PgColumn, placeholderName: str
  * returned. Nobody consumes them here, and new bans fetch their ids via
  * {@link selectActivityIdsByTarget} on the rare threshold-crossing path.
  */
-export const selectCurrentAndExcessiveByTargets = createPreparedQuery({
-	vSchema: V.ByManyTargets,
+export const selectCurrentBansAndExcessiveActivitiesByTargets = createPreparedQuery({
+	vSchema: V.ByManyActivityTargets,
 	stmtFn: (qx) =>
 		bansArm(qx, banIpNetwork, 'ipNetwork')
 			.unionAll(bansArm(qx, banUserId, 'userId'))
@@ -197,7 +280,7 @@ export const selectCurrentAndExcessiveByTargets = createPreparedQuery({
  * unused placeholders. Non-prepared is fine for a rare-path query
  */
 export const selectActivityIdsByTarget = createQueryFn({
-	vSchema: V.BySingleTarget,
+	vSchema: V.BySingleActivityTarget,
 	query: (qx, targets) => {
 		const targetColumns = {
 			ipNetwork: activityIpNetwork,
@@ -208,6 +291,15 @@ export const selectActivityIdsByTarget = createQueryFn({
 			anonsArchiveId: activityAnonsArchiveId,
 		} satisfies Record<string, PgColumn>
 
+		const targetScopes = {
+			ipNetwork: 'IP_ADDRESS',
+			failedCredential: 'FAILED_CREDENTIAL',
+			userId: 'USER',
+			anonId: 'ANON',
+			usersArchiveId: 'ARCHIVED_USER',
+			anonsArchiveId: 'ARCHIVED_ANON',
+		} satisfies Record<keyof typeof targetColumns, V.BanScope>
+
 		/**
 		 * Runtime null check (not a type-level one): callers pass nulls for every
 		 * non-chosen scope regardless of what the decoded types claim
@@ -216,8 +308,15 @@ export const selectActivityIdsByTarget = createQueryFn({
 			.filter((entry): entry is [keyof typeof targetColumns, string | bigint] => entry[1] != null)
 			.flatMap(([name, value]) => {
 				const column = targetColumns[name]
+				const scope = targetScopes[name]
 
-				return [and(isNotNull(column), eq(column, value))]
+				return [
+					and(
+						isNotNull(column),
+						eq(column, value),
+						attributedTo(attributedScopeForBanScope[scope]),
+					),
+				]
 			})
 
 		return qx
@@ -307,7 +406,7 @@ const selectMatchedBansArchiveCTE = (qx: QueryExecutor) => {
  * applies each matched ban's removals and additions in one update.
  */
 export const updateBansForArchivedActivities = createPreparedQuery({
-	vSchema: V.UpdateBansForArchivedActivities,
+	vSchema: V.ByActivityAndArchiveIds,
 	stmtFn: (qx) => {
 		const pairs = selectPairedIdsCTE(qx)
 		const matched = selectMatchedBansCTE(qx)
@@ -335,8 +434,8 @@ export const updateBansForArchivedActivities = createPreparedQuery({
  * archived bans (such as a ban merged away by a User restore) so their audit
  * references stay valid when retention archives the activities they mention.
  */
-export const updateBansArchiveForArchivedActivities = createPreparedQuery({
-	vSchema: V.UpdateBansForArchivedActivities,
+export const archiveUpdateBansForArchivedActivities = createPreparedQuery({
+	vSchema: V.ByActivityAndArchiveIds,
 	stmtFn: (qx) => {
 		const pairs = selectPairedIdsCTE(qx)
 		const matched = selectMatchedBansArchiveCTE(qx)

@@ -106,8 +106,7 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 			 * A nonce check failure cannot archive anything: the access token already
 			 * bound the caller to this user, and the stale generation is reachable
 			 * from ordinary rotation or theft. Keep the strict error, but charge no
-			 * ban weight — this action exists to recover from theft, and a USER ban
-			 * would refuse the refresh it needs.
+			 * ban weight — this action exists to recover from theft.
 			 */
 			rateAllowance: Infinity,
 			userId,

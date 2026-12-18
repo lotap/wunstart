@@ -10,7 +10,6 @@ import {
 	enforceAuthAttemptAllowance,
 	skipsCredentialAttempt,
 } from '#/db/ops/auth/_attempt-allowance.ts'
-import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {DUMMY_ARGON2_HASH, verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
@@ -22,6 +21,7 @@ import {createSession} from '#/db/ops/auth/sessions/_create-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
@@ -84,7 +84,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 			.length
 	)
 		return yield* rateLimitFailure({
-			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
@@ -107,7 +107,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		!skipsCredentialAttempt({user, ipAddress})
 	)
 		return yield* rateLimitFailure({
-			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,

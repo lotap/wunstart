@@ -16,7 +16,7 @@ import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
-import {formatBanRetryWait} from '#/db/ops/ban-retry-wait.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure, type OpsFailureFields} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {EmailChangeRecoveryCredentials} from '#/isomorphic/validations/auth.ts'
@@ -64,7 +64,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,

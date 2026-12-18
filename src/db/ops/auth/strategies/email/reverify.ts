@@ -4,13 +4,18 @@ import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
-import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
+import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
+import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
-import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {
+	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+	GENERIC_AUTH_FAILURE_MESSAGE,
+} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
@@ -50,15 +55,14 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 	/** The live refresh session is the only session this device may extend */
 	const session = yield* verifyLiveSession({refreshToken, userId})
 
-	/** Before processing, check if the ip address or user should be ratelimited */
+	/** Before processing, check the request network/abuse bans; USER bans never gate reverify. */
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
 		ipAddress,
-		userId,
 	})
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			userId,
 		})
 
@@ -72,6 +76,16 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 		})
 
 	const {email: userEmail, sessionGeneration} = user
+
+	/** Bound account credential presentations before hashing; USER weight is never charged. */
+	const accountAttempt = yield* enforceAccountAuthAttemptAllowance({userId})
+
+	if (!accountAttempt.allowed)
+		return yield* authAttemptAllowanceFailure({
+			message: AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+			meta: {scope: 'ACCOUNT'},
+			userId,
+		})
 
 	/**
 	 * Verify the passcode outside any transaction. The attempt is reserved before the

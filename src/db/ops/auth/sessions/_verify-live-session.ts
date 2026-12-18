@@ -50,7 +50,7 @@ export const verifyLiveSession = Effect.fn('verifyLiveSession')(function* ({
 	 * attributed, but charge no ban weight. A device lands here by using the
 	 * product after a remote sign-out-all or a password change on another
 	 * device; the mutation is rejected either way, and three retries must not
-	 * create a USER ban that blocks the user's own refresh and sign-in.
+	 * charge ban weight.
 	 */
 	if (resolved.status === 'missing')
 		return yield* deadSessionFailure({

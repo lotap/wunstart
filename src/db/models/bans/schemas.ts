@@ -48,7 +48,7 @@ export const activeTable = createActiveTable(
 		index().on(table.expiresAt),
 		/**
 		 * Containment joins (@> ARRAY[id]) scan this array on both twins. See
-		 * updateBansForArchivedActivities and updateBansArchiveForArchivedActivities
+		 * updateBansForArchivedActivities and archiveUpdateBansForArchivedActivities
 		 */
 		index().using('gin', table.activityIds),
 		/**

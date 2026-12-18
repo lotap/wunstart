@@ -5,7 +5,6 @@ import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
-import {formatBanRetryWait} from '#/db/ops/auth/_ban-retry-wait.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
@@ -23,6 +22,7 @@ import {
 import {GRACE_REPLAY_FAILURES} from '#/db/ops/auth/tokens/grace-token-policies.ts'
 import {REFRESH_TOKEN_FAILURES} from '#/db/ops/auth/tokens/refresh-token-policies.ts'
 import {authTokenFailure} from '#/db/ops/auth/tokens/token-error.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
@@ -511,10 +511,9 @@ const _refresh = Effect.fn('refresh')(function* ({
 	const {generation, nonce, session} = resolved
 	const tokenData: RefreshTokenPayloadCustomClaims = {generation, nonce, sessionId: session.id}
 
-	/** Before processing, check if the ip address should be ratelimited */
+	/** Before processing, check the request network only; USER bans are product-action restrictions. */
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
 		ipAddress,
-		userId: session.userId,
 	})
 
 	/**
@@ -525,7 +524,7 @@ const _refresh = Effect.fn('refresh')(function* ({
 	 */
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			userId: session.userId,
 		})
 

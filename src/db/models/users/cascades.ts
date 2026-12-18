@@ -190,10 +190,14 @@ export const restore = createRestoreFn<
 				 */
 				yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
 			} else if (archivedUserBan) {
-				/** Convert the ban earned while the account was removed. */
+				/** Convert the ban earned while the account was removed to the live USER scope. */
 				yield* tx
 					.update(bans)
-					.set({scope: 'USER', userId: archived.id, usersArchiveId: null})
+					.set({
+						scope: 'USER',
+						userId: archived.id,
+						usersArchiveId: null,
+					})
 					.where(eq(bans.id, archivedUserBan.id))
 			} else if (existingUserBan) {
 				/** Restore the pre-removal ban to the live user. */

@@ -17,12 +17,9 @@
  */
 export const GENERIC_AUTH_FAILURE_MESSAGE = 'Something went wrong. Please try again.'
 
-/** The durable auth attempt allowance denied an unauthenticated credential presentation. */
+/** The durable auth attempt allowance denied a credential presentation or account send. */
 export const AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE =
 	'Too many attempts. Give it a few minutes and try again.'
-
-/** A credential-only ban refusal; no cross-address wait is disclosed. */
-export const BAN_RETRY_GENERIC_MESSAGE = 'Too many attempts. Try again later.'
 
 /** The sudo lease behind a protected action has lapsed. */
 export const VERIFICATION_EXPIRED_MESSAGE =

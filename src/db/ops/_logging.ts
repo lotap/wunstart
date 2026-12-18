@@ -4,7 +4,11 @@ import {Cause, Effect, Exit, Option, Ref, Schema} from 'effect'
 import {ipNetwork} from '#/db/helpers/ip-network.ts'
 import {DB} from '#/db/index.ts'
 import * as activitiesBansQueries from '#/db/models/activities---bans/queries.ts'
-import {type BanScope, ByManyTargets} from '#/db/models/activities---bans/validations.ts'
+import {
+	type AttributedBanScope,
+	type BanScope,
+	ByManyActivityTargets,
+} from '#/db/models/activities---bans/validations.ts'
 import {ACTIVITIES_BASELINE_WEIGHT} from '#/db/models/activities/consts.ts'
 import * as activitiesQueries from '#/db/models/activities/queries.ts'
 import type {InsertPayload as ActivitiesInsert} from '#/db/models/activities/validations.ts'
@@ -20,8 +24,10 @@ import {
 
 import {extractPgError, extractPgErrorMessage} from './_extract-pg-error.ts'
 import {retryTransientDb} from './_retry.ts'
-import {calculatePenaltyTime} from './auth/_calc-penalty-time.ts'
+import {AuthAttemptAllowanceError} from './auth-attempt-allowance-error.ts'
+import {calculatePenaltySeconds} from './bans/penalty-time.ts'
 import {extractErrorProps, isOpsError} from './ops-error.ts'
+import {RateLimitError} from './rate-limit-error.ts'
 
 /**
  * The activities anonId/userId columns are FKs to the active anons/users tables,
@@ -29,49 +35,75 @@ import {extractErrorProps, isOpsError} from './ops-error.ts'
  * runs only after a constraint failure proves a target may have moved: a live
  * entity keeps its id; a retired one is re-pointed to its archive id so the
  * ARCHIVED_* ban scopes still apply; an unknown id populates neither column.
+ * Attribution is derived after resolution, so moved targets lose no scope row
+ * and absent targets gain none.
  */
-const resolveActivityEntities = Effect.fn('resolveActivityEntities')(
-	(input: (typeof ActivitiesInsert)['Encoded']) =>
-		Effect.gen(function* () {
-			const {anonId, anonsArchiveId, userId, usersArchiveId} = input
+const resolveActivityEntities = Effect.fn('resolveActivityEntities')(function* (
+	input: ActivityInsertInput,
+) {
+	const {anonId, anonsArchiveId, userId, usersArchiveId} = input
 
-			const data = {anonId, anonsArchiveId, userId, usersArchiveId}
+	const data = {anonId, anonsArchiveId, userId, usersArchiveId}
 
-			if (anonId && !anonsArchiveId) {
-				const [active] = yield* anonsQueries.select({id: anonId})
+	if (anonId && !anonsArchiveId) {
+		const [active] = yield* anonsQueries.select({id: anonId})
 
-				if (active) {
-					data.anonsArchiveId = null
-				} else {
-					const [archived] = yield* anonsQueries.archiveSelectByActiveId({id: anonId})
-					data.anonId = null
-					data.anonsArchiveId = archived?.archiveId ?? null
-				}
-			}
+		if (active) {
+			data.anonsArchiveId = null
+		} else {
+			const [archived] = yield* anonsQueries.archiveSelectByActiveId({id: anonId})
+			data.anonId = null
+			data.anonsArchiveId = archived?.archiveId ?? null
+		}
+	}
 
-			if (userId && !usersArchiveId) {
-				const [active] = yield* usersQueries.select({id: userId})
+	if (userId && !usersArchiveId) {
+		const [active] = yield* usersQueries.select({id: userId})
 
-				if (active) {
-					data.usersArchiveId = null
-				} else {
-					const [archived] = yield* usersQueries.archiveSelectByActiveId({id: userId})
-					data.userId = null
-					data.usersArchiveId = archived?.archiveId ?? null
-				}
-			}
+		if (active) {
+			data.usersArchiveId = null
+		} else {
+			const [archived] = yield* usersQueries.archiveSelectByActiveId({id: userId})
+			data.userId = null
+			data.usersArchiveId = archived?.archiveId ?? null
+		}
+	}
 
-			return data
-		}),
-)
+	return data
+})
+
+/**
+ * Ban scopes this activity's weight counts toward: IP always, credential and
+ * Anon when their targets are present, and User only when opted in with a
+ * User target.
+ */
+const getApplicableBanScopes = (
+	input: ActivityInsertInput,
+	countTowardUserBan: boolean,
+): AttributedBanScope[] => {
+	const scopes: AttributedBanScope[] = ['IP_ADDRESS']
+
+	if (input.failedCredential != null) scopes.push('FAILED_CREDENTIAL')
+
+	if (input.anonId != null || input.anonsArchiveId != null) scopes.push('ANON')
+
+	if (countTowardUserBan && (input.userId != null || input.usersArchiveId != null))
+		scopes.push('USER')
+
+	return scopes
+}
+
+type ActivityInsertInput = (typeof ActivitiesInsert)['Encoded']
 
 type CurrentBansAndExcessiveActivitiesRow = CurrentBansAndExcessiveActivitiesRows[number]
 
 /**
- * Builds a ban insert from a threshold row. The refusal that creates the ban is
- * not added to the seed; it is the response to the window, not part of it.
- * `totalWeight` is already the schema’s bigint, so penalty math and storage stay
- * in bigint without a string round-trip.
+ * Builds a ban insert from a threshold row. For a denial refusal the prefetched
+ * snapshot's totalWeight excludes the refusal on purpose, matching
+ * formatBanCooldownMessage's prediction; any other logged activity passes the seed
+ * with the just-inserted weight accounted for. `totalWeight` is already the
+ * schema’s bigint, so penalty math and storage stay in bigint without a string
+ * round-trip.
  */
 const toBanInsert = ({
 	scope,
@@ -90,7 +122,7 @@ const toBanInsert = ({
 	anonId,
 	usersArchiveId,
 	anonsArchiveId,
-	penaltyInterval: calculatePenaltyTime(totalWeight),
+	penaltySeconds: calculatePenaltySeconds(totalWeight),
 	totalWeight,
 })
 
@@ -103,7 +135,7 @@ const toTargetInput = ({
 	anonId,
 	usersArchiveId,
 	anonsArchiveId,
-}: CurrentBansAndExcessiveActivitiesRow): (typeof ByManyTargets)['Encoded'] => ({
+}: CurrentBansAndExcessiveActivitiesRow): (typeof ByManyActivityTargets)['Encoded'] => ({
 	/** Absent targets are undefined; ipNetwork must be null because the query binds it. */
 	ipNetwork: scope === 'IP_ADDRESS' ? (targetIpNetwork ?? null) : null,
 	failedCredential: scope === 'FAILED_CREDENTIAL' ? (failedCredential ?? undefined) : undefined,
@@ -116,205 +148,242 @@ const toTargetInput = ({
 /**
  * Records an activity and applies its ban consequences atomically, reusing a
  * pre-check snapshot when the caller provided one.
+ *
+ * A prefetched snapshot predates this activity. A non-denial seed below adds
+ * the just-inserted weight; a denial refusal's weight is intentionally omitted
+ * (`includeActivityWeightInPrefetchedSeed: false`) so the new-ban duration
+ * matches formatBanCooldownMessage's prediction.
  */
-const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(
-	(input: (typeof ActivitiesInsert)['Encoded']) =>
-		Effect.gen(function* () {
-			const db = yield* DB
+const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function* (
+	input: ActivityInsertInput,
+	{
+		includeActivityWeightInPrefetchedSeed,
+		countTowardUserBan,
+	}: {includeActivityWeightInPrefetchedSeed: boolean; countTowardUserBan: boolean},
+) {
+	const db = yield* DB
 
-			// Rows stashed by checkCurrentBansAndExcessiveActivities, or null when the
-			// caller ran no pre-check and the union below must run fresh.
-			const prefetchedCurrentBansAndExcessiveActivities: CurrentBansAndExcessiveActivitiesCtx =
-				yield* Effect.serviceOption(CurrentBansAndExcessiveActivities).pipe(
-					Effect.flatMap(
-						Option.match({
-							onNone: () => Effect.succeed<CurrentBansAndExcessiveActivitiesCtx>(null),
-							onSome: (prefetchedRowsRef) => Ref.getAndSet(prefetchedRowsRef, null),
-						}),
-					),
+	// Rows stashed by checkCurrentBansAndExcessiveActivities, or null when the
+	// caller ran no pre-check and the union below must run fresh.
+	const prefetchedRows: CurrentBansAndExcessiveActivitiesCtx = yield* Effect.serviceOption(
+		CurrentBansAndExcessiveActivities,
+	).pipe(
+		Effect.flatMap(
+			Option.match({
+				onNone: () => Effect.succeed<CurrentBansAndExcessiveActivitiesCtx>(null),
+				onSome: (prefetchedRowsRef) => Ref.getAndSet(prefetchedRowsRef, null),
+			}),
+		),
+	)
+
+	const attempt = (resolvedInput: ActivityInsertInput) =>
+		db.transaction((tx) =>
+			Effect.gen(function* () {
+				/** The one derived key: the row and every ban from it share it */
+				const activityIpNetwork = ipNetwork(resolvedInput.ipAddress)
+				const applicableBanScopes = getApplicableBanScopes(resolvedInput, countTowardUserBan)
+
+				const [rowData] = yield* activitiesQueries.insert(
+					{...resolvedInput, ipNetwork: activityIpNetwork},
+					tx,
 				)
 
-			const attempt = (resolvedInput: (typeof ActivitiesInsert)['Encoded']) =>
-				db.transaction((tx) =>
-					Effect.gen(function* () {
-						/** The one derived key: the row and every ban from it share it */
-						const activityIpNetwork = ipNetwork(resolvedInput.ipAddress)
+				// should be unreachable, drizzle throws on failed insert but it makes the linter happy
+				if (!rowData) return yield* Effect.die(new Error('Problem inserting activity'))
 
-						const [rowData] = yield* activitiesQueries.insert(
-							{...resolvedInput, ipNetwork: activityIpNetwork},
-							tx,
-						)
+				const {id: activityId, weight} = rowData
+				const weightDelta = BigInt(weight)
 
-						// should be unreachable, drizzle throws on failed insert but it makes the linter happy
-						if (!rowData) return yield* Effect.die(new Error('Problem inserting activity'))
-
-						const {id: activityId, weight} = rowData
-						const weightDelta = BigInt(weight)
-
-						const {failedCredential, userId, anonId, anonsArchiveId, usersArchiveId} = resolvedInput
-
-						const currentBansAndExcessiveActivities =
-							prefetchedCurrentBansAndExcessiveActivities ??
-							(yield* activitiesBansQueries.selectCurrentAndExcessiveByTargets(
-								{
-									ipNetwork: activityIpNetwork,
-									failedCredential,
-									userId,
-									anonId,
-									anonsArchiveId,
-									usersArchiveId,
-								},
-								tx,
-							))
-
-						const extendableBanIds: string[] = []
-
-						const existingBansScopes = new Set<BanScope>()
-
-						/**
-						 * An activity may only extend bans of its own scope. The lookup
-						 * above intentionally matches more bans than that. Sign-ins inspect
-						 * credential scope even though denials never carry failedCredential,
-						 * so each match gets this check.
-						 *
-						 * This prevents denied requests from compounding an
-						 * unrelated ban's penalty indefinitely
-						 */
-						const implicatesScope = {
-							IP_ADDRESS: Boolean(activityIpNetwork),
-							USER: Boolean(userId),
-							ANON: Boolean(anonId),
-							FAILED_CREDENTIAL: Boolean(failedCredential),
-							ARCHIVED_USER: Boolean(usersArchiveId),
-							ARCHIVED_ANON: Boolean(anonsArchiveId),
-						} satisfies Record<BanScope, boolean>
-
-						for (const {id, scope, source} of currentBansAndExcessiveActivities) {
-							// active_bans should always have an id, the extra check prevents typescript errors
-							if (source === 'active_bans' && id !== null) {
-								existingBansScopes.add(scope)
-
-								if (!implicatesScope[scope]) continue
-
-								extendableBanIds.push(id)
-							}
-						}
-
-						/**
-						 * One bundled statement extends every implicated ban.
-						 *
-						 * With prefetched rows this works from a pre-op snapshot: a ban
-						 * created after it was taken is missed this attempt and extended
-						 * by the next logged activity, and a ban that expired in between
-						 * is never resurrected because extendMany filters expired ids.
-						 * Racing extensions converge either way, since extendMany keeps
-						 * the larger penalty via GREATEST.
-						 */
-						const extendBansEffect = extendableBanIds.length
-							? bansQueries.extendMany({ids: extendableBanIds, activityId, weightDelta}, tx)
-							: undefined
-
-						const newBans = currentBansAndExcessiveActivities.filter(
-							({source, scope}) =>
-								source === 'excessive_activities' && !existingBansScopes.has(scope),
-						)
-
-						/**
-						 * New bans need their window's activity ids as audit references; the
-						 * pre-check no longer ships id arrays (they can grow unbounded under
-						 * repeated denials), so they are fetched here, once per new ban, on
-						 * the rare threshold-crossing path only. The aggregate necessarily
-						 * includes the activity just inserted: it matches the same window and
-						 * target inside this transaction's snapshot
-						 *
-						 * A threshold crossing caused by this activity alone surfaces one
-						 * attempt later than with a fresh check: the next request's
-						 * pre-check sees it and rejects there
-						 */
-						const bansInsertEffect = newBans.length
-							? Effect.forEach(newBans, (ban) =>
-									Effect.gen(function* () {
-										const [ids] = yield* activitiesBansQueries.selectActivityIdsByTarget(
-											toTargetInput(ban),
-											tx,
-										)
-
-										return {
-											...toBanInsert(ban),
-											activityIds: ids?.activityIds ?? [],
-										}
-									}),
-								).pipe(
-									Effect.flatMap((payloads) =>
-										bansQueries.insertOrMergeMany(
-											/**
-											 * SAFETY: the row's scope is a plain enum, not a discriminant, so TS
-											 * cannot see which Insert variant each payload matches; the schema
-											 * decodes it at runtime (same VSchema-narrowing limitation as query-fns.ts)
-											 */
-											payloads as (typeof BansInsertMany)['Encoded'],
-											tx,
-										),
-									),
-								)
-							: undefined
-
-						yield* Effect.all(
-							[extendBansEffect, bansInsertEffect].filter((effect) => effect !== undefined),
-						)
-
-						return rowData
-					}),
+				yield* activitiesBansQueries.insertActivityBanScopes(
+					applicableBanScopes.map((scope) => ({activityId, scope})),
+					tx,
 				)
 
-			/**
-			 * A concurrent retirement can archive the anon or user between op execution
-			 * and the insert, violating the FK. Only a constraint failure on an input that
-			 * carries entity ids is resolvable: re-check the target rows, and if one
-			 * actually moved, re-run the transaction once against the resolved ids.
-			 * Everything else propagates unchanged.
-			 */
-			return yield* attempt(input).pipe(
-				Effect.catch((error) =>
-					Effect.gen(function* () {
-						if (
-							(input.anonId == null && input.userId == null) ||
-							!Schema.is(EffectDrizzleQueryError)(error) ||
-							extractPgError(error) !== 'ConstraintError'
+				const {failedCredential, userId, anonId, anonsArchiveId, usersArchiveId} = resolvedInput
+
+				/**
+				 * An activity only extends or creates bans for scopes whose weight
+				 * it counts toward: the target must be present and User scope must
+				 * be opted in. The lookup above intentionally matches more bans
+				 * than that. Sign-ins inspect credential scope even though denials
+				 * never carry failedCredential, so each match gets this check.
+				 *
+				 * This prevents denied requests from compounding an unrelated ban's
+				 * penalty indefinitely.
+				 */
+				const countsTowardBanScope = {
+					IP_ADDRESS: true,
+					USER: countTowardUserBan && userId != null,
+					ANON: anonId != null,
+					FAILED_CREDENTIAL: failedCredential != null,
+					ARCHIVED_USER: countTowardUserBan && usersArchiveId != null,
+					ARCHIVED_ANON: anonsArchiveId != null,
+				} satisfies Record<BanScope, boolean>
+
+				const usedPrefetchedSnapshot = prefetchedRows !== null
+
+				/**
+				 * Fresh logging queries only the scopes this activity counts toward:
+				 * auth activity excludes USER, so its fresh path never checks or
+				 * weights USER bans. A prefetched snapshot already covers them.
+				 */
+				const currentBansAndExcessiveActivities =
+					prefetchedRows ??
+					(yield* activitiesBansQueries.selectCurrentBansAndExcessiveActivitiesByTargets(
+						{
+							ipNetwork: activityIpNetwork,
+							failedCredential: failedCredential ?? null,
+							userId: countTowardUserBan ? (userId ?? null) : null,
+							anonId: anonId ?? null,
+							usersArchiveId: countTowardUserBan ? (usersArchiveId ?? null) : null,
+							anonsArchiveId: anonsArchiveId ?? null,
+						},
+						tx,
+					))
+
+				const extendableBanIds: string[] = []
+
+				const existingBansScopes = new Set<BanScope>()
+
+				for (const banRow of currentBansAndExcessiveActivities) {
+					const {id, scope, source} = banRow
+
+					// active_bans should always have an id, the extra check prevents typescript errors
+					if (source === 'active_bans' && id !== null) {
+						existingBansScopes.add(scope)
+
+						if (!countsTowardBanScope[scope]) continue
+
+						extendableBanIds.push(id)
+					}
+				}
+
+				/**
+				 * One bundled statement extends every implicated ban.
+				 *
+				 * With prefetched rows this works from a pre-op snapshot: a ban
+				 * created after it was taken is missed this attempt and extended
+				 * by the next logged activity, and a ban that expired in between
+				 * is never resurrected because extendMany filters expired ids.
+				 * Racing extensions converge either way, since extendMany keeps
+				 * the larger penalty via GREATEST.
+				 */
+				const extendBansEffect = extendableBanIds.length
+					? bansQueries.extendMany({ids: extendableBanIds, activityId, weightDelta}, tx)
+					: undefined
+
+				const newBans = currentBansAndExcessiveActivities.filter(
+					(banRow) =>
+						banRow.source === 'excessive_activities' &&
+						!existingBansScopes.has(banRow.scope) &&
+						countsTowardBanScope[banRow.scope],
+				)
+
+				/**
+				 * New bans need their window's activity ids as audit references; the
+				 * pre-check no longer ships id arrays (they can grow unbounded under
+				 * repeated denials), so they are fetched here, once per new ban, on
+				 * the rare threshold-crossing path only. Each scope fetches its own
+				 * attributed activity, so evidence stays scope-scoped.
+				 *
+				 * A prefetched excessive row predates this activity. A fresh aggregate
+				 * already includes the just-inserted weight; for a prefetched snapshot
+				 * the non-denial seed adds it below so the duration matches the window
+				 * total its activityIds describe. A denial refusal's weight is left out
+				 * on purpose, matching formatBanCooldownMessage's prediction.
+				 *
+				 * A threshold crossing caused by this activity alone still surfaces one
+				 * attempt later on a prefetched path: the snapshot has no excessive row
+				 * for it yet, and the next request's pre-check sees the activity and
+				 * rejects there.
+				 */
+				const bansInsertEffect = newBans.length
+					? Effect.forEach(newBans, (ban) =>
+							Effect.gen(function* () {
+								const totalWeight =
+									usedPrefetchedSnapshot && includeActivityWeightInPrefetchedSeed
+										? ban.totalWeight + weightDelta
+										: ban.totalWeight
+
+								const activityIds =
+									(yield* activitiesBansQueries.selectActivityIdsByTarget(
+										toTargetInput(ban),
+										tx,
+									))[0]?.activityIds ?? []
+
+								return {
+									...toBanInsert({...ban, totalWeight}),
+									activityIds,
+								}
+							}),
+						).pipe(
+							Effect.flatMap((payloads) =>
+								bansQueries.insertOrMergeMany(
+									/**
+									 * SAFETY: the row's scope is a plain enum, not a discriminant, so TS
+									 * cannot see which Insert variant each payload matches; the schema
+									 * decodes it at runtime (same VSchema-narrowing limitation as query-fns.ts)
+									 */
+									payloads as (typeof BansInsertMany)['Encoded'],
+									tx,
+								),
+							),
 						)
-							return yield* error
+					: undefined
 
-						const resolved = yield* resolveActivityEntities(input)
+				yield* Effect.all(
+					[extendBansEffect, bansInsertEffect].filter((effect) => effect !== undefined),
+				)
 
-						/** Targets unchanged, so the constraint failure was not an entity-target race. Propagate */
-						const moved =
-							(resolved.anonId ?? null) !== (input.anonId ?? null) ||
-							(resolved.anonsArchiveId ?? null) !== (input.anonsArchiveId ?? null) ||
-							(resolved.userId ?? null) !== (input.userId ?? null) ||
-							(resolved.usersArchiveId ?? null) !== (input.usersArchiveId ?? null)
+				return rowData
+			}),
+		)
 
-						return moved ? yield* attempt({...input, ...resolved}) : yield* error
-					}),
-				),
-				retryTransientDb,
-				Effect.onExitIf(Exit.isFailure, (exit) =>
-					Exit.match(exit, {
-						onSuccess: () => Effect.void,
-						/** Pure interruptions are not a lost record, so no telemetry */
-						onFailure: (cause) =>
-							Cause.hasInterruptsOnly(cause)
-								? Effect.void
-								: Effect.logError('Activity logging failed', {
-										label: input.label,
-										failure: extractErrorProps(cause),
-									}),
-					}),
-				),
-			)
-		}),
-)
+	/**
+	 * A concurrent retirement can archive the anon or user between op execution
+	 * and the insert, violating the FK. Only a constraint failure on an input that
+	 * carries entity ids is resolvable: re-check the target rows, and if one
+	 * actually moved, re-run the transaction once against the resolved ids.
+	 * Everything else propagates unchanged.
+	 */
+	return yield* attempt(input).pipe(
+		Effect.catch((error) =>
+			Effect.gen(function* () {
+				if (
+					(input.anonId == null && input.userId == null) ||
+					!Schema.is(EffectDrizzleQueryError)(error) ||
+					extractPgError(error) !== 'ConstraintError'
+				)
+					return yield* error
 
-type ActivityInsertInput = (typeof ActivitiesInsert)['Encoded']
+				const resolved = yield* resolveActivityEntities(input)
+
+				/** Targets unchanged, so the constraint failure was not an entity-target race. Propagate */
+				const moved =
+					(resolved.anonId ?? null) !== (input.anonId ?? null) ||
+					(resolved.anonsArchiveId ?? null) !== (input.anonsArchiveId ?? null) ||
+					(resolved.userId ?? null) !== (input.userId ?? null) ||
+					(resolved.usersArchiveId ?? null) !== (input.usersArchiveId ?? null)
+
+				return moved ? yield* attempt({...input, ...resolved}) : yield* error
+			}),
+		),
+		retryTransientDb,
+		Effect.onExitIf(Exit.isFailure, (exit) =>
+			Exit.match(exit, {
+				onSuccess: () => Effect.void,
+				/** Pure interruptions are not a lost record, so no telemetry */
+				onFailure: (cause) =>
+					Cause.hasInterruptsOnly(cause)
+						? Effect.void
+						: Effect.logError('Activity logging failed', {
+								label: input.label,
+								failure: extractErrorProps(cause),
+							}),
+			}),
+		),
+	)
+})
 
 /**
  * Logs a given error as a failed activity.
@@ -327,11 +396,17 @@ type ActivityInsertInput = (typeof ActivitiesInsert)['Encoded']
 export const logFailedActivity = Effect.fn('logFailedActivity')(function* ({
 	error,
 	weight,
+	countTowardUserBan = false,
 	...passThrough
 }: {
 	error: unknown
 	label: ActivityInsertInput['label']
 	ipAddress: ActivityInsertInput['ipAddress']
+	/**
+	 * Count the logged activity toward the USER ban when it carries a User or
+	 * archived User target. Off by default: auth activity never feeds a USER ban.
+	 */
+	countTowardUserBan?: boolean
 	/**
 	 * Overrides the baseline weight for the UNKNOWN branch. The wrapper's defect
 	 * path always lands here, passing a full Cause and 0. Server-side
@@ -343,11 +418,20 @@ export const logFailedActivity = Effect.fn('logFailedActivity')(function* ({
 	if (isOpsError(error)) {
 		yield* Effect.logDebug('Ops Error', error)
 
-		return yield* logActivityAndHandleBans({
-			...error.activity,
-			...passThrough,
-			success: false,
-		})
+		const isDenialRefusal =
+			Schema.is(RateLimitError)(error) || Schema.is(AuthAttemptAllowanceError)(error)
+
+		return yield* logActivityAndHandleBans(
+			{
+				...error.activity,
+				...passThrough,
+				success: false,
+			},
+			{
+				includeActivityWeightInPrefetchedSeed: !isDenialRefusal,
+				countTowardUserBan,
+			},
+		)
 	}
 
 	if (Schema.is(EffectDrizzleQueryError)(error)) {
@@ -366,30 +450,36 @@ export const logFailedActivity = Effect.fn('logFailedActivity')(function* ({
 			message,
 		})
 
-		return yield* logActivityAndHandleBans({
-			...passThrough,
-			success: false,
-			failureCause: 'DRIZZLE_QUERY_ERROR',
-			meta: {
-				name,
-				query,
-				message,
+		return yield* logActivityAndHandleBans(
+			{
+				...passThrough,
+				success: false,
+				failureCause: 'DRIZZLE_QUERY_ERROR',
+				meta: {
+					name,
+					query,
+					message,
+				},
+				weight: ACTIVITIES_BASELINE_WEIGHT,
 			},
-			weight: ACTIVITIES_BASELINE_WEIGHT,
-		})
+			{includeActivityWeightInPrefetchedSeed: true, countTowardUserBan},
+		)
 	}
 
 	yield* Effect.logDebug('Unknown Error', error)
 
 	const errorProps = extractErrorProps(error)
 
-	return yield* logActivityAndHandleBans({
-		...passThrough,
-		success: false,
-		failureCause: 'UNKNOWN',
-		meta: errorProps,
-		weight: weight ?? ACTIVITIES_BASELINE_WEIGHT,
-	})
+	return yield* logActivityAndHandleBans(
+		{
+			...passThrough,
+			success: false,
+			failureCause: 'UNKNOWN',
+			meta: errorProps,
+			weight: weight ?? ACTIVITIES_BASELINE_WEIGHT,
+		},
+		{includeActivityWeightInPrefetchedSeed: true, countTowardUserBan},
+	)
 })
 
 /**
@@ -401,9 +491,13 @@ export const logFailedActivity = Effect.fn('logFailedActivity')(function* ({
  */
 export const logSuccessfulActivity = Effect.fn('logSuccessfulActivity')(function* (
 	input: Omit<Extract<ActivityInsertInput, {success: true}>, 'success'>,
+	{countTowardUserBan = false}: {countTowardUserBan?: boolean} = {},
 ) {
-	return yield* logActivityAndHandleBans({
-		...input,
-		success: true,
-	})
+	return yield* logActivityAndHandleBans(
+		{
+			...input,
+			success: true,
+		},
+		{includeActivityWeightInPrefetchedSeed: true, countTowardUserBan},
+	)
 })

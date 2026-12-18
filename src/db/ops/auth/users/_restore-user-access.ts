@@ -7,7 +7,7 @@ import {
 	enforceNetworkAuthAttemptAllowance,
 } from '#/db/ops/auth/_attempt-allowance.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
-import {formatBanRetryWait} from '#/db/ops/ban-retry-wait.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 
 /**
@@ -36,7 +36,7 @@ export const checkRestoreUserAccess = Effect.fn('checkRestoreUserAccess')(functi
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: formatBanRetryWait(currentBansAndExcessiveActivities),
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to the IP scope; meta keeps the email for audit */
 			meta: grantEmail ? {credential: grantEmail} : undefined,
 			anonId,

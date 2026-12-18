@@ -1,27 +1,35 @@
 import {DateTime} from 'effect'
 
+import type {BanScope} from '#/db/models/activities---bans/validations.ts'
 import {PENALTY_INTERVAL_INITIAL_SECONDS} from '#/db/models/bans/consts.ts'
-import {BAN_RETRY_GENERIC_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {allowRatePerWindow} from '#/db/ops/ops-error.ts'
 
-import type {CurrentBansAndExcessiveActivitiesRows} from '../_current-bans-and-excessive-activities.ts'
-import {calculatePenaltySeconds} from './_calc-penalty-time.ts'
+import {BAN_COOLDOWN_GENERIC_MESSAGE} from './messages.ts'
+import {calculatePenaltySeconds} from './penalty-time.ts'
 
 /** `rateLimitFailure` spends `rateAllowance: 1`, i.e. the full threshold */
 const RATE_LIMIT_DENIAL_WEIGHT = BigInt(allowRatePerWindow(1))
 
-/** Rounds a wait up to whole minutes; a sub-minute wait reads as one minute. */
-const formatWait = (seconds: number) => {
+/** Rounds a cooldown up to whole minutes; a sub-minute cooldown reads as one minute. */
+const formatCooldownMinutes = (seconds: number) => {
 	const minutes = Math.max(1, Math.ceil(seconds / 60))
 
 	return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
 }
 
+type BanCooldownRow = {
+	scope: BanScope
+	source: 'active_bans' | 'excessive_activities'
+	expiresAt: Date | null
+	totalWeight: bigint
+}
+
 /**
- * Predicts the wait after this refusal is applied. Credential scopes are
- * excluded because their expiry would reveal another address's ban state.
+ * Predicts the ban cooldown after this denial is applied. Credential scopes
+ * are excluded because their expiry would reveal another address's ban state.
+ * Shared by auth pre-checks and app-facing product-action assertions.
  */
-export const formatBanRetryWait = (rows: CurrentBansAndExcessiveActivitiesRows) => {
+export const formatBanCooldownMessage = (rows: readonly BanCooldownRow[]) => {
 	const activeBans = rows.filter((row) => row.source === 'active_bans' && row.expiresAt !== null)
 
 	const excessiveActivities = rows.filter((row) => row.source === 'excessive_activities')
@@ -39,7 +47,7 @@ export const formatBanRetryWait = (rows: CurrentBansAndExcessiveActivitiesRows) 
 		displayableActiveBans.length === 0 &&
 		displayableNewBans.length === 0
 	)
-		return BAN_RETRY_GENERIC_MESSAGE
+		return BAN_COOLDOWN_GENERIC_MESSAGE
 
 	const nowMilliseconds = DateTime.nowUnsafe().epochMilliseconds
 
@@ -57,7 +65,7 @@ export const formatBanRetryWait = (rows: CurrentBansAndExcessiveActivitiesRows) 
 	}
 
 	for (const row of displayableNewBans) {
-		/** A new ban is seeded from the excessive window total before this refusal */
+		/** A new ban is seeded from the excessive window total before this denial */
 		const penalty = calculatePenaltySeconds(row.totalWeight)
 
 		seconds = Math.max(seconds, penalty)
@@ -65,5 +73,5 @@ export const formatBanRetryWait = (rows: CurrentBansAndExcessiveActivitiesRows) 
 
 	if (seconds === 0) seconds = PENALTY_INTERVAL_INITIAL_SECONDS
 
-	return `Too many attempts. Try again in ${formatWait(seconds)}.`
+	return `Too many attempts. Try again in ${formatCooldownMinutes(seconds)}.`
 }

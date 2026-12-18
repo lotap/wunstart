@@ -2,10 +2,10 @@ import {Context, Effect, Option, Ref} from 'effect'
 
 import {ipNetwork} from '#/db/helpers/ip-network.ts'
 import * as activitiesBansQueries from '#/db/models/activities---bans/queries.ts'
-import {ByManyTargets} from '#/db/models/activities---bans/validations.ts'
+import {ByManyActivityTargets} from '#/db/models/activities---bans/validations.ts'
 
 export type CurrentBansAndExcessiveActivitiesRows = Effect.Success<
-	ReturnType<typeof activitiesBansQueries.selectCurrentAndExcessiveByTargets>
+	ReturnType<typeof activitiesBansQueries.selectCurrentBansAndExcessiveActivitiesByTargets>
 >
 
 export type CurrentBansAndExcessiveActivitiesCtx = CurrentBansAndExcessiveActivitiesRows | null
@@ -15,7 +15,7 @@ type PrefetchedRowsRef = Ref.Ref<CurrentBansAndExcessiveActivitiesCtx>
 /**
  * Request-scoped carrier for a ban pre-check result.
  *
- * Several credential ops must run selectCurrentAndExcessiveByTargets BEFORE
+ * Several credential ops must run selectCurrentBansAndExcessiveActivitiesByTargets BEFORE
  * deciding whether to proceed (the reject/allow decision precedes any work).
  * The activity logging that follows would otherwise run the identical 12-arm
  * union again inside its transaction, paying half the ban work per auth
@@ -25,9 +25,11 @@ type PrefetchedRowsRef = Ref.Ref<CurrentBansAndExcessiveActivitiesCtx>
  *
  * The prefetchedRowsRef is created fresh per op invocation and provided by createOpsFn,
  * so values never leak across requests or fibers. Rows are a snapshot taken
- * before the op's own activity exists, so a ban seeded from them uses the
- * window total before that activity; a threshold crossing caused by this
- * activity alone surfaces on the next attempt instead (see
+ * before the op's own activity exists. Logging filters new bans to the scopes
+ * the activity implicates, adds the activity's weight to a non-denial seed
+ * (a fresh aggregate already includes it), and leaves a denial refusal's weight
+ * out so the seed matches formatBanCooldownMessage's prediction; a threshold crossing
+ * caused by the activity alone still surfaces on the next attempt (see
  * logActivityAndHandleBans).
  *
  * This is intentionally a Ref-carrying service rather than a behavior
@@ -42,9 +44,19 @@ export class CurrentBansAndExcessiveActivities extends Context.Service<
 >()('ops.CurrentBansAndExcessiveActivities') {}
 
 /** Pre-check targets: the raw request address, as every op receives it */
-type BanCheckTargets = Omit<(typeof ByManyTargets)['Encoded'], 'ipNetwork'> & {
+type BanCheckTargets = Omit<(typeof ByManyActivityTargets)['Encoded'], 'ipNetwork'> & {
 	ipAddress?: string | null
 }
+
+/** Stashes pre-check rows for this invocation's activity logging, when a wrapper provided the service. */
+export const stashCurrentBansAndExcessiveActivitiesRows = (
+	rows: CurrentBansAndExcessiveActivitiesRows,
+) =>
+	Effect.gen(function* () {
+		const prefetchedRowsRef = yield* Effect.serviceOption(CurrentBansAndExcessiveActivities)
+
+		if (Option.isSome(prefetchedRowsRef)) yield* Ref.set(prefetchedRowsRef.value, rows)
+	})
 
 /**
  * Runs the ban pre-check for the given targets and stashes its rows so this
@@ -56,14 +68,12 @@ type BanCheckTargets = Omit<(typeof ByManyTargets)['Encoded'], 'ipNetwork'> & {
 export const checkCurrentBansAndExcessiveActivities = Effect.fn(
 	'checkCurrentBansAndExcessiveActivities',
 )(function* ({ipAddress, ...targets}: BanCheckTargets) {
-	const rows = yield* activitiesBansQueries.selectCurrentAndExcessiveByTargets({
+	const rows = yield* activitiesBansQueries.selectCurrentBansAndExcessiveActivitiesByTargets({
 		...targets,
 		ipNetwork: ipAddress == null ? null : ipNetwork(ipAddress),
 	})
 
-	const prefetchedRowsRef = yield* Effect.serviceOption(CurrentBansAndExcessiveActivities)
-
-	if (Option.isSome(prefetchedRowsRef)) yield* Ref.set(prefetchedRowsRef.value, rows)
+	yield* stashCurrentBansAndExcessiveActivitiesRows(rows)
 
 	return rows
 })
