@@ -24,6 +24,8 @@ function isTypeOnlyImport(node: ESTree.ImportDeclaration): boolean {
  * import is needed. Type-only imports are erased and stay allowed.
  *
  * Re-exports are rejected separately by `wunshot/no-reexport`.
+ * CommonJS loading is matched only for the unresolved global `require()` call;
+ * aliases, member access, and computed forms remain out of scope.
  */
 export const noConstsImportsRule = defineRule({
 	meta: {
