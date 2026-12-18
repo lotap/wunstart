@@ -14,8 +14,8 @@ import {isStaticArgument} from './_no-dynamic-sql-fragment/static-expression.ts'
  * bindings, assignment writes (including object destructuring assignment
  * targets), and unresolvable computed destructuring keys are indirect
  * routing: a mutable binding is not a const alias. `.call`/`.apply`/`.bind`
- * and computed access on a method (`sql.raw[key]`) are rejected as indirect
- * method calls.
+ * and computed access on a method (`sql.raw[key]`) or namespace
+ * (`drizzle[method].raw`) are rejected as indirect method calls.
  *
  * Out of scope (review-enforced; keep `sql` imports direct): wrapper modules
  * and re-exports, `require`/nonliteral module loading, parameters, holders,

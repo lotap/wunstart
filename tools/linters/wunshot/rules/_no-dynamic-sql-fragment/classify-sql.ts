@@ -205,6 +205,8 @@ export function classifySqlValue(
 			)
 				return {kind: 'indirectMethod', method: '[computed]'}
 
+			if (object.kind === 'namespace') return {kind: 'indirectNamespace'}
+
 			return null
 		}
 
@@ -227,6 +229,9 @@ export function classifySqlValue(
 		if (object.kind === 'sql' && isSqlMethod(property)) return {kind: 'method', method: property}
 
 		if (object.kind === 'indirectSql' && isSqlMethod(property))
+			return {kind: 'indirectMethod', method: property}
+
+		if (object.kind === 'indirectNamespace' && isSqlMethod(property))
 			return {kind: 'indirectMethod', method: property}
 
 		if (object.kind === 'indirectMethod' && isSqlMethod(property))

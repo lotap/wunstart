@@ -1,11 +1,6 @@
 import type {Context, ESTree, Variable} from '@oxlint/plugins'
 
-import {
-	hasReassignment,
-	isStringLiteral,
-	resolveVariable,
-	unwrapExpression,
-} from '../../../shared/estree.ts'
+import {hasReassignment, resolveVariable, unwrapExpression} from '../../../shared/estree.ts'
 
 /** True for a module-level import binding. */
 function isImportedValue(variable: Variable | null): boolean {
@@ -45,8 +40,6 @@ function isStaticExpression(
 	const unwrapped = unwrapExpression(node)
 
 	if (unwrapped !== node) return isStaticExpression(context, unwrapped, seen)
-
-	if (unwrapped.type === 'Literal' && isStringLiteral(unwrapped)) return true
 
 	if (unwrapped.type === 'Literal') return true
 

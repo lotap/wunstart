@@ -154,6 +154,15 @@ tester.run('wunshot/no-dynamic-sql-fragment', noDynamicSqlFragmentRule, {
 			errors: [{messageId: 'dynamicSqlFragment'}],
 		},
 		{
+			// Computed namespace access routes the method indirectly.
+			code: "import * as drizzle from 'drizzle-orm'; drizzle[method].raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'; drizzle[key].sql.raw(userInput);",
+			errors: [{messageId: 'indirectSqlFragment'}],
+		},
+		{
 			code: "import {sql} from 'drizzle-orm'; const {'raw': r} = sql; r(userInput);",
 			errors: [{messageId: 'dynamicSqlFragment'}],
 		},
