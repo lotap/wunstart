@@ -6,8 +6,9 @@ import * as emailChangeRecoveriesQueries from '#/db/models/email-change-recoveri
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
 import * as usersCascades from '#/db/models/users/cascades.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
+import {emailLowerUniqueIndex} from '#/db/models/users/schemas.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
+import {extractPgConstraint} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
@@ -311,7 +312,8 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 			// concurrent archive race must roll back and retry like any other archive.
 			retryTransientOrArchiveRace,
 			Effect.mapError((error) =>
-				Schema.is(EffectDrizzleQueryError)(error) && extractPgError(error) === 'UniqueViolation'
+				Schema.is(EffectDrizzleQueryError)(error) &&
+				extractPgConstraint(error) === emailLowerUniqueIndex
 					? opsFailure({
 							failureCause: 'RESTORE_ADDRESS_TAKEN',
 							anonId: registeredAnonId,

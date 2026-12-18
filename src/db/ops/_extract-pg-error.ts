@@ -15,6 +15,7 @@ import {
 	SqlError,
 	type SqlErrorReason,
 	StatementTimeoutError,
+	UniqueViolation,
 } from 'effect/sql/SqlError'
 
 /**
@@ -74,6 +75,14 @@ export const extractPgCode = (drizzleError: EffectDrizzleQueryError) => {
 	if (!reason || !('cause' in reason)) return undefined
 
 	return Schema.is(PgCode)(reason.cause) ? reason.cause.code : undefined
+}
+
+/** The violated unique index/constraint name, when the failure is a unique violation. */
+export const extractPgConstraint = (drizzleError: EffectDrizzleQueryError) => {
+	const reason = findSqlError(drizzleError)?.reason
+
+	// @effect-diagnostics-next-line unstableApiUsage:off
+	return reason && Schema.is(UniqueViolation)(reason) ? reason.constraint : undefined
 }
 
 // @effect-diagnostics-next-line unstableApiUsage:off

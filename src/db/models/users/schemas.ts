@@ -5,6 +5,9 @@ import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
 
 export const tableName = 'users'
 
+/** Name of the unique index that makes lower(email) authoritative for account identity. */
+export const emailLowerUniqueIndex = `${tableName}_email_lower_unique`
+
 /** The active users table */
 export const activeTable = createActiveTable(
 	tableName,
@@ -18,7 +21,7 @@ export const activeTable = createActiveTable(
 		 */
 		sessionGeneration: integer().notNull().default(0),
 	},
-	(t) => [uniqueIndex(`${tableName}_email_lower_unique`).on(sql`lower(${t.email})`)],
+	(t) => [uniqueIndex(emailLowerUniqueIndex).on(sql`lower(${t.email})`)],
 )
 
 /** The users archive table. Preserves relations while keeping the users table small and efficient */
