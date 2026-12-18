@@ -267,6 +267,21 @@ tester.run('wunstart/server-fn-guard', serverFnGuardRule, {
 			`,
 		},
 		{
+			// A guard after a local holder factory chain still passes.
+			code: `
+				import {createServerFn} from '@tanstack/react-start'
+				import {requireAuth} from '#/middleware/require-auth.ts'
+				const arrayFactories = [() => createServerFn({method: 'GET'})]
+				export const fromArray = arrayFactories[0]()
+					.middleware([requireAuth])
+					.handler(async () => null)
+				const objectFactories = {make: () => createServerFn({method: 'GET'})}
+				export const fromObject = objectFactories.make()
+					.middleware([requireAuth])
+					.handler(async () => null)
+			`,
+		},
+		{
 			// Plain object holders and generic dynamic dispatch are not server-fn handlers.
 			code: `
 				const handlers = {a: (x: any) => x}

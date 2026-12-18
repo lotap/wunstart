@@ -18,9 +18,10 @@ import {extractedHandlerInspection} from './_server-fn-guard/handler.ts'
  * steps, conditional/logical branches, and local factories down to
  * `createServerFn(...)` from `@tanstack/react-start` or a repo wrapper.
  * Extracted `.handler` references are inspected at their call sites through
- * aliases, object/array destructuring, conditional/logical branches, local
- * function calls and returns, and parameter/destructuring defaults;
- * untraceable extraction shapes fail closed. Known non-builders (object/array/
+ * aliases, object/array destructuring (spread array elements remain out of
+ * scope), conditional/logical branches, local function calls and returns, and
+ * parameter/destructuring defaults; other untraceable extraction shapes fail
+ * closed. Known non-builders (object/array/
  * literal values, bare-package builders, local factories with no
  * builder-shaped return) are ignored, but a member call on a local object or
  * array holder fails closed as uninspectable. Parameter, member, and imported
