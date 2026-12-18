@@ -26,10 +26,11 @@ type PrefetchedRowsRef = Ref.Ref<CurrentBansAndExcessiveActivitiesCtx>
  * The prefetchedRowsRef is created fresh per op invocation and provided by createOpsFn,
  * so values never leak across requests or fibers. Rows are a snapshot taken
  * before the op's own activity exists. Logging filters new bans to the scopes
- * the activity implicates, adds the activity's weight to a non-denial seed
- * (a fresh aggregate already includes it), and leaves a denial refusal's weight
- * out so the seed matches formatBanCooldownMessage's prediction; a threshold crossing
- * caused by the activity alone still surfaces on the next attempt (see
+ * the activity implicates, adds the activity's weight to a prefetched non-denial
+ * seed (a fresh aggregate already includes it), and omits a denial refusal's
+ * weight on either path (subtracting it from a fresh aggregate) so the seed
+ * matches formatBanCooldownMessage's prediction; a threshold crossing caused by
+ * the activity alone still surfaces on the next attempt (see
  * logActivityAndHandleBans).
  *
  * This is intentionally a Ref-carrying service rather than a behavior

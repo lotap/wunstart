@@ -98,10 +98,10 @@ type ActivityInsertInput = (typeof ActivitiesInsert)['Encoded']
 type CurrentBansAndExcessiveActivitiesRow = CurrentBansAndExcessiveActivitiesRows[number]
 
 /**
- * Builds a ban insert from a threshold row. For a denial refusal the prefetched
- * snapshot's totalWeight excludes the refusal on purpose, matching
- * formatBanCooldownMessage's prediction; any other logged activity passes the seed
- * with the just-inserted weight accounted for. `totalWeight` is already the
+ * Builds a ban insert from a threshold row. For a denial refusal the seed
+ * excludes the refusal's own weight on purpose, matching
+ * formatBanCooldownMessage's prediction; any other logged activity passes the
+ * seed with the just-inserted weight accounted for. `totalWeight` is already the
  * schema’s bigint, so penalty math and storage stay in bigint without a string
  * round-trip.
  */
@@ -286,11 +286,12 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				 * the rare threshold-crossing path only. Each scope fetches its own
 				 * attributed activity, so evidence stays scope-scoped.
 				 *
-				 * A prefetched excessive row predates this activity. A fresh aggregate
-				 * already includes the just-inserted weight; for a prefetched snapshot
-				 * the non-denial seed adds it below so the duration matches the window
-				 * total its activityIds describe. A denial refusal's weight is left out
-				 * on purpose, matching formatBanCooldownMessage's prediction.
+				 * The fresh aggregate already includes the just-inserted weight; a
+				 * prefetched snapshot does not. Non-denial seeds therefore add the
+				 * weight only on the prefetched path and keep the fresh total as-is.
+				 * Denial refusals do the inverse: both paths seed from the pre-refusal
+				 * window total so the ban duration matches formatBanCooldownMessage's
+				 * prediction.
 				 *
 				 * A threshold crossing caused by this activity alone still surfaces one
 				 * attempt later on a prefetched path: the snapshot has no excessive row
@@ -300,10 +301,13 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				const bansInsertEffect = newBans.length
 					? Effect.forEach(newBans, (ban) =>
 							Effect.gen(function* () {
-								const totalWeight =
-									usedPrefetchedSnapshot && includeActivityWeightInPrefetchedSeed
-										? ban.totalWeight + weightDelta
-										: ban.totalWeight
+								let totalWeight = ban.totalWeight
+
+								if (usedPrefetchedSnapshot) {
+									if (includeActivityWeightInPrefetchedSeed) totalWeight += weightDelta
+								} else if (!includeActivityWeightInPrefetchedSeed) {
+									totalWeight -= weightDelta
+								}
 
 								const activityIds =
 									(yield* activitiesBansQueries.selectActivityIdsByTarget(
