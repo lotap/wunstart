@@ -99,13 +99,13 @@ type TokenFailureState = Exclude<JwtFailureVerdict, 'hkdf'>
 const tokenStateLabels = {
 	'expired': 'expired',
 	'invalid': 'invalid token',
-	'unknown-kid': 'retired key (unknown kid)',
+	'unknown-key-id': 'retired key (unknown key id)',
 } as const satisfies Record<TokenFailureState, string>
 
 const tokenStateOrder = {
 	'invalid': 0,
 	'expired': 1,
-	'unknown-kid': 2,
+	'unknown-key-id': 2,
 } as const satisfies Record<TokenFailureState, number>
 
 const toTokenFailureRows = (
@@ -604,10 +604,10 @@ export function AbusePanel() {
 					carries no <InlineCode>exp</InlineCode>) and omitted; its policy map still defines it.
 					Token errors at the boundary fall through to <InlineCode>signAnon</InlineCode>; only
 					infrastructure or fresh-sign failures throw 503. Refresh-token outcomes follow the policy
-					table: expired/unknown-kid JWS, missing session, sign-out/sign-out-all, and live-session
-					failures carry weight 0, while invalid known-kid JWS, wrong nonce, future generation, and
-					reuse replay are charged (reuse replay logs baseline weight); behavior lives in{' '}
-					<PanelLink panel="auth">Auth</PanelLink>.
+					table: expired/unknown-key-id JWS, missing session, sign-out/sign-out-all, and
+					live-session failures carry weight 0, while invalid known-key-id JWS, wrong nonce, future
+					generation, and reuse replay are charged (reuse replay logs baseline weight); behavior
+					lives in <PanelLink panel="auth">Auth</PanelLink>.
 				</Prose>
 			</PanelSection>
 

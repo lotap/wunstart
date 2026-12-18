@@ -59,12 +59,12 @@ const checks = [
 	{
 		name: 'bun run check:cookies',
 		description:
-			'Cookie-budget gate for access, refresh, and Anon cookies at maximum metadata caps and kid length; included in check.',
+			'Cookie-budget gate for access, refresh, and Anon cookies at maximum metadata caps and key id header bytes; included in check.',
 	},
 	{
 		name: 'bun run check:token-pair',
 		description:
-			'Access/refresh pair-binding and per-purpose token-secret gate; included in check.',
+			'Access/refresh pair-binding, per-purpose token-secret, and grace-token round-trip gate; included in check.',
 	},
 	{
 		name: 'bun run db:check',

@@ -54,28 +54,28 @@ export function deriveHashKey({
 
 /** Generates a salt and uses {@link deriveHashKey} to generate a unique key for a token purpose */
 export const generateSaltedKey = Effect.fn('generateSaltedKey')(function* (
-	secretsEntries: [id: string, secret: Redacted.Redacted][],
+	secretsEntries: [keyId: string, secret: Redacted.Redacted][],
 	purpose: TokenPurpose,
 ) {
 	if (!secretsEntries[0]) return yield* Effect.die(new Error('secretEntries cannot be empty'))
 
-	const [kid, secret] = secretsEntries[0]
+	const [keyId, secret] = secretsEntries[0]
 	const salt = randomBytes(32).toString('base64url')
 	const key = yield* deriveHashKey({secret: Redacted.value(secret), salt, purpose})
 
-	return {kid, salt, key}
+	return {keyId, salt, key}
 })
 
 /**
- * The token header names a `kid` that is absent from the current secret map.
- * A genuine rotated-out token and a forged header are indistinguishable, so
- * callers treat this as a rotation state; the verifier cannot choose a key to
- * test. The request caps bound repeated attempts.
+ * The token's JWT `kid` header names a key id absent from the current secret
+ * map. A genuine rotated-out token and a forged header are indistinguishable,
+ * so callers treat this as a rotation state; the verifier cannot choose a key
+ * to test. The request caps bound repeated attempts.
  */
-export class UnknownKidError extends Schema.TaggedError<
-	UnknownKidError,
+export class UnknownKeyIdError extends Schema.TaggedError<
+	UnknownKeyIdError,
 	{readonly brand: unique symbol}
->()('UnknownKidError', {kid: Schema.String}) {}
+>()('UnknownKeyIdError', {keyId: Schema.String}) {}
 
 /**
  * Generates the decryption key by using the provided `kid` and `s` headers of a given JWT.
@@ -89,18 +89,18 @@ export function getKeyFromSecretsMap(
 	purpose: TokenPurpose,
 ) {
 	return function getKey({
-		kid,
+		kid: keyId,
 		s,
 	}: JWTHeaderParameters & {
 		s?: string
 	}) {
-		if (!kid) throw new Error('`kid` claim is missing in the header parameters')
+		if (!keyId) throw new Error('`kid` claim is missing in the header parameters')
 
 		if (!s) throw new Error('`s` claim is missing in the header parameters')
 
-		const secret = secretsMap.get(kid)
+		const secret = secretsMap.get(keyId)
 
-		if (!secret) throw new UnknownKidError({kid})
+		if (!secret) throw new UnknownKeyIdError({keyId})
 
 		return Effect.runPromise(deriveHashKey({secret: Redacted.value(secret), salt: s, purpose}))
 	}
@@ -119,8 +119,9 @@ export class JwtHandlerError extends Schema.TaggedError<
 export const isJwtKeyDerivationError = (error: JwtHandlerError) =>
 	Schema.is(JwtKeyDerivationError)(error.cause)
 
-/** Determine if passed JwtHandlerError is an unknown-kid header failure */
-export const isUnknownKidError = (error: JwtHandlerError) => Schema.is(UnknownKidError)(error.cause)
+/** Determine if passed JwtHandlerError is an unknown-key-id header failure */
+export const isUnknownKeyIdError = (error: JwtHandlerError) =>
+	Schema.is(UnknownKeyIdError)(error.cause)
 
 /**
  * True when jose rejected an otherwise authenticated token only because its
@@ -135,7 +136,7 @@ export const isJwtExpiredError = (error: JwtHandlerError) =>
  * Ordered classification; `hkdf` is infrastructure, not a token verdict.
  * This is a classification input, not an activity `failureCause`.
  */
-export type JwtFailureVerdict = 'expired' | 'invalid' | 'unknown-kid' | 'hkdf'
+export type JwtFailureVerdict = 'expired' | 'invalid' | 'unknown-key-id' | 'hkdf'
 
 /** Classify a `JwtHandlerError` by precedence; `hkdf` is infrastructure, not a token verdict. */
 export const jwtFailureVerdict = (error: JwtHandlerError): JwtFailureVerdict => {
@@ -143,7 +144,7 @@ export const jwtFailureVerdict = (error: JwtHandlerError): JwtFailureVerdict => 
 
 	if (isJwtExpiredError(error)) return 'expired'
 
-	if (isUnknownKidError(error)) return 'unknown-kid'
+	if (isUnknownKeyIdError(error)) return 'unknown-key-id'
 
 	return 'invalid'
 }

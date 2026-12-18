@@ -32,8 +32,30 @@ export const noncesMatch = (a: string, b: string) => {
 }
 
 /**
- * Encrypts a successive nonce into a jwe so it can be stored AND extracted from the db
- * without storing it as plaintext.
+ * Encrypts a successive nonce into a JWE under the dedicated grace-token secret
+ * set. Kept separate from nonce hashing so the deploy gate can verify the
+ * purpose config and round trip without a hashing runtime.
+ */
+export const encryptRefreshGraceToken = Effect.fn('encryptRefreshGraceToken')(function* ({
+	generation,
+	previousNonce,
+	nonce,
+}: (typeof RefreshGraceTokenPayload)['Type']) {
+	const {secretsEntries} = yield* RefreshGraceTokenSecretsConfig
+	const {keyId, salt, key} = yield* generateSaltedKey(secretsEntries, 'refresh-grace')
+
+	return yield* Effect.tryPromise({
+		try: () =>
+			new EncryptJWT({previousNonce, nonce, generation})
+				.setProtectedHeader({alg, enc, kid: keyId, s: salt})
+				.encrypt(key, {crit: {kid: true, s: true}}),
+		catch: (cause) => new JwtHandlerError({operation: 'encrypt', cause}),
+	})
+})
+
+/**
+ * Generates and encrypts a successive nonce into a jwe so it can be stored AND
+ * extracted from the db without storing it as plaintext.
  *
  * Uses a dedicated secret set (`REFRESH_GRACE_TOKEN_SECRETS`) rather than the refresh
  * signing secrets, so a combined leak of the signing secrets and the database cannot
@@ -46,18 +68,8 @@ export const generateRefreshGraceToken = Effect.fn('generateRefreshGraceToken')(
 	generation,
 	previousNonce,
 }: Omit<(typeof RefreshGraceTokenPayload)['Type'], 'nonce'>) {
-	const {secretsEntries} = yield* RefreshGraceTokenSecretsConfig
-	const {kid, salt, key} = yield* generateSaltedKey(secretsEntries, 'refresh-grace')
-
 	const {nonce, nonceHash} = yield* generateNonce()
-
-	const token = yield* Effect.tryPromise({
-		try: () =>
-			new EncryptJWT({previousNonce, nonce, generation})
-				.setProtectedHeader({alg, enc, kid, s: salt})
-				.encrypt(key, {crit: {kid: true, s: true}}),
-		catch: (cause) => new JwtHandlerError({operation: 'encrypt', cause}),
-	})
+	const token = yield* encryptRefreshGraceToken({generation, previousNonce, nonce})
 
 	return {
 		token,

@@ -76,7 +76,7 @@ export const generateAnonToken = Effect.fn('generateAnonToken')(function* ({
 	const issuedAt = createdAt ?? now
 
 	const {secretsEntries} = yield* AnonTokenSecretsConfig
-	const {kid, salt, key} = yield* generateSaltedKey(secretsEntries, 'anon')
+	const {keyId, salt, key} = yield* generateSaltedKey(secretsEntries, 'anon')
 
 	const payload = {
 		id,
@@ -92,7 +92,7 @@ export const generateAnonToken = Effect.fn('generateAnonToken')(function* ({
 	const token = yield* Effect.tryPromise({
 		try: () =>
 			new SignJWT({...payload, createdAt: DateTime.formatIso(issuedAt)})
-				.setProtectedHeader({alg, kid, s: salt})
+				.setProtectedHeader({alg, kid: keyId, s: salt})
 				.setIssuedAt()
 				/**
 				 * Expiry anchors to the signing time, not `createdAt`: a registered

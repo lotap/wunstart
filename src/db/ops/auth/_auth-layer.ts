@@ -3,7 +3,7 @@ import {Config, ConfigProvider, Context, Effect, Layer, Redacted} from 'effect'
 import {parseTokenSecrets} from '#/lib/token-secrets.ts'
 
 type ParsedSecrets = {
-	readonly secretsEntries: [id: string, secret: Redacted.Redacted][]
+	readonly secretsEntries: [keyId: string, secret: Redacted.Redacted][]
 	readonly secretsMap: Map<string, Redacted.Redacted>
 }
 
@@ -19,10 +19,10 @@ function parseSecrets(secretPairsList: string) {
 	const secretsEntries: [string, Redacted.Redacted][] = []
 	const secretsMap = new Map<string, Redacted.Redacted>()
 
-	for (const {kid, secret} of parsed.pairs) {
+	for (const {keyId, secret} of parsed.pairs) {
 		const redacted = Redacted.make(secret)
-		secretsEntries.push([kid, redacted])
-		secretsMap.set(kid, redacted)
+		secretsEntries.push([keyId, redacted])
+		secretsMap.set(keyId, redacted)
 	}
 
 	return Effect.succeed({secretsEntries, secretsMap})

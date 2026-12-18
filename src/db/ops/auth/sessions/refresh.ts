@@ -296,8 +296,8 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 	const graceTokenData = yield* extractRefreshGraceToken(graceToken).pipe(
 		/**
 		 * An HKDF failure is infrastructure, not a token verdict: fail it so the
-		 * request degrades instead of clearing a live cookie pair. An unknown
-		 * grace `kid` is treated as a rotated-out secret; an unreadable token is
+		 * request degrades instead of clearing a live cookie pair. A grace key id
+		 * missing from the map (`kid` header) is treated as a rotated-out secret; an unreadable token is
 		 * config/corruption. Both are weight 0 and are treated as an invalid token
 		 * (cookies clear, user can sign in again) instead of an infrastructure
 		 * failure: an INTERNAL_ERROR here becomes a 503 that blocks every server fn,
@@ -486,7 +486,7 @@ const _refresh = Effect.fn('refresh')(function* ({
 	const resolved = yield* decodeRefreshSession({token})
 
 	/**
-	 * Expired and unknown-kid refresh JWS log at weight 0; a known-kid
+	 * Expired and unknown-key-id refresh JWS log at weight 0; a known-key-id
 	 * verification failure is charged as a failed credential presentation.
 	 */
 	if (resolved.status === 'invalid')

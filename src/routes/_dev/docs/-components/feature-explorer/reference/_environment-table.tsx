@@ -68,7 +68,9 @@ const environmentGroups: Array<{
 					<>
 						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for access tokens. New
 						tokens use the first pair; a distinct set is required per token purpose, environment,
-						and database. Operator ids are capped at <InlineCode>MAX_TOKEN_KID_LENGTH</InlineCode>.
+						and database. Operator key ids are unique and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes.
 					</>
 				),
 			},
@@ -77,7 +79,9 @@ const environmentGroups: Array<{
 				description: (
 					<>
 						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for anonymous identity
-						tokens. Operator ids are capped at <InlineCode>MAX_TOKEN_KID_LENGTH</InlineCode>.
+						tokens. Operator key ids are unique and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes.
 					</>
 				),
 			},
@@ -86,7 +90,9 @@ const environmentGroups: Array<{
 				description: (
 					<>
 						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for refresh tokens.
-						Operator ids are capped at <InlineCode>MAX_TOKEN_KID_LENGTH</InlineCode>.
+						Operator key ids are unique and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes.
 					</>
 				),
 			},
@@ -95,7 +101,9 @@ const environmentGroups: Array<{
 				description: (
 					<>
 						Required. Separate pairs for the short-lived refresh grace token used during retries.
-						Operator ids are capped at <InlineCode>MAX_TOKEN_KID_LENGTH</InlineCode>.
+						Operator key ids are unique and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes.
 					</>
 				),
 			},

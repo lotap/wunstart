@@ -894,8 +894,9 @@ export function AuthPanel() {
 					<PanelRow label="secrets">
 						Purpose tags do not protect a shared master secret. Production needs a distinct secret
 						set per token purpose, per environment, and per database; the generator is deferred.
-						Operator <InlineCode>kid</InlineCode> values are length-capped at the token-secrets
-						boundary (<InlineCode>MAX_TOKEN_KID_LENGTH</InlineCode>), because the unencrypted{' '}
+						Operator key ids must be unique within a set, and their serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes are capped at the token-secrets boundary (
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode>), because the unencrypted{' '}
 						<InlineCode>kid</InlineCode> travels in every cookie header.
 					</PanelRow>
 					<PanelRow label="passcode limits">

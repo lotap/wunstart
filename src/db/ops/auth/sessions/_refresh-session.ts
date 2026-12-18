@@ -44,8 +44,8 @@ export type RefreshSessionResolution =
  * Returns `invalid` when the token cannot be verified, `missing` when the row is
  * gone, expired, revoked, or past its absolute cap, and `ok` with the session otherwise. `reason` on an
  * invalid resolution separates a genuine token past its `exp` claim, a token
- * whose `kid` is no longer in the secret map (treated as a rotation state), and
- * one with a known `kid` that never verified, so callers can weight the
+ * whose key id (`kid` header) is no longer in the secret map (treated as a
+ * rotation state), and one with a known key id that never verified, so callers can weight the
  * deployment and end-of-session states separately from a failed credential
  * presentation. It does not compare the nonce (pair it with
  * `verifyRefreshNonce` when possession of the current token matters) and it

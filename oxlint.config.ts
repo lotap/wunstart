@@ -214,6 +214,14 @@ const config = defineConfig({
 				URLSearchParams: 'readonly',
 			},
 		},
+
+		/// TOKEN SECRETS ///
+		{
+			files: ['src/lib/token-secrets.ts'],
+			globals: {
+				TextEncoder: 'readonly',
+			},
+		},
 	],
 })
 

@@ -33,7 +33,7 @@ export const generateAccessToken = Effect.fn('generateAccessToken')(function* ({
 	sudoExpiresAt,
 }: Omit<(typeof AccessTokenPayload)['Type'], 'exp'>) {
 	const {secretsEntries} = yield* AccessTokenSecretsConfig
-	const {kid, salt, key} = yield* generateSaltedKey(secretsEntries, 'access')
+	const {keyId, salt, key} = yield* generateSaltedKey(secretsEntries, 'access')
 
 	const now = yield* DateTime.now
 	const exp = DateTime.add(now, {milliseconds: ACCESS_TOKEN_EXPIRATION_MILLISECONDS})
@@ -45,7 +45,7 @@ export const generateAccessToken = Effect.fn('generateAccessToken')(function* ({
 				sessionId,
 				sudoExpiresAt: sudoExpiresAt ? DateTime.formatIso(sudoExpiresAt) : undefined,
 			})
-				.setProtectedHeader({alg, enc, kid, s: salt})
+				.setProtectedHeader({alg, enc, kid: keyId, s: salt})
 				.setExpirationTime(DateTime.toDate(exp))
 				.encrypt(key, {crit: {kid: true, s: true}}),
 		catch: (cause) => new JwtHandlerError({operation: 'encrypt', cause}),

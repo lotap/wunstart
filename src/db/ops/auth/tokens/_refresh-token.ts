@@ -63,12 +63,12 @@ export const generateRefreshToken = Effect.fn('generateRefreshToken')(function* 
 	nonce: string
 }) {
 	const {secretsEntries} = yield* RefreshTokenSecretsConfig
-	const {kid, salt, key} = yield* generateSaltedKey(secretsEntries, 'refresh')
+	const {keyId, salt, key} = yield* generateSaltedKey(secretsEntries, 'refresh')
 
 	return yield* Effect.tryPromise({
 		try: () =>
 			new SignJWT({nonce, sessionId, generation})
-				.setProtectedHeader({alg, kid, s: salt})
+				.setProtectedHeader({alg, kid: keyId, s: salt})
 				.setExpirationTime(DateTime.toDate(exp))
 				.sign(key, {crit: {kid: true, s: true}}),
 		catch: (cause) => new JwtHandlerError({operation: 'sign', cause}),

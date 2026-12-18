@@ -8,8 +8,8 @@ import {basename} from 'node:path'
  * loader and validator below (same functions in every flow).
  * Shapes mirror the runtime
  * consumers: `DATABASE_URL` per `src/db/index.ts`, `*_SECRETS` per
- * `src/lib/token-secrets.ts` (`id:secret` CSV pairs, token ids at most
- * `MAX_TOKEN_KID_LENGTH` characters).
+ * `src/lib/token-secrets.ts` (`id:secret` CSV pairs, unique key ids at most
+ * `MAX_TOKEN_KEY_ID_BYTES` serialized header bytes).
  *
  * Dependency-free (node builtins only) so app-identity can use it before
  * `bun install`. Library in tools/helpers: imported by the setup phases
@@ -26,10 +26,15 @@ const REQUIRED_ENV_KEYS: Array<string> = [
 ]
 
 /**
- * Mirrors `MAX_TOKEN_KID_LENGTH` in `src/lib/token-secrets.ts`; tools cannot
+ * Mirrors `MAX_TOKEN_KEY_ID_BYTES` in `src/lib/token-secrets.ts`; tools cannot
  * import from `src/`.
  */
-const MAX_TOKEN_KID_LENGTH = 128
+const MAX_TOKEN_KEY_ID_BYTES = 128
+
+const textEncoder = new TextEncoder()
+
+/** Mirrors `serializedKeyIdBytes` in `src/lib/token-secrets.ts`. */
+const serializedKeyIdBytes = (keyId: string) => textEncoder.encode(JSON.stringify(keyId)).length - 2
 
 type EnvIssue = {
 	key: string
@@ -166,21 +171,30 @@ function parseEnvFile(text: string): Map<string, string> {
 
 /**
  * Mirror of `parseTokenSecrets`: comma-separated `id:secret` pairs, exactly one
- * colon, both sides trimmed and non-empty, and token ids within the runtime cap.
+ * colon, both sides trimmed and non-empty, unique key ids within the runtime
+ * serialized-header byte cap.
  */
 function tokenSecretsProblem(value: string): string | null {
+	const existingKeyIds = new Set<string>()
+
 	for (const pair of value.split(',')) {
 		const parts: Array<string> = pair.trim().split(':')
-		const kid: string | undefined = parts[0]?.trim()
+		const keyId: string | undefined = parts[0]?.trim()
 		const secret: string | undefined = parts[1]?.trim()
 
-		if (parts.length !== 2 || !kid || !secret) {
+		if (parts.length !== 2 || !keyId || !secret) {
 			return 'must be comma-separated `id:secret` pairs'
 		}
 
-		if (kid.length > MAX_TOKEN_KID_LENGTH) {
-			return `must use token ids of at most ${MAX_TOKEN_KID_LENGTH} characters`
+		if (existingKeyIds.has(keyId)) {
+			return 'must use unique key ids within each set'
 		}
+
+		if (serializedKeyIdBytes(keyId) > MAX_TOKEN_KEY_ID_BYTES) {
+			return `must use key ids of at most ${MAX_TOKEN_KEY_ID_BYTES} bytes in the JWT header`
+		}
+
+		existingKeyIds.add(keyId)
 	}
 
 	return null

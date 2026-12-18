@@ -98,8 +98,9 @@ export function RuntimePanel() {
 					<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode>. Provision the same four variables in
 					production with <InlineCode>wrangler secret put</InlineCode>, using distinct values per
 					token purpose, environment, and database (<PanelLink panel="auth">Auth</PanelLink> owns
-					the rule). Operator <InlineCode>kid</InlineCode> values are length-capped at{' '}
-					<InlineCode>MAX_TOKEN_KID_LENGTH</InlineCode> because the unencrypted header travels in
+					the rule). Operator key ids are unique within a set and capped by their serialized JWT{' '}
+					<InlineCode>kid</InlineCode> header bytes at{' '}
+					<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> because the unencrypted header travels in
 					every cookie; <InlineCode>bun run check:cookies</InlineCode> exercises that maximum.
 				</Prose>
 			</PanelSection>

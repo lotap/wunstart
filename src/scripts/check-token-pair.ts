@@ -10,38 +10,46 @@ import {
 } from '#/db/ops/auth/_auth-layer.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {extractAnonTokenPayload, generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
+import {
+	encryptRefreshGraceToken,
+	extractRefreshGraceToken,
+	noncesMatch,
+} from '#/db/ops/auth/tokens/_refresh-grace-token.ts'
 import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
 import {verifyAccess} from '#/db/ops/auth/tokens/verify-access.ts'
+import {parseTokenSecrets} from '#/lib/token-secrets.ts'
 
 /**
- * Pair-binding gate for the access and refresh cookies, plus purpose-config
- * isolation for every token secret set.
+ * Pair-binding gate for the access and refresh cookies, plus token-secret
+ * parser validation and purpose-config isolation for every secret set.
  *
  * The access token and refresh token must name the same session. This exercises
  * `verifyAccess` with matching, mismatched, invalid, and expired refresh tokens,
- * and exercises each token purpose against its own distinct test secret so a
- * cross-purpose config/purpose mix-up fails instead of passing because all four
- * values are identical. It needs no database or `.env` values because the test
- * secrets are supplied in-process and failure logging is disabled.
+ * exercises each token purpose against its own distinct test secret (including
+ * encrypting and extracting the refresh grace JWE), and checks that one
+ * purpose's token is not read as another so a cross-purpose config/purpose
+ * mix-up fails instead of passing because all four values are identical. It
+ * needs no database or `.env` values because the test secrets are supplied
+ * in-process and failure logging is disabled.
  *
  * Runs through `check:token-pair` and the full `check` gate.
  */
 
-const TEST_KIDS = {
-	access: 'access-kid',
-	anon: 'anon-kid',
-	refresh: 'refresh-kid',
-	refreshGrace: 'grace-kid',
+const TEST_KEY_IDS = {
+	access: 'access-key-id',
+	anon: 'anon-key-id',
+	refresh: 'refresh-key-id',
+	refreshGrace: 'grace-key-id',
 } as const
 
 const configLayer = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
-		ACCESS_TOKEN_SECRETS: `${TEST_KIDS.access}:access-secret`,
-		ANON_TOKEN_SECRETS: `${TEST_KIDS.anon}:anon-secret`,
+		ACCESS_TOKEN_SECRETS: `${TEST_KEY_IDS.access}:access-secret`,
+		ANON_TOKEN_SECRETS: `${TEST_KEY_IDS.anon}:anon-secret`,
 		DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',
-		REFRESH_GRACE_TOKEN_SECRETS: `${TEST_KIDS.refreshGrace}:grace-secret`,
-		REFRESH_TOKEN_SECRETS: `${TEST_KIDS.refresh}:refresh-secret`,
+		REFRESH_GRACE_TOKEN_SECRETS: `${TEST_KEY_IDS.refreshGrace}:grace-secret`,
+		REFRESH_TOKEN_SECRETS: `${TEST_KEY_IDS.refresh}:refresh-secret`,
 	}),
 )
 
@@ -53,6 +61,8 @@ const layer = Layer.mergeAll(
 const USER_A = '00000000-0000-4000-8000-000000000000'
 const SESSION_A = '00000000-0000-4000-8000-000000000001'
 const SESSION_B = '00000000-0000-4000-8000-000000000002'
+const GRACE_PREVIOUS_NONCE = 'a'.repeat(43)
+const GRACE_NONCE = 'b'.repeat(43)
 
 const classify = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 	Effect.match(effect, {
@@ -67,8 +77,8 @@ const isDeadPair = (result: {ok: boolean; error?: unknown}, failureCause: string
 
 const TokenHeader = Schema.Struct({kid: Schema.String})
 
-/** Reads the unencrypted protected-header `kid` from a compact JWS/JWE. */
-const tokenHeaderKid = (token: string) => {
+/** Reads the key id from the unencrypted JWT `kid` header of a compact JWS/JWE. */
+const tokenHeaderKeyId = (token: string) => {
 	const header = token.split('.')[0]
 
 	if (!header) return null
@@ -115,6 +125,12 @@ const program = Effect.gen(function* () {
 
 	const anon = yield* generateAnonToken({id: USER_A, createdAt: now})
 
+	const graceToken = yield* encryptRefreshGraceToken({
+		generation: 2,
+		previousNonce: GRACE_PREVIOUS_NONCE,
+		nonce: GRACE_NONCE,
+	})
+
 	const verify = (refreshToken: string) =>
 		verifyAccess({
 			token: access.token,
@@ -129,16 +145,20 @@ const program = Effect.gen(function* () {
 	const refreshGraceConfig = yield* RefreshGraceTokenSecretsConfig
 
 	return {
-		accessKid: tokenHeaderKid(access.token),
-		anonKid: tokenHeaderKid(anon.token),
-		refreshKid: tokenHeaderKid(matchingRefresh),
-		configKids: {
+		accessKeyId: tokenHeaderKeyId(access.token),
+		anonKeyId: tokenHeaderKeyId(anon.token),
+		refreshKeyId: tokenHeaderKeyId(matchingRefresh),
+		graceKeyId: tokenHeaderKeyId(graceToken),
+		configKeyIds: {
 			access: accessConfig.secretsEntries[0]?.[0] ?? null,
 			anon: anonConfig.secretsEntries[0]?.[0] ?? null,
 			refresh: refreshConfig.secretsEntries[0]?.[0] ?? null,
 			refreshGrace: refreshGraceConfig.secretsEntries[0]?.[0] ?? null,
 		},
 		anonRoundTrip: yield* classify(extractAnonTokenPayload(anon.token)),
+		graceRoundTrip: yield* classify(extractRefreshGraceToken(graceToken)),
+		refreshAsAnon: yield* classify(extractAnonTokenPayload(matchingRefresh)),
+		accessAsGrace: yield* classify(extractRefreshGraceToken(access.token)),
 		matching: yield* classify(verify(matchingRefresh)),
 		mismatch: yield* classify(verify(otherSessionRefresh)),
 		invalid: yield* classify(verify('not-a-token')),
@@ -152,28 +172,58 @@ async function main() {
 
 		const checks = [
 			{
+				label: 'token-secret parser rejects duplicate ids',
+				pass: !parseTokenSecrets('same:one,same:two').ok,
+			},
+			{
+				label: 'token-secret parser caps serialized key id bytes',
+				pass:
+					parseTokenSecrets(`${'é'.repeat(64)}:secret`).ok &&
+					!parseTokenSecrets(`${'é'.repeat(65)}:secret`).ok,
+			},
+			{
 				label: 'purpose configs map to distinct secrets',
 				pass:
-					results.configKids.access === TEST_KIDS.access &&
-					results.configKids.anon === TEST_KIDS.anon &&
-					results.configKids.refresh === TEST_KIDS.refresh &&
-					results.configKids.refreshGrace === TEST_KIDS.refreshGrace,
+					results.configKeyIds.access === TEST_KEY_IDS.access &&
+					results.configKeyIds.anon === TEST_KEY_IDS.anon &&
+					results.configKeyIds.refresh === TEST_KEY_IDS.refresh &&
+					results.configKeyIds.refreshGrace === TEST_KEY_IDS.refreshGrace,
 			},
 			{
 				label: 'access token uses access config',
-				pass: results.accessKid === TEST_KIDS.access,
+				pass: results.accessKeyId === TEST_KEY_IDS.access,
 			},
 			{
 				label: 'refresh token uses refresh config',
-				pass: results.refreshKid === TEST_KIDS.refresh,
+				pass: results.refreshKeyId === TEST_KEY_IDS.refresh,
 			},
 			{
 				label: 'anon token uses anon config',
-				pass: results.anonKid === TEST_KIDS.anon,
+				pass: results.anonKeyId === TEST_KEY_IDS.anon,
+			},
+			{
+				label: 'refresh grace token uses grace config',
+				pass: results.graceKeyId === TEST_KEY_IDS.refreshGrace,
 			},
 			{
 				label: 'anon round trip',
 				pass: results.anonRoundTrip.ok && results.anonRoundTrip.value.id === USER_A,
+			},
+			{
+				label: 'refresh grace round trip',
+				pass:
+					results.graceRoundTrip.ok &&
+					results.graceRoundTrip.value.generation === 2 &&
+					noncesMatch(results.graceRoundTrip.value.previousNonce, GRACE_PREVIOUS_NONCE) &&
+					noncesMatch(results.graceRoundTrip.value.nonce, GRACE_NONCE),
+			},
+			{
+				label: 'refresh token is not an anon token',
+				pass: !results.refreshAsAnon.ok,
+			},
+			{
+				label: 'access token is not a grace token',
+				pass: !results.accessAsGrace.ok,
 			},
 			{
 				label: 'matching pair',
