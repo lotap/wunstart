@@ -25,8 +25,6 @@ type RemovalOutcome =
 	| {status: 'removed-concurrently'}
 	| {status: 'opened-grants'; currentGrant: OpenedGrant; grants: OpenedGrant[]}
 
-type RemovalAttempt = RemovalOutcome | {status: 'needs-anchor-code'}
-
 /**
  * Removes the signed-in user and opens restore grants for the current address
  * and, when live, the recovery anchor. Codes are hashed before the transaction;
@@ -78,8 +76,9 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 		const db = yield* DB
 
 		/**
-		 * Hash outside the transaction. If an anchor appears after the pre-read,
-		 * retry once with a fresh code instead of dropping the ANCHOR grant.
+		 * Hash outside the transaction. The locked transaction re-reads the anchor;
+		 * any concurrent email change that could arm or replace one bumps the auth
+		 * generation and is rejected above.
 		 */
 		const [anchorBeforeRemoval] = yield* emailChangeRecoveriesQueries.selectByUser({userId})
 		const anchorCode = anchorBeforeRemoval?.isWindowActive ? yield* generateRestoreCode() : null
@@ -92,7 +91,7 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 						const [lockedUser] = yield* usersQueries.selectIdentityForUpdate({id: userId}, tx)
 
 						/** Another removal already finished. */
-						if (!lockedUser) return {status: 'removed-concurrently'} satisfies RemovalAttempt
+						if (!lockedUser) return {status: 'removed-concurrently'} satisfies RemovalOutcome
 
 						/** A revocation or identity change that committed after the read wins */
 						if (lockedUser.authGeneration !== entryIdentity.authGeneration)
@@ -105,8 +104,15 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 
 						const [anchor] = yield* emailChangeRecoveriesQueries.selectByUser({userId}, tx)
 
+						/**
+						 * An anchor live here without a pre-hashed code would mean an anchor
+						 * appeared without an auth-generation bump; fail rather than silently
+						 * drop the ANCHOR grant.
+						 */
 						if (anchor?.isWindowActive && code === null)
-							return {status: 'needs-anchor-code'} satisfies RemovalAttempt
+							return yield* Effect.die(
+								new Error('Problem preparing the recovery anchor restore code'),
+							)
 
 						const [archived] = yield* archiveUser({id: userId}, {tx})
 
@@ -160,28 +166,12 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 							status: 'opened-grants',
 							currentGrant,
 							grants: insertedGrants,
-						} satisfies RemovalAttempt
+						} satisfies RemovalOutcome
 					}),
 				),
 			)
 
-		const first = yield* attemptRemoval(anchorCode)
-
-		let outcome: RemovalOutcome
-		let anchorRestoreCode = anchorCode
-
-		if (first.status === 'needs-anchor-code') {
-			const retryAnchorCode = yield* generateRestoreCode()
-			const retry = yield* attemptRemoval(retryAnchorCode)
-
-			if (retry.status === 'needs-anchor-code')
-				return yield* Effect.die(new Error('Removal anchor changed while preparing the removal'))
-
-			anchorRestoreCode = retryAnchorCode
-			outcome = retry
-		} else {
-			outcome = first
-		}
+		const outcome = yield* attemptRemoval(anchorCode)
 
 		if (outcome.status === 'opened-grants') {
 			/** The current grant carries the removal deadline both notices render */
@@ -206,10 +196,10 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 
 			const anchorGrant = outcome.grants.find((grant) => grant.kind === 'ANCHOR')
 
-			if (anchorGrant && anchorRestoreCode !== null)
+			if (anchorGrant && anchorCode !== null)
 				yield* sendAccountRemovalNotice({
 					to: anchorGrant.email,
-					code: anchorRestoreCode.code,
+					code: anchorCode.code,
 					grantId: anchorGrant.id,
 					kind: 'ANCHOR',
 					...context,
