@@ -50,10 +50,21 @@ function isRawSqlMethod(member: ESTree.MemberExpression): boolean {
 }
 
 /**
+ * Computed dispatch whose method name is not a static string literal cannot be
+ * checked against the raw/identifier allowlist, so it fails closed on a
+ * resolved Drizzle sql receiver.
+ */
+function isDynamicComputedMethod(member: ESTree.MemberExpression): boolean {
+	return member.computed && member.property.type !== 'Literal'
+}
+
+/**
  * Keep non-parameterized `sql.raw` and `sql.identifier` calls inside
  * `src/db/helpers/raw-sql.ts`. Matches direct Drizzle `sql` imports, import
- * aliases, and namespace `sql` members; local aliases, destructuring, and
- * re-exports are outside this shallow backstop.
+ * aliases, and namespace `sql` members. Dynamic computed method calls on those
+ * receivers fail closed because their names cannot be checked against the
+ * allowlist. Local aliases, destructuring, and re-exports are outside this
+ * shallow backstop.
  */
 export const noRawSqlOutsideHelperRule = defineRule({
 	meta: {
@@ -64,7 +75,7 @@ export const noRawSqlOutsideHelperRule = defineRule({
 		},
 		messages: {
 			rawSqlOutsideHelper:
-				'Keep `sql.raw` and `sql.identifier` inside `src/db/helpers/raw-sql.ts` behind a narrow, validated helper export. Use parameterized `sql` templates at the call site.',
+				'Keep `sql.raw` and `sql.identifier` inside `src/db/helpers/raw-sql.ts` behind a narrow, validated helper export; dynamic computed Drizzle `sql` method dispatch is rejected too. Use parameterized `sql` templates at the call site.',
 		},
 	},
 	create(context) {
@@ -78,7 +89,11 @@ export const noRawSqlOutsideHelperRule = defineRule({
 			CallExpression(node) {
 				const callee = unwrapSyntax(node.callee)
 
-				if (callee.type !== 'MemberExpression' || !isRawSqlMethod(callee)) return
+				if (
+					callee.type !== 'MemberExpression' ||
+					(!isRawSqlMethod(callee) && !isDynamicComputedMethod(callee))
+				)
+					return
 
 				const receiver = unwrapSyntax(callee.object)
 

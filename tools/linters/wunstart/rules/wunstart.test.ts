@@ -250,6 +250,30 @@ tester.run('wunstart/server-fn-builders', serverFnBuildersRule, {
 			filename: 'src/server-fns/handle-example.ts',
 		},
 		{
+			code: "import {type createServerFn, useServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "import {useServerFn, type createServerFn as RawFactory} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "import {type useServerFn as createServerFn, useServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "export {type createServerFn, useServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "export {type useServerFn as createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "export type {createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
 			code: "const m = await import('./helper.ts')",
 			filename: 'src/server-fns/handle-example.ts',
 		},
@@ -293,6 +317,21 @@ tester.run('wunstart/server-fn-builders', serverFnBuildersRule, {
 		{
 			code: "export const handleLeak = start.createServerFn({method: 'POST'}).handler(async () => null)",
 			filename: 'src/routes/settings/-components/leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "import {type useServerFn, createServerFn} from '@tanstack/react-start'\nexport const handleLeak = createServerFn({method: 'POST'}).handler(async () => null)",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}, {messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "export {type useServerFn, createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "export {type createServerFn as RawFactory, createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-leak.ts',
 			errors: [{messageId: 'serverFnBuilder'}],
 		},
 	],

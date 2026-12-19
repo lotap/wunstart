@@ -64,6 +64,8 @@ export const serverFnBuildersRule = defineRule({
 				const source: string = node.source.value
 
 				for (const specifier of node.specifiers) {
+					if (specifier.type === 'ImportSpecifier' && specifier.importKind === 'type') continue
+
 					if (
 						specifier.type === 'ImportSpecifier' &&
 						importedName(specifier) === CREATE_SERVER_FN
@@ -84,6 +86,8 @@ export const serverFnBuildersRule = defineRule({
 				if (node.exportKind === 'type') return
 
 				for (const specifier of node.specifiers) {
+					if (specifier.exportKind === 'type') continue
+
 					const local = specifier.local
 					const exported = specifier.exported
 

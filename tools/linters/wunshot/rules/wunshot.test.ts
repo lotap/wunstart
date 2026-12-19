@@ -396,6 +396,26 @@ tester.run('wunshot/no-raw-sql-outside-helper', noRawSqlOutsideHelperRule, {
 			code: "import {sql} from 'drizzle-orm'\nconst raw = sql.raw",
 			filename: 'src/db/models/users/queries.ts',
 		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql.mapWith(() => null)",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql['toQuery'](() => null)",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "const method = 'raw'\nconst helper = {[method]: (value: string) => value}\nhelper[method]('now()')",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nfunction shadow(sql: Record<string, (value: string) => string>) { return sql['ra' + 'w']('now()') }",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import * as other from 'other-lib'\nother.sql['ra' + 'w']('now()')",
+			filename: 'src/db/models/users/queries.ts',
+		},
 	],
 	invalid: [
 		{
@@ -425,6 +445,41 @@ tester.run('wunshot/no-raw-sql-outside-helper', noRawSqlOutsideHelperRule, {
 		},
 		{
 			code: "import * as drizzle from 'drizzle-orm'\ndrizzle['sql']['raw'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql[method]('now()')",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql['ra' + 'w'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql as drizzleSql} from 'drizzle-orm'\ndrizzleSql[method](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'\ndrizzle.sql[method](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'\ndrizzle['sql']['ra' + 'w'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql[condition ? 'raw' : 'toQuery'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql[`ra${'w'}`](value)",
 			filename: 'src/db/models/users/queries.ts',
 			errors: [{messageId: 'rawSqlOutsideHelper'}],
 		},
