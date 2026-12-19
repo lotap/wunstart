@@ -59,6 +59,7 @@ const states = yield* assertNotBanned({
 	scopes: ['USER'], // add 'IP_ADDRESS' / 'ANON' when the action enforces context
 	ipAddress,
 	userId,
+	countTowardUserBan: true, // matches the enclosing op invocation
 })
 
 // Server fn: attribute the op activity to USER when it should count
@@ -160,7 +161,9 @@ function BansSection() {
 				immediately. A <InlineCode>FAILED_CREDENTIAL</InlineCode> match is exempt only when a
 				resolved User signs in from a network already on that User — the known-IP rule below;
 				sign-up/unknown email, recovery, and restore have no escape, so a credential ban applies
-				as-is, while authenticated account-email requests use the ACCOUNT allowance instead.
+				as-is. Authenticated account-email requests still pre-check the targets they supply — the
+				request IP and, when an email is supplied, the claimed email — and reject on all supplied
+				scopes; they also charge the ACCOUNT allowance before hashing or sending.
 			</Prose>
 			<PanelList>
 				<PanelRow label="IP_ADDRESS">
@@ -174,14 +177,16 @@ function BansSection() {
 					IP.
 				</PanelRow>
 				<PanelRow label="FAILED_CREDENTIAL">
-					The claimed email. Checked where a credential flow supplies the email target; a match is
-					exempt only when a resolved User signs in from a known network (password sign-in and
-					passcode verify/sign-in). Sign-up/unknown email, recovery, and restore have no known-IP
-					escape, so the credential ban applies as-is; authenticated account-email requests use the
-					ACCOUNT allowance instead (unauthenticated passcode requests are outside the allowance and
-					bounded by ban pre-checks, send weight, and request lanes). A third party can deny a new
-					network one window at a time — accepted, because pre-hash rejection bounds hashing — and
-					the escape is per network.
+					The claimed email. Checked where a credential flow supplies the email target, including
+					authenticated account-email requests that carry an email alongside the request IP; a match
+					rejects the request on every supplied scope. The credential match is exempt only when a
+					resolved User signs in from a known network (password sign-in and passcode
+					verify/sign-in). Sign-up/unknown email, recovery, restore, and authenticated email
+					requests have no known-IP escape. Signed-in credential operations and account-email
+					requests also charge the ACCOUNT allowance before hashing or sending; unauthenticated
+					passcode requests are outside the allowance and bounded by ban pre-checks, send weight,
+					and request lanes. A third party can deny a new network one window at a time — accepted,
+					because pre-hash rejection bounds hashing — and the escape is per network.
 				</PanelRow>
 				<PanelRow label="USER">
 					The signed-in User. A temporary product-action restriction, never enforced by auth
@@ -196,9 +201,11 @@ function BansSection() {
 					The archive twins (<InlineCode>ARCHIVED_USER</InlineCode> /{' '}
 					<InlineCode>ARCHIVED_ANON</InlineCode>). Activities and targets follow a retired Anon or
 					User while canonical <InlineCode>activity_ban_scopes</InlineCode> rows stay with the
-					activity — a <InlineCode>usersArchiveId</InlineCode> target still records{' '}
-					<InlineCode>USER</InlineCode>, and <InlineCode>anonsArchiveId</InlineCode> records{' '}
-					<InlineCode>ANON</InlineCode>; restoring a User converts an{' '}
+					activity — an <InlineCode>anonsArchiveId</InlineCode> target records{' '}
+					<InlineCode>ANON</InlineCode>, and a <InlineCode>usersArchiveId</InlineCode> target
+					records <InlineCode>USER</InlineCode> only when the op sets{' '}
+					<InlineCode>countTowardUserBan: true</InlineCode> (otherwise only its IP/credential/Anon
+					attribution is stored); restoring a User converts an{' '}
 					<InlineCode>ARCHIVED_USER</InlineCode> ban to <InlineCode>USER</InlineCode>, merging with
 					any pre-removal ban.
 				</PanelRow>
@@ -247,53 +254,32 @@ function ProductActionBansSection() {
 			</Prose>
 			<PanelList>
 				<PanelRow label="getBanStates">
-					<InlineCode>getBanStates</InlineCode> takes{' '}
-					<InlineCode>{'{scopes, ipAddress, userId?, anonId?}'}</InlineCode> and returns one{' '}
-					<InlineCode>BanState</InlineCode> per restricted selected scope (empty when none), in
-					selected scope order, with{' '}
-					<InlineCode>{'{scope, source, expiresAt, totalWeight}'}</InlineCode>.{' '}
-					<InlineCode>scopes</InlineCode> is a non-empty explicit list of{' '}
-					<InlineCode>IP_ADDRESS</InlineCode>, <InlineCode>ANON</InlineCode>, or{' '}
-					<InlineCode>USER</InlineCode>; selecting <InlineCode>USER</InlineCode> requires{' '}
-					<InlineCode>userId</InlineCode>, and selecting <InlineCode>ANON</InlineCode> requires{' '}
-					<InlineCode>anonId</InlineCode>. Each scope is evaluated independently on its own history
-					— no cross-scope weighting or evidence union — and an active ban wins over an
-					excessive-activity candidate for the same scope. <InlineCode>source</InlineCode> is{' '}
-					<InlineCode>'active_bans'</InlineCode> or <InlineCode>'excessive_activities'</InlineCode>;{' '}
-					<InlineCode>expiresAt</InlineCode> is null for a candidate, and no target or evidence
-					fields are returned. Use it for a custom quota or limit response, and map the states to
-					client-safe copy before returning them from a server fn.
+					Takes explicit selected scopes and returns one <InlineCode>BanState</InlineCode> per
+					restricted scope (empty when none) in selected order, with{' '}
+					<InlineCode>{'{scope, source, expiresAt, totalWeight}'}</InlineCode>. Each scope is
+					evaluated independently on its own history, an active ban wins over an excessive-activity
+					candidate, and no target or evidence fields are returned. Use it for a custom quota or
+					limit response, and map states to client-safe copy before returning them from a server fn.
 				</PanelRow>
 				<PanelRow label="assertNotBanned">
-					<InlineCode>assertNotBanned</InlineCode> takes the same input and returns an empty array
-					when none of the selected scopes is restricted, or fails the standard{' '}
-					<InlineCode>RateLimitError</InlineCode> with the predicted wait message, which the app
-					boundary answers as 429. On refusal, the logged activity carries the request IP plus only
-					the refused scopes’ targets: <InlineCode>userId</InlineCode> only when{' '}
-					<InlineCode>USER</InlineCode> refused, <InlineCode>anonId</InlineCode> only when{' '}
-					<InlineCode>ANON</InlineCode> refused; <InlineCode>USER</InlineCode> weight still requires{' '}
-					<InlineCode>countTowardUserBan: true</InlineCode> on the op invocation. Callers name only
-					the scopes their action enforces; a game join can add <InlineCode>IP_ADDRESS</InlineCode>{' '}
-					or <InlineCode>ANON</InlineCode> when it intends context enforcement.
+					Takes the same selected scopes and returns an empty array when none is restricted, or
+					fails the standard <InlineCode>RateLimitError</InlineCode> with the predicted wait
+					message, which the app boundary answers as 429. On refusal, the logged activity carries
+					the request IP plus only the refused scopes’ targets, and <InlineCode>USER</InlineCode>{' '}
+					weight requires <InlineCode>countTowardUserBan: true</InlineCode>
+					on the op invocation and assertion. Callers name only the scopes their action enforces; a
+					game join can add <InlineCode>IP_ADDRESS</InlineCode> or <InlineCode>ANON</InlineCode>{' '}
+					when it intends context enforcement.
 				</PanelRow>
 				<PanelRow label="getBanScopeWeights">
-					<InlineCode>getBanScopeWeights</InlineCode> takes the same scope input plus a required
-					positive <InlineCode>lookback: Duration.Duration</InlineCode> (zero, negative, or
-					non-finite durations fail query validation) and returns{' '}
-					<InlineCode>BanScopeWeight[]</InlineCode> with{' '}
-					<InlineCode>{'{scope, totalWeight: bigint}'}</InlineCode> in selected scope order, with an
-					explicit zero row for each selected scope that has no activity in range. It sums
-					attributed activity weight in the active <InlineCode>activities</InlineCode> table over{' '}
-					<InlineCode>lookback</InlineCode> from the database clock, independently per scope,
-					through <InlineCode>selectActivityWeightsByTargetsForLookback</InlineCode> (
-					<InlineCode>src/db/models/activities---bans/queries.ts</InlineCode>; validation{' '}
-					<InlineCode>ByManyActivityTargetsLookback</InlineCode> in{' '}
-					<InlineCode>validations.ts</InlineCode>), a separate query from the hot ban check.
-					Archived activities are intentionally not searched — archives are inactive data, not a
-					reputation store; add archive history only if a real future requirement deliberately
-					changes that. No threshold, fixed window, decay, trust tier, active-ban lookup, or ban
-					conversion is applied; the product op owns threshold and response. Use it for
-					product-owned policy over recent active weight.
+					Takes the same selected scopes plus a required positive{' '}
+					<InlineCode>lookback: Duration.Duration</InlineCode> and returns{' '}
+					<InlineCode>{'{scope, totalWeight: bigint}'}</InlineCode> per selected scope, with an
+					explicit zero row when no activity is in range. It sums attributed weight in the active{' '}
+					<InlineCode>activities</InlineCode> table over the caller lookback from the database
+					clock, independently per scope, and does not search archived activities or apply a
+					threshold, window, decay, or active-ban lookup — the product op owns threshold and
+					response.
 				</PanelRow>
 				<PanelRow label="countTowardUserBan">
 					An op invocation option. Logging defaults to omitting the <InlineCode>USER</InlineCode>{' '}
@@ -418,12 +404,14 @@ export function AbusePanel() {
 
 			<PanelSection id="abuse-request-limiter" title="Request limiter">
 				<Prose>
-					<InlineCode>createRateLimit(max)</InlineCode> admits <InlineCode>max</InlineCode> requests
-					per network per <InlineCode>WINDOW_MS</InlineCode> (
-					<InlineCode>src/middleware/rate-limit.ts</InlineCode>). Each request adds{' '}
-					<InlineCode>ceil({threshold} / max)</InlineCode> to that lane’s score; the request that
-					pushes the score above {threshold} gets a 429. The scoped auth, refresh, and sign-out
-					buckets use the same formula in their own keys.
+					<InlineCode>createRateLimit(max)</InlineCode> admits up to <InlineCode>max</InlineCode>{' '}
+					requests per network per <InlineCode>WINDOW_MS</InlineCode> (
+					<InlineCode>src/middleware/rate-limit.ts</InlineCode>). Each accepted request adds{' '}
+					<InlineCode>ceil({threshold} / max)</InlineCode> to that lane’s score; a request that
+					arrives while the score is already at least {threshold} or whose weight would push it
+					above {threshold} is rejected with 429 without being recorded, so accepted events age out
+					individually and rejected traffic cannot slide the window. The scoped auth, refresh, and
+					sign-out buckets use the same formula in their own keys.
 				</Prose>
 				<PanelList>
 					<PanelRow label="createRateLimit(150)">

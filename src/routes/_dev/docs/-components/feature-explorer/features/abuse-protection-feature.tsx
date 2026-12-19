@@ -17,8 +17,8 @@ const threshold = EXCESSIVE_ACTIVITIES_THRESHOLD.toLocaleString('en-US')
 
 const stricterLimit = `const signInRateLimit = createRateLimit(3)
 
-export const handlePasswordSignIn = createServerFn({method: 'POST'})
-	.middleware([signInRateLimit, requireAnon])
+export const handlePasswordSignIn = createAnonServerFn({method: 'POST'})
+	.middleware([signInRateLimit])
 	.validator(Schema.toStandardSchemaV1(EmailPasswordCredentials))
 	.handler(async ({data, context}) => {
 		// run passwordSignIn, then set auth cookies
@@ -29,6 +29,7 @@ const states = yield* assertNotBanned({
 	scopes: ['USER'], // add 'IP_ADDRESS' / 'ANON' when the action enforces context
 	ipAddress,
 	userId,
+	countTowardUserBan: true, // matches the enclosing op invocation
 })
 
 // Server fn: attribute the op activity to USER when it should count
@@ -124,27 +125,22 @@ export function AbuseProtectionFeature() {
 					Auth middleware never enforces a <InlineCode>USER</InlineCode> ban. Decide what a
 					restriction means in the product — a game blocks playing or joining, social blocks
 					messaging, SaaS returns a quota or limit response — and check it inside the product op
-					with explicit scopes. Pass a <InlineCode>scopes</InlineCode> list of{' '}
-					<InlineCode>['USER']</InlineCode> checks only the User; add{' '}
+					with explicit scopes. Pass <InlineCode>['USER']</InlineCode> to check only the User; add{' '}
 					<InlineCode>IP_ADDRESS</InlineCode> or <InlineCode>ANON</InlineCode> when the action also
 					enforces request context. Without <InlineCode>countTowardUserBan: true</InlineCode> on the
 					op invocation, the op’s own activity will not feed or extend the{' '}
-					<InlineCode>USER</InlineCode> scope.
+					<InlineCode>USER</InlineCode> scope; pass the same opt-in to{' '}
+					<InlineCode>assertNotBanned</InlineCode> so its predicted wait matches logging.
 				</Prose>
 				<CodeBlock code={productBanGate} label="Product-action ban gate" language="typescript" />
 				<Prose>
-					<InlineCode>assertNotBanned</InlineCode> returns an empty array when none of the selected
-					scopes is restricted, or fails the standard rate-limit refusal (429 with the predicted
-					wait). For a custom quota or limit payload, call <InlineCode>getBanStates</InlineCode>{' '}
-					instead and map each restricted scope’s state (scope, source, expiry, and total weight) to
-					client-safe copy. For product-owned thresholds over raw recent weight, call{' '}
-					<InlineCode>getBanScopeWeights</InlineCode> with the same scopes and a required positive{' '}
-					<InlineCode>lookback: Duration.Duration</InlineCode>: it sums attributed weight in the
-					active <InlineCode>activities</InlineCode> table over that lookback from the database
-					clock and returns a weight or explicit zero per selected scope, with no threshold, window,
-					ban lookup, or archive history. The{' '}
-					<PanelLink panel="abuse">Rate limits & bans reference</PanelLink> owns the API fields and
-					scope rules.
+					<InlineCode>assertNotBanned</InlineCode> returns the standard 429 refusal with the
+					predicted wait. For a custom quota or limit payload, call{' '}
+					<InlineCode>getBanStates</InlineCode> and map each restricted scope’s state to client-safe
+					copy. For product-owned thresholds over recent weight, call{' '}
+					<InlineCode>getBanScopeWeights</InlineCode>. The{' '}
+					<PanelLink panel="abuse">Rate limits & bans reference</PanelLink> owns the helper fields,
+					scope rules, and lookup semantics.
 				</Prose>
 			</PanelSection>
 
@@ -177,27 +173,25 @@ export function AbuseProtectionFeature() {
 						denial carries zero.
 					</PanelRow>
 					<PanelRow label="attributed scopes">
-						Weight counts toward a scope only when an <InlineCode>activity_ban_scopes</InlineCode>{' '}
-						join row records its canonical scope and its target column is present. A retired
-						identity still records its active scope (<InlineCode>usersArchiveId</InlineCode> →{' '}
-						<InlineCode>USER</InlineCode>, <InlineCode>anonsArchiveId</InlineCode> →{' '}
-						<InlineCode>ANON</InlineCode>); the activities archive cascade moves attribution rows
-						with their activity.
+						Weight counts toward a scope only when its canonical{' '}
+						<InlineCode>activity_ban_scopes</InlineCode> row is present alongside the target column.
+						Auth logging omits <InlineCode>USER</InlineCode>; product ops opt in with{' '}
+						<InlineCode>countTowardUserBan: true</InlineCode> when the activity carries a User
+						target. Archive and restore cascades re-point targets, and the activities retention
+						cascade moves attribution rows with their activity.
 					</PanelRow>
 					<PanelRow label="own history">
-						Each scope counts only its own attributed activity: IP or Anon weight never folds into a
-						USER ban, and one scope’s evidence never answers for another. Auth logging omits{' '}
-						<InlineCode>USER</InlineCode>; product ops opt in with{' '}
-						<InlineCode>countTowardUserBan: true</InlineCode> when the activity carries a User
-						target.
+						Each scope counts only its own attributed activity: IP or Anon weight never folds into a{' '}
+						<InlineCode>USER</InlineCode> ban, and one scope’s evidence never answers for another.
 					</PanelRow>
 					<PanelRow label="known IP">
 						A failed-credential ban rejects a new network but lets the account owner sign in from a
 						network already on the User, and existing sessions keep working. Only unauthenticated
 						credential ops with a resolved User take this escape; sign-up/unknown email, recovery,
-						and restore have none. Authenticated account-email requests use the ACCOUNT allowance
-						instead. A third party can still deny a new network one window at a time; that is the
-						accepted cost of rejecting before hashing.
+						restore, and authenticated email requests have none (authenticated requests still
+						pre-check supplied scopes and charge the ACCOUNT allowance). A third party can still
+						deny a new network one window at a time; that is the accepted cost of rejecting before
+						hashing.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

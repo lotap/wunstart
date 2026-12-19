@@ -87,9 +87,10 @@ export function EmailPanel() {
 						(restore also requires the stored window active; resend caps stored code expiry at the
 						window deadline), and a grace period of {RESTORE_WINDOW}; a live anchor gets its own
 						notice. Both are best-effort after commit. A resend rotates the code and sends a removal
-						notice again without extending the window; it reuses the grant’s removal time and omits
-						requester evidence the grant does not store. A CURRENT restore with a live anchor sends
-						the anchor its email-change recovery code after the restore commits.
+						notice again without extending the window; it reuses the grant’s removal time and the
+						request timezone, and omits requester evidence the grant does not store. A CURRENT
+						restore with a live anchor sends the anchor its email-change recovery code after the
+						restore commits.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>
@@ -117,8 +118,9 @@ export function EmailPanel() {
 						its detail rows, while the recovery code travels only in its recovery-code email.
 					</PanelRow>
 					<PanelRow label="No outbox" labelVariant="text">
-						Notifications are not persisted or queued; every send gets one whole-chain retry (after
-						250 ms) only when the aggregate failure is <InlineCode>transient</InlineCode>. Codes are
+						Notifications are not persisted or queued. Every send — including notifications — goes
+						through <InlineCode>EmailService</InlineCode>’s whole-chain retry (one retry after 250
+						ms) only when the aggregate failure is <InlineCode>transient</InlineCode>. Codes are
 						hashed, and bodies or tokens never reach the activity log.
 					</PanelRow>
 					<PanelRow label="Failure kinds" labelVariant="text">
@@ -126,8 +128,10 @@ export function EmailPanel() {
 						<InlineCode>rejected</InlineCode>, and <InlineCode>ambiguous</InlineCode>. The chain
 						fails over on every kind except <InlineCode>rejected</InlineCode> (rejected stops
 						failover immediately); an <InlineCode>ambiguous</InlineCode> failure continues within
-						the attempt but prevents the whole-chain retry; a chain ending in{' '}
-						<InlineCode>config</InlineCode> does not retry.
+						the attempt but prevents the whole-chain retry. Only an all-
+						<InlineCode>config</InlineCode> chain aggregates to <InlineCode>config</InlineCode> and
+						does not retry; a <InlineCode>[transient, config]</InlineCode> chain still aggregates to{' '}
+						<InlineCode>transient</InlineCode> and can retry.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

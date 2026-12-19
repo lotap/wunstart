@@ -185,12 +185,17 @@ export function MiddlewarePanel() {
 
 			<PanelSection id="middleware-guards" title="Guards">
 				<Prose>
-					Every server function includes one of these guards. The guardless exception is{' '}
-					<InlineCode>handleVerifyAuth</InlineCode>, the session probe. It must accept signed-in and
-					Anon callers, so it carries a disable comment on its declaration with the reason. A public
-					flow that only serves Anons still uses <InlineCode>requireAnon</InlineCode> or{' '}
-					<InlineCode>requireAnonRegistered</InlineCode>; public does not mean guardless. Guards
-					read the already-verified context; they do not re-verify tokens.
+					Every server function picks a preconfigured builder from{' '}
+					<InlineCode>src/server-fns/_create-server-fn.ts</InlineCode>, which bakes in one of these
+					guards: <InlineCode>createAuthenticatedServerFn</InlineCode>,{' '}
+					<InlineCode>createAnonServerFn</InlineCode>, or{' '}
+					<InlineCode>createAnonRegisteredServerFn</InlineCode>. The guardless{' '}
+					<InlineCode>createPublicServerFn</InlineCode> is only for{' '}
+					<InlineCode>handleVerifyAuth</InlineCode>, the session probe that must accept signed-in
+					and Anon callers. A public flow that only serves Anons still uses{' '}
+					<InlineCode>createAnonServerFn</InlineCode> or{' '}
+					<InlineCode>createAnonRegisteredServerFn</InlineCode>. Guards read the already-verified
+					context; they do not re-verify tokens.
 				</Prose>
 				<PanelList>
 					{guards.map((guard) => (

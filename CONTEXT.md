@@ -31,7 +31,7 @@ An append-only security log entry written by an Op: outcome, weight, IP, and cre
 How strongly an Activity counts toward a Ban; a wrong password and a rate-limit denial carry different weight.
 
 **Attributed scope**:
-The Ban subject scope an Activity’s Weight counts toward, recorded as join rows in `activity_ban_scopes` (archived with the Activity). Archived targets retain their active subject scope in these rows — `usersArchiveId` stores `USER`, `anonsArchiveId` stores `ANON` — while `ARCHIVED_*` is a Ban-row scope. Authentication Activity omits `USER` attribution by default; product Ops opt in with `countTowardUserBan: true` when their Activity should contribute to a User Ban.
+The Ban subject scope an Activity’s Weight counts toward, recorded as join rows in `activity_ban_scopes` (archived with the Activity). Archived targets retain their active subject scope when attributed — an `anonsArchiveId` target stores `ANON`, and a `usersArchiveId` target stores `USER` only when the op opts in with `countTowardUserBan: true` (otherwise only IP/credential/Anon) — while `ARCHIVED_*` is a Ban-row scope. Authentication Activity omits `USER` attribution by default; product Ops opt in with `countTowardUserBan: true` when their Activity should contribute to a User Ban.
 
 **Ban**:
 A temporary block on one subject scope — IP network, failed credential (the email the attempt claimed), Anon, User, or an archive twin — once weighted Activity attributed to that scope crosses the threshold within a window. A Ban records scope, target, expiry, total Weight, and evidence arrays only; logging extends any active Ban for an implicated scope, with no policy matching.

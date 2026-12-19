@@ -97,7 +97,7 @@ const flowGroups = [
 					{
 						name: 'Tables',
 						where: 'schemas.ts',
-						job: 'Active and archive twins built through the table factories. The activities---bans join model owns activity_ban_scopes attribution rows, and bans record their scope, target, expiry, total weight, and evidence; archive/restore cascades re-point subjects and move attribution rows with archived activities. Deletes move rows, never hard-delete audit data; two no-twin exceptions are swept instead — a derived counter (its presentations are already Activities; auth_attempts keys network, credential, and account targets) and an active-only expiring capability such as restore grants (no lasting fact beyond the user archive row and removal activity, hard-deleted past retention).',
+						job: 'Active and archive twins built through the table factories. The activities---bans join model owns activity_ban_scopes attribution rows, and bans record their scope, target, expiry, total weight, and evidence; user/anon archive/restore cascades re-point target columns and leave canonical attribution rows with the activity, while only the activities retention cascade moves attribution rows to the archive twin. Deletes move rows, never hard-delete audit data; two no-twin exceptions are swept instead — a derived counter (its presentations are already Activities; auth_attempts keys network, credential, and account targets) and an active-only expiring capability such as restore grants (no lasting fact beyond the user archive row and removal activity, hard-deleted past retention).',
 					},
 					{
 						name: 'Validations',

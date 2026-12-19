@@ -10,8 +10,7 @@ const routeGroups = `src/routes/
   _auth-dynamic/(home)/index.tsx      // renders for everyone
   _auth-anon/about/route.tsx          // public`
 
-const protectedServerFn = `export const handleGetUserProfile = createServerFn({method: 'GET'})
-	.middleware([requireAuth])
+const protectedServerFn = `export const handleGetUserProfile = createAuthenticatedServerFn({method: 'GET'})
 	.handler(async ({context: {auth: {userId}, ipAddress}}) => {
 		return await runOp({
 			op: getUserProfile,
@@ -71,8 +70,8 @@ export function AuthFeature() {
 				<CodeBlock code={routeGroups} label="Route groups" language="text" />
 				<Prose>
 					The folder guards the screen, not the data. Every server function that reads private data
-					also adds <InlineCode>requireAuth</InlineCode> and reads the verified User from the
-					context.
+					uses <InlineCode>createAuthenticatedServerFn</InlineCode> (which bakes in{' '}
+					<InlineCode>requireAuth</InlineCode>) and reads the verified User from the context.
 				</Prose>
 				<CodeBlock
 					code={protectedServerFn}

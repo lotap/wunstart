@@ -44,7 +44,7 @@ const absoluteSessionCap =
 
 const requestPasscodeChart = (formPath: string) => `flowchart LR
   form(["${formPath}"]) -->|"email + intent"| fn["handleEmailRequestPasscode"]
-  fn -->|"middleware"| rl["rateLimit · requireAnon"] -->|"runOp"| op["emailRequestPasscode"]
+  fn -->|"middleware"| rl["requireAnon · rateLimit"] -->|"runOp"| op["emailRequestPasscode"]
   fn -->|"runOp · if unregistered"| reg["registerAnon"] -->|"insert"| anons[("anons")]
   reg -->|"log"| logs[("activities · bans")]
   reg -.->|"registered anon · Set-Cookie"| cookie[/"anon cookie"/]
@@ -54,12 +54,12 @@ const requestPasscodeChart = (formPath: string) => `flowchart LR
   op -->|"upsert code"| verifications[("email_verifications")]
   op -->|"hash code"| hash{{"AuthHasher DO"}}
   op -->|"send"| mail{{"EmailService"}}
-  op -->|"send fails"| failedArchive[("email_verifications_archive")]
+  op -->|"send fails · best-effort"| failedArchive[("email_verifications_archive")]
   op -->|"log"| logs`
 
 const verifyPasscodeChart = (formPath: string) => `flowchart LR
   form(["${formPath}"]) -->|"email + passcode"| fn["handleEmailVerifyPasscode"]
-  fn -->|"rate limit + requireAnonRegistered"| mw["rateLimit · requireAnonRegistered"] -->|"runOp"| op["emailVerifyPasscode"]
+  fn -->|"requireAnonRegistered + rate limit"| mw["requireAnonRegistered · rateLimit"] -->|"runOp"| op["emailVerifyPasscode"]
   op -->|"pre-check"| logs[("activities · bans")]
   op -->|"lookup / create"| account[("users · sessions")]
   op -->|"upsert row"| attempts[("auth_attempts")]
@@ -77,7 +77,7 @@ const verifyPasscodeChart = (formPath: string) => `flowchart LR
 
 const passwordSignInChart = `flowchart LR
   form(["/sign-in"]) -->|"email + password"| fn["handlePasswordSignIn"]
-  fn -->|"rate limit + requireAnon"| mw["rateLimit · requireAnon"] -->|"runOp"| op["passwordSignIn"]
+  fn -->|"requireAnon + rate limit"| mw["requireAnon · rateLimit"] -->|"runOp"| op["passwordSignIn"]
   op -->|"pre-check"| logs[("activities · bans")]
   op -->|"lookup"| users[("users")]
   op -.->|"passwordRehash handoff"| rehash["rehashPasswordInBackground · CAS update hash"] --> users
@@ -114,7 +114,7 @@ const refreshChart = `flowchart LR
   verify -->|"refresh ok"| context["server fn context"]`
 
 const signOutChart = `flowchart LR
-  menu(["/settings · user menu"]) -->|"this device"| outFn["handleSignOut"] --> authOut["signOutRateLimit · requireAuth"] -->|"runOp"| outOp["signOut"]
+  menu(["/settings · user menu"]) -->|"this device"| outFn["handleSignOut"] --> authOut["requireAuth · signOutRateLimit"] -->|"runOp"| outOp["signOut"]
   outOp -->|"refresh JWS"| secrets{{"authLayer secrets"}}
   outOp -->|"verify nonce"| hash{{"AuthHasher DO"}}
   outOp -->|"read"| active[("sessions")]
@@ -122,7 +122,7 @@ const signOutChart = `flowchart LR
   outOp -->|"fresh anon token"| anon["generateAnonToken"]
   outOp -->|"log"| logs[("activities · bans")]
   outFn -.->|"refresh in · clear auth · set anon"| cookie[/"Set-Cookie"/]
-  menu -->|"all devices"| allFn["handleSignOutAll"] --> authAll["signOutRateLimit · requireAuth"] -->|"runOp"| allOp["signOutAll"]
+  menu -->|"all devices"| allFn["handleSignOutAll"] --> authAll["requireAuth · signOutRateLimit"] -->|"runOp"| allOp["signOutAll"]
   allOp -->|"refresh JWS"| secrets
   allOp -->|"live session · user binding · nonce"| active
   allOp -->|"verify nonce"| hash
@@ -135,14 +135,14 @@ const signOutChart = `flowchart LR
 
 const passwordChangeChart = `flowchart LR
   form(["/settings"]) -->|"current password"| reverifyFn["handlePasswordReverify"]
-  reverifyFn -->|"rate limit + requireAuth"| mw1["rateLimit · requireAuth"] -->|"runOp"| reverifyOp["passwordReverify"]
+  reverifyFn -->|"requireAuth + rate limit"| mw1["requireAuth · rateLimit"] -->|"runOp"| reverifyOp["passwordReverify"]
   reverifyOp -->|"pre-check"| logs[("activities · bans")]
   reverifyOp -->|"verify / rehash"| users[("users")]
   reverifyOp -->|"verify / rehash"| hash{{"AuthHasher DO"}}
   reverifyOp -->|"fresh sudo · access JWE"| access[/"access cookie"/]
   reverifyOp -->|"log"| logs
   form -->|"new password"| changeFn["handlePasswordChange · strength check"]
-  changeFn -->|"rate limit + requireAuth"| mw2["rateLimit · requireAuth"] -->|"runOp"| changeOp["passwordChange"]
+  changeFn -->|"requireAuth + rate limit"| mw2["requireAuth · rateLimit"] -->|"runOp"| changeOp["passwordChange"]
   changeOp -->|"pre-check · live session · sudo"| logs
   changeOp -->|"update hash · bump generation"| users
   changeOp -->|"hash new password"| hash
@@ -155,10 +155,10 @@ const passwordChangeChart = `flowchart LR
 
 const emailChangeChart = `flowchart LR
   settings(["/settings"]) -->|"new email"| reqFn["handleEmailRequestPasscodeForEmailChange"]
-  reqFn -->|"rate limit + requireAuth"| mw["rateLimit · requireAuth"] -->|"runOp"| reqOp["emailRequestPasscode"]
+  reqFn -->|"requireAuth + rate limit"| mw["requireAuth · rateLimit"] -->|"runOp"| reqOp["emailRequestPasscode"]
   reqOp -->|"account allowance · upsert code · send"| mail{{"EmailService"}}
   settings -->|"new email + passcode"| changeFn["handleEmailChange"]
-  changeFn -->|"rate limit + requireAuth"| mw2["rateLimit · requireAuth"] -->|"runOp"| changeOp["emailChange"]
+  changeFn -->|"requireAuth + rate limit"| mw2["requireAuth · rateLimit"] -->|"runOp"| changeOp["emailChange"]
   changeOp -->|"sudo · live session · IP pre-check · account allowance"| verify["verify passcode"]
   changeOp -->|"update email · bump generation"| users[("users")]
   changeOp -->|"sign out other sessions on → reissue current device"| access[/"auth cookies"/]
@@ -169,7 +169,7 @@ const emailChangeChart = `flowchart LR
 
 const recoverEmailChart = `flowchart LR
   page(["/recover-email"]) -->|"email + recovery code"| fn["handleRecoverEmailChange"]
-  fn -->|"rate limit + requireAnon"| mw["rateLimit · requireAnon"] -->|"runOp"| op["recoverEmailChange"]
+  fn -->|"requireAnon + rate limit"| mw["requireAnon · rateLimit"] -->|"runOp"| op["recoverEmailChange"]
   op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
   op -->|"lookup anchor"| anchors[("email_change_recoveries")]
   op -->|"verify code"| hash{{"AuthHasher DO"}}
@@ -180,14 +180,14 @@ const recoverEmailChart = `flowchart LR
   op -->|"notify"| mail{{"EmailService"}}
   op -->|"log"| logs
   page -->|"resend"| resendFn["handleResendEmailChangeRecovery"]
-  resendFn -->|"rate limit + requireAnon"| resendMw["rateLimit · requireAnon"] -->|"runOp"| resendOp["resendEmailChangeRecovery"]
+  resendFn -->|"requireAnon + rate limit"| resendMw["requireAnon · rateLimit"] -->|"runOp"| resendOp["resendEmailChangeRecovery"]
   resendOp -->|"rotate code"| anchors
   resendOp -->|"send code"| mail
   resendOp -->|"log"| logs`
 
 const removeAccountChart = `flowchart LR
   settings(["/settings"]) -->|"remove"| fn["handleRemoveUser"]
-  fn -->|"rate limit + requireAuth → runOp"| op["removeUser"]
+  fn -->|"requireAuth + rate limit → runOp"| op["removeUser"]
   op -->|"sudo · live session · pre-check"| logs[("activities · bans")]
   op -->|"hash codes"| hash{{"AuthHasher DO"}}
   op -->|"archive"| archive[("users → users_archive")]
@@ -201,7 +201,7 @@ const removeAccountChart = `flowchart LR
 const restoreUserChart = `flowchart LR
   notice(["removal notice"]) -->|"grant id + code"| page(["/reactivate-account/$grantId"])
   page -->|"code"| fn["handleRestoreUser"]
-  fn -->|"rate limit + requireAnon"| mw["rateLimit · requireAnon"] -->|"runOp"| op["restoreUser"]
+  fn -->|"requireAnon + rate limit"| mw["requireAnon · rateLimit"] -->|"runOp"| op["restoreUser"]
   op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
   op -->|"verify · hash anchor code"| hash{{"AuthHasher DO"}}
   op -->|"restore · re-point · convert bans · re-arm anchor · create session · retire anon · close"| tx[("users_archive → users · user_restore_grants · activities · bans · bans_archive · email_change_recoveries · email_change_recoveries_archive · sessions · anons · anons_archive")]
@@ -239,7 +239,7 @@ const authFlows: FeatureFlow[] = [
 			'Checks rate limits and bans before issuing or verifying a code.',
 			'A registered anon whose row is missing is replaced with a fresh identity and the request retried once.',
 			'New emails create the account and session. Local email lands in Mailpit.',
-			'Failed sends archive the verification row immediately. Wrong codes count up to the verifier’s attempt limit before the row is archived.',
+			'Failed sends best-effort archive the verification row: concurrent-reset/missing-row races are swallowed; other failures are logged and an immediate retry can still hit the resend floor. Wrong codes count up to the verifier’s attempt limit before the row is archived.',
 			'A sign-up race against an existing email falls back to sign-in with the already-verified code.',
 		],
 		mailpit: true,
@@ -294,7 +294,7 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'Valid access tokens are decrypted, paired with the refresh JWS by session id, and checked with no Postgres round trip.',
 			'Refresh runs only when the access cookie is missing or invalid. The current generation rotates the session nonce and both token cookies, and records a short-lived grace token on the session for retries.',
-			'A one-generation-old refresh token replays through the grace token. Older tokens revoke the session and notify the account owner.',
+			'A one-generation-old refresh token replays through the grace token, revalidating the live session under a row lock held through signing so a concurrent sign-out or credential change cannot mint for a dead session. Older tokens revoke the session and notify the account owner.',
 			'A future-generation refresh token is rejected without revoking the session.',
 			'Refresh pre-checks only the IP network; USER scope is never enforced by auth, so a USER ban never refuses a refresh or falls through to Anon. An IP ban refusal still returns 429 with the cookies unchanged.',
 			'An invalid access token falls through to refresh rather than clearing cookies; only a definitive refresh failure, or a valid access token paired with an unusable or differently paired refresh token (both cookies present), clears both cookies and continues as an Anon.',
@@ -431,7 +431,7 @@ const authFlows: FeatureFlow[] = [
 		],
 		charts: [{source: removeAccountChart}],
 		notes: [
-			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, email verifications, and the recovery anchor, re-pointing activities, bans, and archived anon rows to the user archive — then inserts the current restore grant plus the anchor grant when the anchor is live.',
+			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, and the recovery anchor, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then inserts the current restore grant plus the anchor grant when the anchor is live.',
 			'Codes are hashed before the transaction. Notices are best-effort after commit; a send failure never fails the removal.',
 			'The op issues a fresh Anon token; the handler clears auth cookies and sets the anon cookie. A concurrent removal is a no-op success.',
 		],
@@ -694,24 +694,29 @@ export function AuthPanel() {
 						scoped to one code generation and resets when a re-request rotates the code.
 					</PanelRow>
 					<PanelRow label="storage">
-						Only the Argon2id hash is stored. A send failure archives the row immediately, so a
-						retry cannot race an undelivered code.
+						Only the Argon2id hash is stored. A send failure best-effort archives the row (guarded
+						by the passcode hash, so a concurrent reset survives): concurrent-reset/missing-row
+						races are swallowed; other failures are logged and an immediate retry can still hit the
+						resend floor.
 					</PanelRow>
 					<PanelRow label="cross-flow">
 						One active row exists per email and identity. Sign-up and sign-in share the Anon’s code;
 						reverify uses the User’s row. Anon-keyed codes verify only in the browser that requested
 						them; User-keyed codes work from any signed-in device. A code stays valid until it is
 						burned, expires, or is retired by sign-out-all, password change, email change,
-						email-change recovery, or account removal.
+						email-change recovery, or account removal (for the removed address).
 					</PanelRow>
 					<PanelRow label="delivery">
 						Development sends to Mailpit. Production uses the configured email transport.
 					</PanelRow>
 					<PanelRow label="signed-in limits">
 						Password/email reverify, email change, and signed-in passcode requests charge the
-						account auth attempt allowance before hashing or sending instead of charging a USER ban.
-						Auth logging excludes USER scope, so failures can weigh only on IP/Anon/credential
-						scopes. Details in <PanelLink panel="abuse">Rate limits & bans</PanelLink>.
+						account auth attempt allowance before hashing or sending instead of a USER ban;
+						signed-in issuance locks the User row and re-asserts generation before writing, while
+						the unauthenticated path can still mint for an old email after change/recovery (accepted
+						residual). Auth logging excludes USER scope, so failures weigh only on
+						IP/Anon/credential scopes. Details in{' '}
+						<PanelLink panel="abuse">Rate limits & bans</PanelLink>.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>
@@ -853,11 +858,13 @@ export function AuthPanel() {
 						that for freshness.
 					</PanelRow>
 					<PanelRow label="remove account">
-						Requires sudo. Archives the User; the users cascade archives sessions, email
+						Requires sudo. Archives the User; the users cascade archives sessions, user-keyed email
 						verifications, and the recovery anchor, re-points activities and bans including archive
 						twins, and re-points archived anon rows to the user archive. The same transaction
-						inserts the current restore grant and a live anchor grant. The op issues a fresh Anon
-						token; the handler clears auth cookies and sets the anon cookie.
+						retires remaining passcodes for the removed current address (including anon-keyed rows,
+						not the recovery anchor address) and inserts the current restore grant plus a live
+						anchor grant. The op issues a fresh Anon token; the handler clears auth cookies and sets
+						the anon cookie.
 					</PanelRow>
 					<PanelRow label="repeat removal">
 						A concurrent removal is treated as success; the desired end state is already true.
