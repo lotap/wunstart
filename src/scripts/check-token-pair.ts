@@ -35,10 +35,14 @@ import {parseTokenSecrets} from '#/lib/token-secrets.ts'
  * exercises each token purpose against its own distinct test secret (including
  * encrypting and extracting the refresh grace JWE). A second in-process config
  * gives all four purposes the same key id and secret: own-purpose extraction
- * still succeeds while every cross-purpose extraction fails in crypto rather
- * than payload parsing, proving HKDF purpose separation even when config
- * secrets are shared. It needs no database or `.env` values because the test
- * secrets are supplied in-process and failure logging is disabled.
+ * still succeeds while same-format cross-purpose extraction (access ↔ refresh
+ * grace JWE; refresh ↔ anon JWS) fails during decryption or signature
+ * verification rather than payload parsing, proving HKDF purpose separation
+ * even when config secrets are shared. Cross-format JWE/JWS mismatches are
+ * rejected by compact-serialization validation before key derivation, so this
+ * probe does not claim those pairs exercise purpose separation. It needs no
+ * database or `.env` values because the test secrets are supplied
+ * in-process and failure logging is disabled.
  *
  * Runs through `check:token-pair` and the full `check` gate.
  */
@@ -104,7 +108,6 @@ type CrossPurposeOutcome =
 	| {readonly ok: true}
 	| {
 			readonly ok: false
-			readonly operation: string | null
 			readonly unknownKeyId: boolean
 			readonly signatureFailed: boolean
 			readonly decryptionFailed: boolean
@@ -118,7 +121,6 @@ const inspectCrossPurpose = <A, E, R>(
 			if (!Schema.is(JwtHandlerError)(error))
 				return {
 					ok: false as const,
-					operation: null,
 					unknownKeyId: false,
 					signatureFailed: false,
 					decryptionFailed: false,
@@ -126,7 +128,6 @@ const inspectCrossPurpose = <A, E, R>(
 
 			return {
 				ok: false as const,
-				operation: error.operation,
 				unknownKeyId: isUnknownKeyIdError(error),
 				signatureFailed: error.cause instanceof joseErrors.JWSSignatureVerificationFailed,
 				decryptionFailed: error.cause instanceof joseErrors.JWEDecryptionFailed,
@@ -277,26 +278,10 @@ const sharedPurposeProgram = Effect.gen(function* () {
 			grace: yield* classify(extractRefreshGraceToken(graceToken)),
 		},
 		cross: {
-			access: {
-				refresh: yield* inspectCrossPurpose(extractRefreshTokenPayload(access.token)),
-				anon: yield* inspectCrossPurpose(extractAnonTokenPayload(access.token)),
-				grace: yield* inspectCrossPurpose(extractRefreshGraceToken(access.token)),
-			},
-			refresh: {
-				access: yield* inspectCrossPurpose(extractAccessTokenPayload(refreshToken)),
-				anon: yield* inspectCrossPurpose(extractAnonTokenPayload(refreshToken)),
-				grace: yield* inspectCrossPurpose(extractRefreshGraceToken(refreshToken)),
-			},
-			anon: {
-				access: yield* inspectCrossPurpose(extractAccessTokenPayload(anon.token)),
-				refresh: yield* inspectCrossPurpose(extractRefreshTokenPayload(anon.token)),
-				grace: yield* inspectCrossPurpose(extractRefreshGraceToken(anon.token)),
-			},
-			grace: {
-				access: yield* inspectCrossPurpose(extractAccessTokenPayload(graceToken)),
-				refresh: yield* inspectCrossPurpose(extractRefreshTokenPayload(graceToken)),
-				anon: yield* inspectCrossPurpose(extractAnonTokenPayload(graceToken)),
-			},
+			accessToGrace: yield* inspectCrossPurpose(extractRefreshGraceToken(access.token)),
+			graceToAccess: yield* inspectCrossPurpose(extractAccessTokenPayload(graceToken)),
+			refreshToAnon: yield* inspectCrossPurpose(extractAnonTokenPayload(refreshToken)),
+			anonToRefresh: yield* inspectCrossPurpose(extractRefreshTokenPayload(anon.token)),
 		},
 	}
 })
@@ -309,67 +294,27 @@ async function main() {
 		const crossChecks: ReadonlyArray<{
 			label: string
 			result: CrossPurposeOutcome
-			operation: string
+			failure: 'decryption' | 'signature'
 		}> = [
 			{
-				label: 'shared secret: access token rejected by refresh extractor',
-				result: shared.cross.access.refresh,
-				operation: 'verify',
-			},
-			{
-				label: 'shared secret: access token rejected by anon extractor',
-				result: shared.cross.access.anon,
-				operation: 'verify',
-			},
-			{
 				label: 'shared secret: access token rejected by grace extractor',
-				result: shared.cross.access.grace,
-				operation: 'decrypt',
-			},
-			{
-				label: 'shared secret: refresh token rejected by access extractor',
-				result: shared.cross.refresh.access,
-				operation: 'decrypt',
-			},
-			{
-				label: 'shared secret: refresh token rejected by anon extractor',
-				result: shared.cross.refresh.anon,
-				operation: 'verify',
-			},
-			{
-				label: 'shared secret: refresh token rejected by grace extractor',
-				result: shared.cross.refresh.grace,
-				operation: 'decrypt',
-			},
-			{
-				label: 'shared secret: anon token rejected by access extractor',
-				result: shared.cross.anon.access,
-				operation: 'decrypt',
-			},
-			{
-				label: 'shared secret: anon token rejected by refresh extractor',
-				result: shared.cross.anon.refresh,
-				operation: 'verify',
-			},
-			{
-				label: 'shared secret: anon token rejected by grace extractor',
-				result: shared.cross.anon.grace,
-				operation: 'decrypt',
+				result: shared.cross.accessToGrace,
+				failure: 'decryption',
 			},
 			{
 				label: 'shared secret: grace token rejected by access extractor',
-				result: shared.cross.grace.access,
-				operation: 'decrypt',
+				result: shared.cross.graceToAccess,
+				failure: 'decryption',
 			},
 			{
-				label: 'shared secret: grace token rejected by refresh extractor',
-				result: shared.cross.grace.refresh,
-				operation: 'verify',
+				label: 'shared secret: refresh token rejected by anon extractor',
+				result: shared.cross.refreshToAnon,
+				failure: 'signature',
 			},
 			{
-				label: 'shared secret: grace token rejected by anon extractor',
-				result: shared.cross.grace.anon,
-				operation: 'verify',
+				label: 'shared secret: anon token rejected by refresh extractor',
+				result: shared.cross.anonToRefresh,
+				failure: 'signature',
 			},
 		]
 
@@ -491,25 +436,12 @@ async function main() {
 					noncesMatch(shared.own.grace.value.previousNonce, GRACE_PREVIOUS_NONCE) &&
 					noncesMatch(shared.own.grace.value.nonce, GRACE_NONCE),
 			},
-			{
-				label: 'shared-secret same-format cross-purpose failures are crypto failures',
-				pass:
-					!shared.cross.access.grace.ok &&
-					shared.cross.access.grace.decryptionFailed &&
-					!shared.cross.grace.access.ok &&
-					shared.cross.grace.access.decryptionFailed &&
-					!shared.cross.refresh.anon.ok &&
-					shared.cross.refresh.anon.signatureFailed &&
-					!shared.cross.anon.refresh.ok &&
-					shared.cross.anon.refresh.signatureFailed,
-			},
-			...crossChecks.map(({label, result, operation}) => ({
+			...crossChecks.map(({label, result, failure}) => ({
 				label,
 				pass:
 					!result.ok &&
-					result.operation === operation &&
 					!result.unknownKeyId &&
-					result.operation !== 'parse',
+					(failure === 'decryption' ? result.decryptionFailed : result.signatureFailed),
 			})),
 		]
 
