@@ -40,7 +40,7 @@ import {RestoreAlreadyCompletedError, RestoreGrantExpiredError} from './restore-
 /**
  * Restores a removed User from a grant id and code. A valid CURRENT restore
  * re-arms the live anchor. The restore, session creation, and Anon retirement
- * commit together unless a auth-generation race wins; USER bans are
+ * commit together unless an auth-generation race wins; USER bans are
  * product-action restrictions and never withhold the session. Only the anchor
  * notice is sent afterward.
  */

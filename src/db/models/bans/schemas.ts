@@ -58,10 +58,11 @@ export const activeTable = createActiveTable(
 		 * active-ban arms (`WHERE col = $x AND expires_at >= now()`). Partial on
 		 * the non-null guard so NULL-heavy rows skip maintenance entirely, and
 		 * single-column on purpose: the composite unique key includes scope, so
-		 * it guarantees one row per (scope, target), not per target alone. The
-		 * target-only arms rely on validated inserts pairing each target column
-		 * with one scope (plus the single-target CHECK). Expiry filtering comes
-		 * free from that one heap fetch.
+		 * it guarantees one row per (scope, target), not per target alone. A
+		 * target-only arm can return multiple rows across scopes (for example a
+		 * repointed `USER` ban and an `ARCHIVED_USER` ban both carry `usersArchiveId`),
+		 * so consumers key results by scope; each matched row still takes one heap
+		 * fetch for expiry filtering.
 		 *
 		 * Bans are usually a handful of rows (sequential scans win), but a
 		 * distributed attack can create tens of thousands of distinct-target bans

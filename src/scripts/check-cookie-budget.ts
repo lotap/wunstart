@@ -28,7 +28,9 @@ import {MAX_TOKEN_KEY_ID_BYTES} from '#/lib/token-secrets.ts'
  * This is the single-byte max-payload case, not a hard byte maximum for every
  * valid payload: multi-byte or JSON-escaped metadata values can exceed the
  * browser limit for a hostile client’s own Anon identity (owned by the
- * soft-budget caveat on `ANON_METADATA_COOKIE_CAPS`).
+ * soft-budget caveat on `ANON_METADATA_COOKIE_CAPS`). The fill-map lockstep
+ * catches new capped fields, not a new uncapped payload field; adding a
+ * cookie-carried field remains a review-time budget obligation.
  *
  * Runs through `check:cookies` and the full `check` gate. Test secrets are
  * supplied in-process, so it needs no database or `.env` values.
