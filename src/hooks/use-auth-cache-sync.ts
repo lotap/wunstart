@@ -19,8 +19,8 @@ import {
  * writes a storage marker; this listener drops the cache and refreshes the
  * router here. A password or email change keeps the same user, so
  * `notifyOtherTabsSameUserUpdate` writes its own marker: other tabs refetch
- * profile and sessions and drop the privileged email cache without clearing
- * their whole cache.
+ * profile and sessions and reset the privileged email query (notifying active
+ * observers) without clearing their whole cache.
  */
 export function useAuthCacheSync() {
 	const queryClient = useQueryClient()
@@ -42,7 +42,7 @@ export function useAuthCacheSync() {
 			}
 
 			if (event.key === sameUserUpdateStorageKey) {
-				queryClient.removeQueries({queryKey: userEmailQueryKey})
+				void queryClient.resetQueries({queryKey: userEmailQueryKey})
 				void Promise.all([
 					queryClient.invalidateQueries({queryKey: userProfileQueryKey}),
 					queryClient.invalidateQueries({queryKey: sessionsQueryKey}),

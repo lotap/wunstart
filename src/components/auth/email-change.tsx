@@ -193,7 +193,7 @@ function VerifyNewEmailForm({
 						if (result.sudoExpiresAt) setSudoExpiresAt(result.sudoExpiresAt)
 
 						clearLastUsedEmail(queryClient)
-						queryClient.removeQueries({queryKey: userEmailQueryKey})
+						void queryClient.resetQueries({queryKey: userEmailQueryKey})
 						notifyOtherTabsSameUserUpdate()
 
 						await Promise.all([
@@ -237,9 +237,9 @@ function VerifyNewEmailForm({
 
 /**
  * The full email address, sudo-gated. Never shares the profile cache key, and
- * the caller must enable it only under sudo and drop it when sudo lapses — a
+ * the caller must enable it only under sudo and reset it when sudo lapses — a
  * stale full address in cache would defeat the profile masking. Its query key
- * lives in `identity-cache` so other tabs can drop it after a same-user update
+ * lives in `identity-cache` so other tabs can reset it after a same-user update
  */
 const userEmailQueryOptions = ({
 	serverFn,
@@ -268,9 +268,12 @@ export function ChangeEmailForm({closeEmailChangeDrawer}: {closeEmailChangeDrawe
 	})
 
 	useEffect(() => {
-		/** Drop the privileged address the moment sudo lapses so it never lingers in cache */
+		/**
+		 * Reset the privileged address the moment sudo lapses so it never lingers
+		 * in cache; resetting notifies a mounted observer, unlike cache removal.
+		 */
 		if (!hasSudo)
-			queryClient.removeQueries({
+			void queryClient.resetQueries({
 				queryKey: userEmailQueryOptions({serverFn: handleGetUserEmailFn}).queryKey,
 			})
 	}, [hasSudo, queryClient, handleGetUserEmailFn])
