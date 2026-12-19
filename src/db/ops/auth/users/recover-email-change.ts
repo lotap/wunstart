@@ -22,7 +22,7 @@ import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {EmailChangeRecoveryCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {sendEmailChangeConfirmation} from './_email-change-notifications.ts'
-import {retireExpiredRecoveryAnchors, verifyDummyRecoveryCode} from './_email-change-recovery.ts'
+import {verifyDummyRecoveryCode} from './_email-change-recovery.ts'
 import {RECOVERY_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
 
 /**
@@ -108,13 +108,10 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 	const anchors = yield* recoveriesQueries.selectByAnchorEmail({anchorEmail: email})
 	const activeAnchors = anchors.filter((anchor) => anchor.isWindowActive)
-	const hasExpiredAnchors = anchors.length !== activeAnchors.length
 	const [anchor] = activeAnchors
 
 	if (activeAnchors.length !== 1 || !anchor) {
 		yield* verifyDummyRecoveryCode(code, ipAddress)
-
-		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
 
 		return yield* failure({
 			failureCause: activeAnchors.length > 1 ? 'ANCHOR_AMBIGUOUS' : 'ANCHOR_NOT_FOUND',
@@ -124,8 +121,6 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 	if (!anchor.isCodeActive) {
 		yield* verifyDummyRecoveryCode(code, ipAddress)
-
-		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
 
 		return yield* failure({
 			failureCause: 'CODE_EXPIRED',
@@ -150,8 +145,6 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	if (!reservation) {
 		yield* verifyDummyRecoveryCode(code, ipAddress)
 
-		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
-
 		return yield* failure({
 			failureCause: 'RESERVATION_REFUSED',
 			/** Audit-only attribution; auth failure weight is attributed to IP/credential scopes */
@@ -162,16 +155,12 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	const isValid = yield* verifyTarget(anchor.codeHash, code).pipe(withPreAuthHashing(ipAddress))
 
 	if (!isValid) {
-		if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
-
 		return yield* failure({
 			failureCause: 'WRONG_RECOVERY_CODE',
 			/** Audit-only attribution; auth failure weight is attributed to IP/credential scopes */
 			meta: {anchorId: anchor.id, userId: anchor.userId},
 		})
 	}
-
-	if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
 
 	const db = yield* DB
 

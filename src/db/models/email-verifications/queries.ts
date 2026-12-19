@@ -159,7 +159,7 @@ export const rotateExpiringCodeByEmail = createPreparedQuery({
 			})
 			.where(
 				and(
-					eq(email, sql.placeholder('email')),
+					sql`lower(${email}) = lower(${sql.placeholder('email')})`,
 					or(
 						and(isNotNull(anonId), eq(anonId, sql.placeholder('anonId'))),
 						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),

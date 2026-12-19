@@ -2,6 +2,14 @@ import {Effect} from 'effect'
 
 import type {Tx} from '#/db/helpers/types.ts'
 import {archiveByEmail, archiveByUser} from '#/db/models/email-verifications/cascades.ts'
+import {extractPgCode} from '#/db/ops/_extract-pg-error.ts'
+
+/**
+ * Bounded savepoint attempts for one email sweep: each `23503` means a dead
+ * Anon’s rows were removed by its cascade, so retries drain; exhausting the cap
+ * propagates the FK failure instead of committing a partial sweep.
+ */
+const EMAIL_PASSCODE_SWEEP_ATTEMPTS = 3
 
 /**
  * Retires outstanding `email_verifications` rows inside the caller’s
@@ -22,6 +30,13 @@ import {archiveByEmail, archiveByUser} from '#/db/models/email-verifications/cas
  * material, and nothing verifies a dead code again, so a copy would only widen
  * its exposure.
  *
+ * Each email sweep runs in a savepoint and retries in a bounded loop when its
+ * archive insert hits Postgres `23503`: a concurrent Anon retirement deleted a
+ * parent row after the select. One failed batch proves at least one dead
+ * parent’s rows were removed by its cascade, so fresh savepoint retries drain;
+ * at the cap the `23503` propagates so the caller rolls back rather than
+ * committing a partial sweep. Other database failures are not retried.
+ *
  * `ArchiveNotFoundError` means another writer already retired the rows — the
  * normal no-op for either sweep. `ArchiveCountMismatchError` stays uncaught so
  * the caller’s `retryTransientOrArchiveRace` rolls the transaction back and
@@ -37,7 +52,23 @@ export const retireUserPasscodes = Effect.fn('retireUserPasscodes')(function* (
 		)
 
 	for (const email of new Set(emails))
-		yield* archiveByEmail({email}, {tx}).pipe(
-			Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
-		)
+		for (let attempt = 1; attempt <= EMAIL_PASSCODE_SWEEP_ATTEMPTS; attempt++) {
+			const swept = yield* tx
+				.transaction((savepointTx) => archiveByEmail({email}, {tx: savepointTx}))
+				.pipe(
+					Effect.as(true),
+					Effect.catchTags({
+						ArchiveNotFoundError: () => Effect.succeed(true),
+						EffectDrizzleQueryError: (drizzleError) => {
+							if (extractPgCode(drizzleError) !== '23503') return Effect.fail(drizzleError)
+
+							if (attempt === EMAIL_PASSCODE_SWEEP_ATTEMPTS) return Effect.fail(drizzleError)
+
+							return Effect.succeed(false)
+						},
+					}),
+				)
+
+			if (swept) break
+		}
 })

@@ -86,6 +86,12 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 			message: 'must provide either anonTokenPayload or userId',
 		})
 
+	if (userId && anonTokenPayload)
+		return yield* opsFailure({
+			failureCause: 'INVALID_PARAMS',
+			message: 'must provide either anonTokenPayload or userId, not both',
+		})
+
 	/** Only registered anons have a database row, so only their id may populate the FK column */
 	const registeredAnonId = anonTokenPayload?.registered ? anonTokenPayload.id : undefined
 

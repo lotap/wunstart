@@ -17,7 +17,6 @@ import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {EmailCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {sendEmailChangeRecoveryCode} from './_email-change-notifications.ts'
-import {retireExpiredRecoveryAnchors} from './_email-change-recovery.ts'
 
 /**
  * Sends a fresh recovery code to the anchor for one address.
@@ -72,7 +71,6 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 
 	const anchors = yield* recoveriesQueries.selectByAnchorEmail({anchorEmail: email})
 	const activeAnchors = anchors.filter((anchor) => anchor.isWindowActive)
-	const hasExpiredAnchors = anchors.length !== activeAnchors.length
 	const [anchor] = activeAnchors
 
 	const recoveryCode = generateNumericCode(RECOVERY_CODE_LENGTH)
@@ -104,8 +102,6 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 				windowExpiresAt: rotated.windowExpiresAt,
 			}
 	}
-
-	if (hasExpiredAnchors) yield* retireExpiredRecoveryAnchors(email)
 
 	if (rotatedAnchor)
 		yield* sendEmailChangeRecoveryCode({

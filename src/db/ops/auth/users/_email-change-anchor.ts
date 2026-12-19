@@ -24,16 +24,16 @@ type EmailChangeAnchorResult =
  * the one-per-User unique slot, so it is archived before a new one is armed.
  *
  * The caller holds the User row lock (the auth-generation assertion), so a
- * concurrent forward change or revert for this User cannot interleave. A
- * lazy expiry archive from the public recovery page does not take that lock
- * and can remove the selected row once its window closes, in either archive
- * branch below. That lost race is `ArchiveNotFoundError` (the row is already
- * gone) and is swallowed here; a count mismatch from the archive’s own delete
- * race surfaces instead, rolling the caller’s transaction back for its
- * `retryTransientOrArchiveRace`. If that retry runs after the anchor window has
- * closed, it arms a fresh anchor for the previous address instead of clearing —
- * accepted: the return-to-anchor clear applies only while the window is active,
- * so after expiry the change is an ordinary forward change.
+ * concurrent forward change, revert, or removal for this User cannot archive
+ * or replace the row between the select and the archive below; every path that
+ * archives an active anchor holds that same lock. Restore re-arm runs against
+ * the removed User with no active anchor row and only inserts from its archive.
+ * A count mismatch from the archive’s own delete race still surfaces, rolling
+ * the caller’s transaction back for its `retryTransientOrArchiveRace`. If that
+ * retry runs after the anchor window has closed, it arms a fresh anchor for
+ * the previous address instead of clearing — accepted: the return-to-anchor
+ * clear applies only while the window is active, so after expiry the change is
+ * an ordinary forward change.
  */
 export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(function* ({
 	userId,
@@ -52,10 +52,7 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 
 	if (existing?.isWindowActive) {
 		if (existing.anchorEmail.toLowerCase() === newEmail.toLowerCase()) {
-			yield* recoveriesCascades.archive({id: existing.id}, {tx}).pipe(
-				/** A concurrent lazy archive already removed the row once its window closed */
-				Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
-			)
+			yield* recoveriesCascades.archive({id: existing.id}, {tx})
 
 			return {kind: 'cleared', anchorEmail: existing.anchorEmail} satisfies EmailChangeAnchorResult
 		}
@@ -67,12 +64,7 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 		} satisfies EmailChangeAnchorResult
 	}
 
-	if (existing) {
-		yield* recoveriesCascades.archive({id: existing.id}, {tx}).pipe(
-			/** A concurrent lazy archive of the expired row already did this */
-			Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
-		)
-	}
+	if (existing) yield* recoveriesCascades.archive({id: existing.id}, {tx})
 
 	const [created] = yield* recoveriesQueries.insert(
 		{userId, anchorEmail: previousEmail, codeHash},
