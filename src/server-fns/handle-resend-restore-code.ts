@@ -20,13 +20,14 @@ export const handleResendRestoreCode = createServerFn({method: 'POST'})
 	.middleware([rateLimit, requireAnon])
 	.validator(Schema.toStandardSchemaV1(RestoreGrantCredentials))
 	.handler(async ({data, context}) => {
-		const {ipAddress, anon} = context
+		const {ipAddress, timezone, anon} = context
 
 		await runOp({
 			op: resendRestoreCode,
 			data: {
 				input: data,
 				ipAddress,
+				timezone,
 				anonTokenPayload: anon,
 			},
 			layers: [authLayer, dbLayer, emailLayer],

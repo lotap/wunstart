@@ -7,8 +7,9 @@ import {renderAccountRemovalNotice} from '#/email/templates/account-removal-noti
 import type {SecurityNotificationContext} from '#/email/templates/security-notification.tsx'
 
 /**
- * Grant facts plus the optional request evidence captured for a removal notice;
- * a resend supplies only the grant facts and no evidence.
+ * Grant facts plus optional request evidence captured for a removal notice. A
+ * resend supplies the grant facts and request timezone, omitting IP/location
+ * and device evidence the grant does not store.
  */
 type AccountRemovalNoticeContext = {
 	to: string

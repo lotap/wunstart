@@ -27,10 +27,12 @@ import {generateRestoreCode} from './_restore-user-code.ts'
 const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 	input: {grantId},
 	ipAddress,
+	timezone,
 	anonTokenPayload,
 }: {
 	input: (typeof RestoreGrantCredentials)['Type']
 	ipAddress: string
+	timezone: string | null
 	anonTokenPayload: AnonTokenPayloadCustomClaims
 }) {
 	const registeredAnonId = anonTokenPayload.registered ? anonTokenPayload.id : undefined
@@ -78,7 +80,7 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 	}
 
 	if (sent) {
-		/** Resend is not a removal event: only the grant's removal time and deadline travel */
+		/** Resend is not a removal event: only the grant facts and request timezone travel */
 		yield* sendAccountRemovalNotice({
 			to: sent.email,
 			code: nextRestoreCode.code,
@@ -86,6 +88,7 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 			kind: sent.kind,
 			occurredAt: sent.createdAt,
 			windowExpiresAt: sent.windowExpiresAt,
+			timezone,
 		}).pipe(
 			Effect.ignore({
 				log: true,
