@@ -11,7 +11,7 @@ const labelPrefix = tableName
 
 const {passwordHash, ...nonsensitiveCols} = getColumns(activeTable)
 
-const {id, email, updatedAt, sessionGeneration} = nonsensitiveCols
+const {id, email, updatedAt, authGeneration} = nonsensitiveCols
 
 /// INSERT ///
 
@@ -24,7 +24,7 @@ export const insert = createPreparedQuery({
 				email: sql.placeholder('email'),
 				passwordHash: sql.placeholder('passwordHash'),
 			})
-			.returning({id, email, sessionGeneration})
+			.returning({id, email, authGeneration})
 			.prepare(`${labelPrefix}_insert`),
 })
 
@@ -62,7 +62,7 @@ export const selectIdentityForUpdate = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
 		qx
-			.select({id, email, updatedAt, passwordHash, sessionGeneration})
+			.select({id, email, updatedAt, passwordHash, authGeneration})
 			.from(activeTable)
 			.where(eq(id, sql.placeholder('id')))
 			.limit(1)
@@ -71,43 +71,43 @@ export const selectIdentityForUpdate = createPreparedQuery({
 })
 
 /**
- * Reads the identity generation without locking. Entry checks capture it
+ * Reads the auth generation without locking. Entry checks capture it
  * before authorization so their transaction can detect a later revocation or
- * identity change; authoritative transactions use the ForUpdate variant.
+ * auth-state change; authoritative transactions use the ForUpdate variant.
  */
-export const selectSessionGeneration = createPreparedQuery({
+export const selectAuthGeneration = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
 		qx
-			.select({sessionGeneration})
+			.select({authGeneration})
 			.from(activeTable)
 			.where(eq(id, sql.placeholder('id')))
 			.limit(1)
-			.prepare(`${labelPrefix}_select_session_generation`),
+			.prepare(`${labelPrefix}_select_auth_generation`),
 })
 
 /**
- * Locks the user row and returns the committed identity generation. Session
+ * Locks the user row and returns the committed auth generation. Session
  * creation compares it against the value read before credential verification,
- * which serializes the insert against revocation and identity changes.
+ * which serializes the insert against revocation and auth-state changes.
  */
-export const selectSessionGenerationForUpdate = createPreparedQuery({
+export const selectAuthGenerationForUpdate = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
 		qx
-			.select({sessionGeneration})
+			.select({authGeneration})
 			.from(activeTable)
 			.where(eq(id, sql.placeholder('id')))
 			.limit(1)
 			.for('update')
-			.prepare(`${labelPrefix}_select_session_generation_for_update`),
+			.prepare(`${labelPrefix}_select_auth_generation_for_update`),
 })
 
 const {
 	id: _id,
 	createdAt: _createdAt,
 	updatedAt: _updatedAt,
-	sessionGeneration: _sessionGeneration,
+	authGeneration: _authGeneration,
 	...profileCols
 } = nonsensitiveCols
 
@@ -179,16 +179,16 @@ export const updateEmail = createPreparedQuery({
 			.prepare(`${labelPrefix}_update_email`),
 })
 
-/** Bumps the identity generation and returns the new value; run it in the same transaction as the revocation or identity change */
-export const incrementSessionGeneration = createPreparedQuery({
+/** Bumps the auth generation and returns the new value; run it in the same transaction as the revocation or auth-state change */
+export const incrementAuthGeneration = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
 		qx
 			.update(activeTable)
-			.set({sessionGeneration: sql`${sessionGeneration} + 1`})
+			.set({authGeneration: sql`${authGeneration} + 1`})
 			.where(eq(id, sql.placeholder('id')))
-			.returning({sessionGeneration})
-			.prepare(`${labelPrefix}_increment_session_generation`),
+			.returning({authGeneration})
+			.prepare(`${labelPrefix}_increment_auth_generation`),
 })
 
 /// ARCHIVE ///

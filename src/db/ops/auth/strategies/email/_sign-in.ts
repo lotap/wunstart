@@ -28,11 +28,11 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 	user: {
 		id: string
 		email: string
-		sessionGeneration: number
+		authGeneration: number
 	}
 	ctx: VerifyPasscodeContext
 }) {
-	const {id: userId, email: userEmail, sessionGeneration} = user
+	const {id: userId, email: userEmail, authGeneration} = user
 
 	return yield* Effect.gen(function* () {
 		/**
@@ -77,7 +77,7 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 									region,
 									nonce,
 									nonceHash,
-									expectedSessionGeneration: sessionGeneration,
+									expectedAuthGeneration: authGeneration,
 								},
 								tx,
 							),
@@ -101,7 +101,7 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 				}),
 			),
 		).pipe(
-			Effect.catchTag('SessionGenerationChangedError', () =>
+			Effect.catchTag('AuthGenerationChangedError', () =>
 				opsFailure({
 					failureCause: 'SESSION_REVOKED_DURING_SIGN_IN',
 					/** The passcode was valid; the identity changed before the insert. Audit only, no ban weight */

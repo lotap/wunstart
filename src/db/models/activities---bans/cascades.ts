@@ -40,7 +40,6 @@ export const archiveScopesForActivities = Effect.fn('archiveScopesForActivities'
 			id: row.id,
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
-			activityId: null,
 			activitiesArchiveId,
 			scope: row.scope,
 		})

@@ -205,7 +205,7 @@ const restoreUserChart = `flowchart LR
   op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
   op -->|"verify · hash anchor code"| hash{{"AuthHasher DO"}}
   op -->|"restore · re-point · convert bans · re-arm anchor · create session · retire anon · close"| tx[("users_archive → users · user_restore_grants · activities · bans · bans_archive · email_change_recoveries · email_change_recoveries_archive · sessions · anons · anons_archive")]
-  op -->|"session-generation race"| race["reactivated · no session"]
+  op -->|"auth-generation race"| race["reactivated · no session"]
   op -->|"session + access returned"| cookie[/"handler sets auth cookies"/]
   op -->|"re-armed anchor code"| mail{{"EmailService"}}
   op -->|"log"| logs
@@ -319,7 +319,7 @@ const authFlows: FeatureFlow[] = [
 		charts: [{source: signOutChart}],
 		notes: [
 			'Archives sessions, clears auth cookies, and issues a fresh Anon on success.',
-			'Single sign-out verifies the refresh token. Sign out all verifies that the refresh session is still live, belongs to the authenticated User, and its nonce matches, then bumps the User’s session generation, archives every Session, and retires every outstanding email passcode for the User and email; a dead session surfaces an error instead of a local sign-out.',
+			'Single sign-out verifies the refresh token. Sign out all verifies that the refresh session is still live, belongs to the authenticated User, and its nonce matches, then bumps the User’s auth generation, archives every Session, and retires every outstanding email passcode for the User and email; a dead session surfaces an error instead of a local sign-out.',
 		],
 	},
 	{
@@ -345,7 +345,7 @@ const authFlows: FeatureFlow[] = [
 		],
 		charts: [{source: passwordChangeChart}],
 		notes: [
-			'Requires a fresh sudo verification. Password change updates the hash, bumps the User’s session generation, and retires every outstanding email passcode. With the Sign out of other sessions option on it archives other sessions and reissues this device by default; unchecking the option keeps them. Settings shows the option for every password set or change; the welcome setup drawer omits it and sends false, leaving other sessions live. Sends a confirmation email.',
+			'Requires a fresh sudo verification. Password change updates the hash, bumps the User’s auth generation, and retires every outstanding email passcode. With the Sign out of other sessions option on it archives other sessions and reissues this device by default; unchecking the option keeps them. Settings shows the option for every password set or change; the welcome setup drawer omits it and sends false, leaving other sessions live. Sends a confirmation email.',
 			'Password and email reverify charge the signed-in account attempt allowance before hashing; auth pre-checks ignore USER scope, so a USER ban never blocks reverify or account changes.',
 			'Stale sudo fails before any update; new passwords are strength-checked in the handler.',
 		],
@@ -374,7 +374,7 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'Settings → Profile requires sudo for the request and confirms sudo, live session, and the IP ban pre-check at confirm. The passcode request charges the account allowance before sending; the confirm verifies through email-change passcode rules.',
 			'The first forward change arms a recovery anchor at the previous address and sends it a recovery code; a later change keeps the anchor, changing back clears it, and an expired anchor is archived and replaced. The previous non-anchor address gets a confirmation, never a usable code.',
-			'With Sign out of other sessions on, other sessions are archived and this device is reissued; off keeps them. The change bumps session generation and retires outstanding passcodes; confirmation and anchor mail are best-effort after commit.',
+			'With Sign out of other sessions on, other sessions are archived and this device is reissued; off keeps them. The change bumps auth generation and retires outstanding passcodes; confirmation and anchor mail are best-effort after commit.',
 		],
 		mailpit: true,
 	},
@@ -401,7 +401,7 @@ const authFlows: FeatureFlow[] = [
 		charts: [{source: recoverEmailChart}],
 		notes: [
 			'The page is signed out only. A wrong code gets the same generic error as a missing, expired, or ambiguous anchor, and the anchor is never retired by guesses.',
-			'A successful revert restores the anchor address, clears any password, bumps the identity generation, archives every Session, and archives the anchor. It never arms another code; only the removed address gets a notice.',
+			'A successful revert restores the anchor address, clears any password, bumps the auth generation, archives every Session, and archives the anchor. It never arms another code; only the removed address gets a notice.',
 			`Resend rotates the code and restarts its code clock (${RECOVERY_CODE_EXPIRATION}, capped at the window deadline); the recovery window stays ${RECOVERY_WINDOW} from the first change. More than one active anchor for the address sends nothing.`,
 			'If another account holds the anchor address when a correct code arrives, the revert fails closed. Support verifies the account owner and restores the address manually.',
 		],
@@ -462,9 +462,9 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'The page is signed out only and takes the grant id from the path and the code; the email is never shown or requested.',
 			'Wrong codes charge IP, credential, and the registered Anon when present; never the User. A malformed grant UUID resolves to the client invalid-grant outcome, while an unknown server grant returns the 422 invalid-grant message; a closed grant or expired window is returned as a normal outcome (`already_restored`, `grant_expired`) instead of a 422 failure.',
-			'Reactivation mints a session and retires the Anon inside the restore transaction unless the session-generation race wins; the handler sets auth cookies when a session is returned. Only that race leaves the User restored without a session (the page’s `restoredWithoutSession` state). USER bans are product-action restrictions and never withhold reactivation.',
+			'Reactivation mints a session and retires the Anon inside the restore transaction unless the auth-generation race wins; the handler sets auth cookies when a session is returned. Only that race leaves the User restored without a session (the page’s `restoredWithoutSession` state). USER bans are product-action restrictions and never withhold reactivation.',
 			`Resend rotates the code and restarts its code clock (${RESTORE_CODE_EXPIRATION}, capped at the window deadline); the restore window stays ${RESTORE_WINDOW} from removal.`,
-			'A CURRENT grant re-arms a still-live archived anchor inside the restore transaction and sends it a fresh code after commit; an ANCHOR grant returns the User to the old address and does not re-arm the anchor (it stays archived).',
+			'A CURRENT grant re-arms a still-live anchor archived by removal inside the restore transaction and sends it a fresh code after commit; an ANCHOR grant returns the User to the old address and does not re-arm the anchor (it stays archived).',
 		],
 		mailpit: true,
 	},
@@ -514,7 +514,7 @@ function EmailChangeRecoverySection() {
 				</PanelRow>
 				<PanelRow label="revert">
 					The signed-out page takes the anchor address and code. Success restores the address,
-					clears any password, bumps <InlineCode>sessionGeneration</InlineCode>, archives every
+					clears any password, bumps <InlineCode>authGeneration</InlineCode>, archives every
 					Session, and archives the anchor in one transaction. It never arms another code; only the
 					removed address gets a notice.
 				</PanelRow>
@@ -585,24 +585,25 @@ function RemovalRecoverySection() {
 				<PanelRow label="reactivate">
 					The signed-out page takes the grant id and the code. A successful transaction locks the
 					grant group, re-inserts the User with the archived id and creation time, the grant email,
-					no password, and generation 0; re-points activities and bans (activity targets re-point
-					while canonical <InlineCode>activity_ban_scopes</InlineCode> rows stay with the activity;
-					an <InlineCode>ARCHIVED_USER</InlineCode> ban converts to <InlineCode>USER</InlineCode>,
+					no password, and the archived <InlineCode>authGeneration</InlineCode> plus one; re-points
+					activities and bans (activity targets re-point while canonical{' '}
+					<InlineCode>activity_ban_scopes</InlineCode> rows stay with the activity; an{' '}
+					<InlineCode>ARCHIVED_USER</InlineCode> ban converts to <InlineCode>USER</InlineCode>,
 					merging into an existing pre-removal <InlineCode>USER</InlineCode> ban and archiving the
 					merged-away row); restores model cascades keyed by <InlineCode>usersArchiveId</InlineCode>{' '}
-					from the users restore cascade (there is no opt-in registry); re-arms the anchor only
-					through CURRENT and captures it for the post-commit notice; then closes every grant in the
-					group. The group lock serializes CURRENT and ANCHOR grants. A taken address rolls the
-					whole transaction back.
+					from the users restore cascade (there is no opt-in registry); re-arms the removal-archived
+					live anchor only through CURRENT and captures it for the post-commit notice; then closes
+					every grant in the group. The group lock serializes CURRENT and ANCHOR grants. A taken
+					address rolls the whole transaction back.
 				</PanelRow>
 				<PanelRow label="session">
 					Inside the same restore transaction, the reactivation creates the session and access token
-					with the sudo lease and retires the Anon unless the session-generation race wins; the
-					handler sets the auth cookies when a session is returned. Only the anchor recovery-code
-					email is sent after commit. A <InlineCode>USER</InlineCode> ban is a product-action
-					restriction and never withholds the session; only that race leaves the User restored
-					without a session. The page shows its <InlineCode>restoredWithoutSession</InlineCode>{' '}
-					state for the race, and the client clears its identity cache before redirecting.
+					with the sudo lease and retires the Anon unless the auth-generation race wins; the handler
+					sets the auth cookies when a session is returned. Only the anchor recovery-code email is
+					sent after commit. A <InlineCode>USER</InlineCode> ban is a product-action restriction and
+					never withholds the session; only that race leaves the User restored without a session.
+					The page shows its <InlineCode>restoredWithoutSession</InlineCode> state for the race, and
+					the client clears its identity cache before redirecting.
 				</PanelRow>
 				<PanelRow label="limits">
 					Pre-check bans for the client IP, the Anon, and the grant email (excluding{' '}
@@ -759,7 +760,7 @@ export function AuthPanel() {
 						behind replays through it; anything older revokes the session and notifies the owner. A
 						future generation is rejected without revoking.
 					</PanelRow>
-					<PanelRow label="identity generation">
+					<PanelRow label="auth generation">
 						Each User carries a monotonic generation that password change, email change,
 						email-change recovery revert, and sign-out-all bump. Session creation locks the User row
 						and re-checks the generation the caller observed, so a verified sign-in cannot insert a
@@ -828,7 +829,7 @@ export function AuthPanel() {
 					<PanelRow label="sign out all">
 						Verifies the refresh token, requires its Session to still be live in the database and to
 						belong to the authenticated User, and checks the refresh nonce (current or grace
-						generation); then bumps the User’s <InlineCode>sessionGeneration</InlineCode>, archives
+						generation); then bumps the User’s <InlineCode>authGeneration</InlineCode>, archives
 						every Session, retires outstanding email passcodes for the User and email, clears the
 						cookies, and issues a new Anon. Unlike single sign-out, a dead session surfaces an error
 						and keeps the cookie pair. A failed nonce check keeps that strict error at weight 0: it

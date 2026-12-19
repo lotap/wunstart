@@ -35,7 +35,6 @@ export const activeTable = createActiveTable(
 
 /** Archive twin of {@link activeTable}, retaining attribution for retained activity facts. */
 export const archiveTable = createArchiveTable(`${tableName}_archive`, {
-	activityId: uuid().references(() => activities.id),
 	activitiesArchiveId: bigint(ARCHIVE_ID_CONFIG)
 		.notNull()
 		.references(() => activitiesArchive.archiveId),

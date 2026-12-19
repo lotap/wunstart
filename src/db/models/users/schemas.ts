@@ -15,11 +15,11 @@ export const activeTable = createActiveTable(
 		email: text().notNull(),
 		passwordHash: text(),
 		/**
-		 * Identity generation. Credential ops capture it before verifying and
+		 * Auth state generation. Credential ops capture it before verifying and
 		 * `createSession` re-checks it under a row lock, so a session cannot be
-		 * inserted after a revocation or identity change bumped it.
+		 * inserted after a revocation or auth-state change bumped it.
 		 */
-		sessionGeneration: integer().notNull().default(0),
+		authGeneration: integer().notNull().default(0),
 	},
 	(t) => [uniqueIndex(emailLowerUniqueIndex).on(sql`lower(${t.email})`)],
 )
@@ -27,4 +27,6 @@ export const activeTable = createActiveTable(
 /** The users archive table. Preserves relations while keeping the users table small and efficient */
 export const archiveTable = createArchiveTable(`${tableName}_archive`, {
 	email: text(), // nullable so PII can be erased while maintaining a record
+	/** Preserved at archival so a restore advances past pre-removal credential proofs. */
+	authGeneration: integer().notNull().default(0),
 })

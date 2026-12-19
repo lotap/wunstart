@@ -13,7 +13,7 @@ import {createSession} from './_create-session.ts'
  * device, including a fresh access token with a new sudo lease.
  *
  * Call inside the transaction that commits the credential or identity change,
- * after the new session generation is known. Generate the nonce and its hash
+ * after the new auth generation is known. Generate the nonce and its hash
  * before the transaction opens: hashing runs on the AuthHasher Durable Object.
  * Wrap the caller's transaction with `retryTransientOrArchiveRace`: the archive
  * can lose a concurrent race.
@@ -21,7 +21,7 @@ import {createSession} from './_create-session.ts'
 export const reissueSession = Effect.fn('reissueSession')(function* (
 	{
 		userId,
-		expectedSessionGeneration,
+		expectedAuthGeneration,
 		ipAddress,
 		userAgent,
 		country,
@@ -30,7 +30,7 @@ export const reissueSession = Effect.fn('reissueSession')(function* (
 		...sessionNonce
 	}: {
 		userId: string
-		expectedSessionGeneration: number
+		expectedAuthGeneration: number
 		ipAddress: string
 		userAgent: string
 		country: string
@@ -46,7 +46,7 @@ export const reissueSession = Effect.fn('reissueSession')(function* (
 	const session = yield* createSession(
 		{
 			userId,
-			expectedSessionGeneration,
+			expectedAuthGeneration,
 			ipAddress,
 			userAgent,
 			country,

@@ -2,7 +2,7 @@ import {DateTime, Effect} from 'effect'
 
 import type {Tx} from '#/db/helpers/types.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
-import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import type {NonceWithHash} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
 
@@ -14,7 +14,7 @@ import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
  * database transaction open across that call both stalls the connection pool and
  * forces the hashing work to repeat on every transient-DB retry.
  *
- * Session creation locks the user row and re-checks `expectedSessionGeneration`
+ * Session creation locks the user row and re-checks `expectedAuthGeneration`
  * against the committed value. That closes the race where a sign-in verifies a
  * credential, a revocation commits, and the session insert lands afterwards: the
  * insert either commits before the revocation (and the revocation archives it) or
@@ -30,7 +30,7 @@ export const createSession = Effect.fn('createSession')(function* (
 		region,
 		nonce,
 		nonceHash,
-		expectedSessionGeneration,
+		expectedAuthGeneration,
 	}: {
 		userId: string
 		ipAddress: string
@@ -38,11 +38,11 @@ export const createSession = Effect.fn('createSession')(function* (
 		country: string
 		city: string | null
 		region: string | null
-		expectedSessionGeneration: number
+		expectedAuthGeneration: number
 	} & NonceWithHash,
 	tx: Tx,
 ) {
-	yield* assertSessionGeneration({userId, expectedSessionGeneration, tx})
+	yield* assertAuthGeneration({userId, expectedAuthGeneration, tx})
 
 	const [session] = yield* sessionsQueries.insert(
 		{

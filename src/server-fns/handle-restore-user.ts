@@ -17,7 +17,7 @@ import {createAnonServerFn} from './_create-server-fn.ts'
 
 /**
  * Signed-out restore of a removed User from a restore grant. A successful restore mints a
- * sign-in-like session unless the session-generation race wins; the response tells
+ * sign-in-like session unless the auth-generation race wins; the response tells
  * the page which state to show. Terminal grant states are returned as outcomes
  * so the page can stop asking for a code.
  */

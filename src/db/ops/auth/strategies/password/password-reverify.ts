@@ -6,9 +6,9 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
-import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
@@ -74,7 +74,7 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 			message: PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE,
 		})
 
-	const {passwordHash, sessionGeneration} = user
+	const {passwordHash, authGeneration} = user
 
 	if (!passwordHash)
 		return yield* opsFailure({
@@ -126,7 +126,7 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 		return yield* db
 			.transaction((tx) =>
 				Effect.gen(function* () {
-					yield* assertSessionGeneration({userId, expectedSessionGeneration: sessionGeneration, tx})
+					yield* assertAuthGeneration({userId, expectedAuthGeneration: authGeneration, tx})
 
 					const sudoExpiresAt = DateTime.add(yield* DateTime.now, {
 						milliseconds: SUDO_EXPIRATION_WINDOW,
@@ -143,9 +143,9 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 				}),
 			)
 			.pipe(
-				Effect.catchTag('SessionGenerationChangedError', () =>
+				Effect.catchTag('AuthGenerationChangedError', () =>
 					opsFailure({
-						failureCause: 'SESSION_GENERATION_CHANGED',
+						failureCause: 'AUTH_GENERATION_CHANGED',
 						userId,
 						rateAllowance: Infinity,
 						message: PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE,

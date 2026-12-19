@@ -267,10 +267,9 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 				 * archive every existing Session, and retire every outstanding
 				 * passcode for either address.
 				 */
-				const [generation] = yield* usersQueries.incrementSessionGeneration({id: user.id}, tx)
+				const [generation] = yield* usersQueries.incrementAuthGeneration({id: user.id}, tx)
 
-				if (!generation)
-					return yield* Effect.die(new Error('Problem incrementing session generation'))
+				if (!generation) return yield* Effect.die(new Error('Problem incrementing auth generation'))
 
 				yield* sessionsCascades
 					.archiveByUser({userId: user.id}, {tx})

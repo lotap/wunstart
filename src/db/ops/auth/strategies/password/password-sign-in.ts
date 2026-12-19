@@ -141,7 +141,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		})
 	}
 
-	const {id: userId, passwordHash, email: userEmail, sessionGeneration} = user
+	const {id: userId, passwordHash, email: userEmail, authGeneration} = user
 
 	if (!passwordHash) {
 		yield* verifyDummyPassword(password, ipAddress)
@@ -188,7 +188,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		 * behind it. The archive is append-only and `retireAnon` recovers an
 		 * existing row on replay, so this is about atomicity, not uniqueness.
 		 *
-		 * If the user’s identity generation moved after the password was verified,
+		 * If the user’s auth generation moved after the password was verified,
 		 * no session is written: the revocation won.
 		 */
 		const sessionResult = yield* retryTransientOrArchiveRace(
@@ -210,7 +210,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 									region,
 									nonce,
 									nonceHash,
-									expectedSessionGeneration: sessionGeneration,
+									expectedAuthGeneration: authGeneration,
 								},
 								tx,
 							),
@@ -232,7 +232,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 				}),
 			),
 		).pipe(
-			Effect.catchTag('SessionGenerationChangedError', () =>
+			Effect.catchTag('AuthGenerationChangedError', () =>
 				opsFailure({
 					failureCause: 'SESSION_REVOKED_DURING_SIGN_IN',
 					/** The password was correct; the identity changed before the insert. Audit only, no ban weight */

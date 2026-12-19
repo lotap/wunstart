@@ -5,10 +5,10 @@ import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
-import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {reissueSession} from '#/db/ops/auth/sessions/_reissue-session.ts'
@@ -47,7 +47,7 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 	 * before the check fails it; a sign-out after changes the generation and fails
 	 * the transaction. Reading later would let a just-revoked session look valid.
 	 */
-	const [entryIdentity] = yield* usersQueries.selectSessionGeneration({id: userId})
+	const [entryIdentity] = yield* usersQueries.selectAuthGeneration({id: userId})
 
 	yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
 
@@ -66,7 +66,7 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 		const db = yield* DB
 
 		/**
-		 * Update the hash, bump the identity generation, archive every outstanding
+		 * Update the hash, bump the auth generation, archive every outstanding
 		 * email passcode, and, unless `signOutOtherSessions` is false, archive every
 		 * session and reissue this device in one transaction. The bump rejects a
 		 * sign-in that verified the old password before this commit; the session
@@ -80,9 +80,9 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 			db.transaction((tx) =>
 				Effect.gen(function* () {
 					/** A revocation or identity change that committed after the read wins */
-					yield* assertSessionGeneration({
+					yield* assertAuthGeneration({
 						userId,
-						expectedSessionGeneration: entryIdentity.sessionGeneration,
+						expectedAuthGeneration: entryIdentity.authGeneration,
 						tx,
 					})
 
@@ -95,10 +95,10 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 							message: GENERIC_AUTH_FAILURE_MESSAGE,
 						})
 
-					const [generation] = yield* usersQueries.incrementSessionGeneration({id: userId}, tx)
+					const [generation] = yield* usersQueries.incrementAuthGeneration({id: userId}, tx)
 
 					if (!generation)
-						return yield* Effect.die(new Error('Problem incrementing session generation'))
+						return yield* Effect.die(new Error('Problem incrementing auth generation'))
 
 					/** Every outstanding code dies with the password, whether or not sessions do */
 					yield* retireUserPasscodes({userId, emails: [updated.email]}, {tx})
@@ -107,7 +107,7 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 						? yield* reissueSession(
 								{
 									userId,
-									expectedSessionGeneration: generation.sessionGeneration,
+									expectedAuthGeneration: generation.authGeneration,
 									ipAddress,
 									userAgent,
 									country,
@@ -123,9 +123,9 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 				}),
 			),
 		).pipe(
-			Effect.catchTag('SessionGenerationChangedError', () =>
+			Effect.catchTag('AuthGenerationChangedError', () =>
 				opsFailure({
-					failureCause: 'SESSION_GENERATION_CHANGED',
+					failureCause: 'AUTH_GENERATION_CHANGED',
 					userId,
 					rateAllowance: Infinity,
 					message: GENERIC_AUTH_FAILURE_MESSAGE,

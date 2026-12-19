@@ -60,7 +60,7 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 		 * sign-out before the check fails it; a sign-out after changes the
 		 * generation and fails the locked removal.
 		 */
-		const [entryIdentity] = yield* usersQueries.selectSessionGeneration({id: userId})
+		const [entryIdentity] = yield* usersQueries.selectAuthGeneration({id: userId})
 
 		yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
 
@@ -95,9 +95,9 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 						if (!lockedUser) return {status: 'removed-concurrently'} satisfies RemovalAttempt
 
 						/** A revocation or identity change that committed after the read wins */
-						if (lockedUser.sessionGeneration !== entryIdentity.sessionGeneration)
+						if (lockedUser.authGeneration !== entryIdentity.authGeneration)
 							return yield* opsFailure({
-								failureCause: 'SESSION_GENERATION_CHANGED',
+								failureCause: 'AUTH_GENERATION_CHANGED',
 								userId,
 								rateAllowance: Infinity,
 								message: GENERIC_AUTH_FAILURE_MESSAGE,

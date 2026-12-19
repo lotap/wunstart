@@ -40,7 +40,7 @@ import {RestoreAlreadyCompletedError, RestoreGrantExpiredError} from './restore-
 /**
  * Restores a removed User from a grant id and code. A valid CURRENT restore
  * re-arms the live anchor. The restore, session creation, and Anon retirement
- * commit together unless a session-generation race wins; USER bans are
+ * commit together unless a auth-generation race wins; USER bans are
  * product-action restrictions and never withhold the session. Only the anchor
  * notice is sent afterward.
  */
@@ -270,7 +270,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 						region,
 						nonce,
 						nonceHash,
-						expectedSessionGeneration: restoredUser.sessionGeneration,
+						expectedAuthGeneration: restoredUser.authGeneration,
 					},
 					tx,
 				).pipe(
@@ -278,7 +278,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 					 * A revocation that won before the session insert leaves the User
 					 * restored but without a session. The owner can sign in by email.
 					 */
-					Effect.catchTag('SessionGenerationChangedError', () => Effect.succeed(null)),
+					Effect.catchTag('AuthGenerationChangedError', () => Effect.succeed(null)),
 				)
 
 				if (createdSession) {

@@ -53,7 +53,10 @@ export const archive = createArchiveFn({
 				),
 
 			emailChangeRecoveriesCascades
-				.archiveByUser({userId: id}, {tx, extraData: {usersArchiveId: archiveId}})
+				.archiveByUser(
+					{userId: id},
+					{tx, extraData: {usersArchiveId: archiveId, archivedByRemoval: true}},
+				)
 				.pipe(
 					// A User without an active recovery anchor has nothing to cascade
 					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
@@ -88,10 +91,13 @@ export const archive = createArchiveFn({
 				.set({usersArchiveId: archiveId, userId: null})
 				.where(eq(emailVerificationsArchive.userId, id)),
 
-			/** Only the live-at-removal anchor carries usersArchiveId; older rows just lose the FK. */
+			/**
+			 * The anchor archived by this removal is already linked; earlier
+			 * archived anchors keep their state but join the same removal record.
+			 */
 			tx
 				.update(emailChangeRecoveriesArchive)
-				.set({userId: null})
+				.set({usersArchiveId: archiveId, userId: null})
 				.where(eq(emailChangeRecoveriesArchive.userId, id)),
 		]
 	},
@@ -126,7 +132,8 @@ export const restore = createRestoreFn<
 		updatedAt: sql`now()`,
 		email: input.email,
 		passwordHash: null,
-		sessionGeneration: 0,
+		/** Advance past pre-removal credential proofs; restore’s own session uses this value. */
+		authGeneration: archived.authGeneration + 1,
 	}),
 	cascades: (tx, [archived], input) => [
 		tx

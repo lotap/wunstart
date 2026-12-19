@@ -18,7 +18,7 @@ const selectUserByEmailCTE = (qx: QueryExecutor) =>
 				id: users.id.as('id'),
 				email: users.email.as('email'),
 				passwordHash: users.passwordHash.as('passwordHash'),
-				sessionGeneration: users.sessionGeneration.as('sessionGeneration'),
+				authGeneration: users.authGeneration.as('authGeneration'),
 			})
 			.from(users)
 			.where(sql`lower(${users.email}) = lower(${sql.placeholder('email')})`)
@@ -71,7 +71,7 @@ export const selectUserWithKnownIpByEmail = createPreparedQuery({
 				id: selectUserByEmail.id,
 				email: selectUserByEmail.email,
 				passwordHash: selectUserByEmail.passwordHash,
-				sessionGeneration: selectUserByEmail.sessionGeneration,
+				authGeneration: selectUserByEmail.authGeneration,
 				hasKnownIp,
 			})
 			.from(selectUserByEmail)
@@ -83,7 +83,7 @@ export const selectUserWithKnownIpByEmail = createPreparedQuery({
 				selectUserByEmail.id,
 				selectUserByEmail.email,
 				selectUserByEmail.passwordHash,
-				selectUserByEmail.sessionGeneration,
+				selectUserByEmail.authGeneration,
 			)
 			.prepare('sessions_users_select_user_with_known_ip_by_email')
 	},

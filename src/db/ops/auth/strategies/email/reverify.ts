@@ -6,8 +6,8 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
-import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {
 	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
@@ -75,7 +75,7 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 			message: GENERIC_AUTH_FAILURE_MESSAGE,
 		})
 
-	const {email: userEmail, sessionGeneration} = user
+	const {email: userEmail, authGeneration} = user
 
 	/** Bound account credential presentations before hashing; USER weight is never charged. */
 	const accountAttempt = yield* enforceAccountAuthAttemptAllowance({userId})
@@ -104,9 +104,9 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 				 * minting. A password change, email change, or sign-out-all that
 				 * committed during the passcode hash must not yield a sudo lease.
 				 */
-				yield* assertSessionGeneration({
+				yield* assertAuthGeneration({
 					userId,
-					expectedSessionGeneration: sessionGeneration,
+					expectedAuthGeneration: authGeneration,
 					tx,
 				})
 
@@ -135,9 +135,9 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 			),
 		)
 		.pipe(
-			Effect.catchTag('SessionGenerationChangedError', () =>
+			Effect.catchTag('AuthGenerationChangedError', () =>
 				opsFailure({
-					failureCause: 'SESSION_GENERATION_CHANGED',
+					failureCause: 'AUTH_GENERATION_CHANGED',
 					userId,
 					rateAllowance: Infinity,
 					message: GENERIC_AUTH_FAILURE_MESSAGE,

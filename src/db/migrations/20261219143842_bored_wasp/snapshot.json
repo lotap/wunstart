@@ -1,0 +1,196 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c7d7242f-ace7-420b-848d-2cfe31808157",
+  "prevIds": [
+    "0c298979-09fd-4a14-8f78-75f758cb08b9"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "activity_ban_scopes_archive"
+      ],
+      "writes": [
+        "s|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_activity_id_activities_id_fkey",
+        "n|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_activity_id_activities_id_fkey",
+        "e|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_activity_id_activities_id_fkey",
+        "n|con|public.activity_ban_scopes_archive.activity_ban_scopes_archive_activity_id_activities_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.activity_ban_scopes_archive",
+        "n|sch|public",
+        "e|col|public.activity_ban_scopes_archive.activity_id"
+      ]
+    },
+    {
+      "statementType": "rename_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "users",
+        "session_generation"
+      ],
+      "writes": [
+        "s|col|public.users.session_generation",
+        "n|col|public.users.session_generation",
+        "s|col|public.users.auth_generation",
+        "n|col|public.users.auth_generation"
+      ],
+      "reads": [
+        "n|tbl|public.users",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "email_change_recoveries_archive",
+        "archived_by_removal"
+      ],
+      "writes": [
+        "s|col|public.email_change_recoveries_archive.archived_by_removal",
+        "n|col|public.email_change_recoveries_archive.archived_by_removal",
+        "e|col|public.email_change_recoveries_archive.archived_by_removal"
+      ],
+      "reads": [
+        "n|tbl|public.email_change_recoveries_archive",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "users_archive",
+        "auth_generation"
+      ],
+      "writes": [
+        "s|col|public.users_archive.auth_generation",
+        "n|col|public.users_archive.auth_generation",
+        "e|col|public.users_archive.auth_generation"
+      ],
+      "reads": [
+        "n|tbl|public.users_archive",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "activity_ban_scopes_archive",
+        "activity_id"
+      ],
+      "writes": [
+        "s|col|public.activity_ban_scopes_archive.activity_id",
+        "n|col|public.activity_ban_scopes_archive.activity_id",
+        "e|col|public.activity_ban_scopes_archive.activity_id"
+      ],
+      "reads": [
+        "n|tbl|public.activity_ban_scopes_archive",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "email_change_recoveries_archive",
+        "email_change_recoveries_archive_user_id_index"
+      ],
+      "writes": [
+        "s|idx|public.email_change_recoveries_archive_user_id_index",
+        "n|idx|public.email_change_recoveries_archive_user_id_index",
+        "e|idx|public.email_change_recoveries_archive_user_id_index",
+        "n|rel|public.email_change_recoveries_archive_user_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.email_change_recoveries_archive",
+        "n|sch|public",
+        "n|col|public.email_change_recoveries_archive.user_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "rename",
+      "key": "columns\u0000[\"public\",\"users\",\"session_generation\"]",
+      "set": {
+        "name": "auth_generation"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "archived_by_removal",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "users_archive",
+        "name": "auth_generation",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "email_change_recoveries_archive",
+        "name": "email_change_recoveries_archive_user_id_index",
+        "nameExplicit": false,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"activity_ban_scopes_archive\",\"activity_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"activity_ban_scopes_archive\",\"activity_ban_scopes_archive_activity_id_activities_id_fkey\"]"
+    }
+  ]
+}

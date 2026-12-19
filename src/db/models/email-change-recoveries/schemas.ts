@@ -1,5 +1,14 @@
 import {sql} from 'drizzle-orm'
-import {bigint, index, smallint, text, timestamp, uniqueIndex, uuid} from 'drizzle-orm/pg-core'
+import {
+	bigint,
+	boolean,
+	index,
+	smallint,
+	text,
+	timestamp,
+	uniqueIndex,
+	uuid,
+} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
@@ -51,8 +60,12 @@ export const archiveTable = createArchiveTable(
 		windowExpiresAt: timestamp(TIMESTAMPTZ_CONFIG),
 		attempts: smallint(),
 		lastSentAt: timestamp(TIMESTAMPTZ_CONFIG),
+		/** True only for an active anchor archived by account removal; restore re-arms only these. */
+		archivedByRemoval: boolean().notNull().default(false),
 	},
 	(t) => [
+		/** The users removal sweep links earlier archived anchors by userId. */
+		index().on(t.userId),
 		/**
 		 * The restore-side live-anchor lookup filters by the removed User before
 		 * taking the newest archive row.

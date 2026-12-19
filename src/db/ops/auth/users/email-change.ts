@@ -9,11 +9,11 @@ import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
 import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
-import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {
 	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
 	EMAIL_UNCHANGED_MESSAGE,
@@ -118,9 +118,9 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 			db.transaction((tx) =>
 				Effect.gen(function* () {
 					/** A revocation or identity change that committed after the read wins */
-					yield* assertSessionGeneration({
+					yield* assertAuthGeneration({
 						userId,
-						expectedSessionGeneration: user.sessionGeneration,
+						expectedAuthGeneration: user.authGeneration,
 						tx,
 					})
 
@@ -172,21 +172,21 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 					})
 
 					/**
-					 * Identity changed: bump the generation so a sign-in that verified the
+					 * Auth state changed: bump the generation so a sign-in that verified the
 					 * old address before this commit cannot insert a session afterwards,
 					 * then, when requested, revoke every existing session and reissue this
 					 * device
 					 */
-					const [generation] = yield* usersQueries.incrementSessionGeneration({id: userId}, tx)
+					const [generation] = yield* usersQueries.incrementAuthGeneration({id: userId}, tx)
 
 					if (!generation)
-						return yield* Effect.die(new Error('Problem incrementing session generation'))
+						return yield* Effect.die(new Error('Problem incrementing auth generation'))
 
 					const reissued = sessionNonce
 						? yield* reissueSession(
 								{
 									userId,
-									expectedSessionGeneration: generation.sessionGeneration,
+									expectedAuthGeneration: generation.authGeneration,
 									ipAddress,
 									userAgent,
 									country,
@@ -209,9 +209,9 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 				}),
 			),
 		).pipe(
-			Effect.catchTag('SessionGenerationChangedError', () =>
+			Effect.catchTag('AuthGenerationChangedError', () =>
 				opsFailure({
-					failureCause: 'SESSION_GENERATION_CHANGED',
+					failureCause: 'AUTH_GENERATION_CHANGED',
 					userId,
 					rateAllowance: Infinity,
 					message: GENERIC_AUTH_FAILURE_MESSAGE,

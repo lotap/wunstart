@@ -23,7 +23,7 @@ type EmailChangeAnchorResult =
  * account is already where recovery would put it. An expired anchor still owns
  * the one-per-User unique slot, so it is archived before a new one is armed.
  *
- * The caller holds the User row lock (the identity-generation assertion), so a
+ * The caller holds the User row lock (the auth-generation assertion), so a
  * concurrent forward change or revert for this User cannot interleave. A
  * lazy expiry archive from the public recovery page does not take that lock
  * and can remove the selected row once its window closes, in either archive

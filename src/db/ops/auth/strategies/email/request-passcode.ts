@@ -14,11 +14,11 @@ import {extractPgCode, extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
-import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {
 	ANON_SESSION_EXPIRED_MESSAGE,
 	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
@@ -102,13 +102,13 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 	 * mail, so a device revoked elsewhere must not be able to trigger them until
 	 * the 15-minute access token and 5-minute sudo lease expire.
 	 *
-	 * Capture the identity generation before liveness so the locked write below
+	 * Capture the auth generation before liveness so the locked write below
 	 * serializes against a concurrent password/email change or sign-out-all.
 	 */
-	let sessionGuard: {userId: string; sessionGeneration: number} | undefined
+	let sessionGuard: {userId: string; authGeneration: number} | undefined
 
 	if (userId) {
-		const [entryIdentity] = yield* usersQueries.selectSessionGeneration({id: userId})
+		const [entryIdentity] = yield* usersQueries.selectAuthGeneration({id: userId})
 
 		/** A missing refresh token is a wiring error, not a dead session; fail as a defect. */
 		if (!refreshToken)
@@ -125,7 +125,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 				message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
 			})
 
-		sessionGuard = {userId, sessionGeneration: entryIdentity.sessionGeneration}
+		sessionGuard = {userId, authGeneration: entryIdentity.authGeneration}
 	}
 
 	/**
@@ -307,9 +307,9 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 			db.transaction((tx) =>
 				Effect.gen(function* () {
 					if (sessionGuard)
-						yield* assertSessionGeneration({
+						yield* assertAuthGeneration({
 							userId: sessionGuard.userId,
-							expectedSessionGeneration: sessionGuard.sessionGeneration,
+							expectedAuthGeneration: sessionGuard.authGeneration,
 							tx,
 						})
 
@@ -343,9 +343,9 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 				}),
 			),
 		).pipe(
-			Effect.catchTag('SessionGenerationChangedError', () =>
+			Effect.catchTag('AuthGenerationChangedError', () =>
 				opsFailure({
-					failureCause: 'SESSION_GENERATION_CHANGED',
+					failureCause: 'AUTH_GENERATION_CHANGED',
 					userId,
 					rateAllowance: Infinity,
 					message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,

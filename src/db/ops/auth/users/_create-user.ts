@@ -109,7 +109,7 @@ export const createUser = Effect.fn('createUser')(function* ({
 					country,
 					city,
 					region,
-					expectedSessionGeneration: user.sessionGeneration,
+					expectedAuthGeneration: user.authGeneration,
 					...sessionNonce,
 				},
 				tx,

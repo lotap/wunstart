@@ -197,6 +197,7 @@ export const archiveSelectLiveByUsersArchiveId = createPreparedQuery({
 			.where(
 				and(
 					eq(archiveTable.usersArchiveId, sql.placeholder('usersArchiveId')),
+					eq(archiveTable.archivedByRemoval, true),
 					isNotNull(archiveTable.anchorEmail),
 					isNotNull(archiveTable.windowExpiresAt),
 					sql`${archiveTable.windowExpiresAt} > now()`,
