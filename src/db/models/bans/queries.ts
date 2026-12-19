@@ -41,8 +41,13 @@ export const insert = createPreparedQuery({
 })
 
 /**
- * Inserts bans and merges a concurrent insert for the same scope and target.
- * Activity ids are sets, the later expiry wins, and total weight is additive.
+ * Inserts bans and resolves conflicts for the same scope and target.
+ *
+ * An active existing row merges: activity ids and archive ids are sets, the
+ * later expiry wins, and total weight is additive. An expired existing row is
+ * reset: the incoming total weight and evidence arrays replace the stored
+ * ones, so reusing the row never carries a prior window's weight or ids into
+ * the new ban. The later expiry wins either way.
  */
 export const insertOrMergeMany = createQueryFn({
 	vSchema: V.InsertMany,
@@ -73,18 +78,27 @@ export const insertOrMergeMany = createQueryFn({
 					anonsArchiveId,
 				],
 				set: {
-					/** Arrays are unordered sets; COALESCE keeps an empty union non-null. */
-					activityIds: sql`COALESCE((
+					/** Active rows merge; arrays are unordered sets with the empty union coalesced. */
+					activityIds: sql`CASE
+						WHEN ${activeTable.expiresAt} < now() THEN excluded.activity_ids
+						ELSE COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activeTable.activityIds} || excluded.activity_ids) AS x
-						), '{}')`,
-					activitiesArchiveIds: sql`COALESCE((
+						), '{}')
+					END`,
+					activitiesArchiveIds: sql`CASE
+						WHEN ${activeTable.expiresAt} < now() THEN excluded.activities_archive_ids
+						ELSE COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activeTable.activitiesArchiveIds} || excluded.activities_archive_ids) AS x
-						), '{}')`,
+						), '{}')
+					END`,
 					expiresAt: sql`GREATEST(${activeTable.expiresAt}, excluded.expires_at)`,
-					/** Over-counting overlapping windows is safe; under-counting is not. */
-					totalWeight: sql`${activeTable.totalWeight} + excluded.total_weight`,
+					/** Active-row merge: over-counting overlapping windows is safe; under-counting is not. */
+					totalWeight: sql`CASE
+						WHEN ${activeTable.expiresAt} < now() THEN excluded.total_weight
+						ELSE ${activeTable.totalWeight} + excluded.total_weight
+					END`,
 				},
 			})
 			.returning({id})

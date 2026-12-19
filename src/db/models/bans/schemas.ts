@@ -29,7 +29,12 @@ const baseCols = {
 	anonsArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => anonsArchive.archiveId),
 	userId: uuid().references(() => users.id),
 	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
-	/** Window weight at creation plus later extensions; the triggering refusal's own weight is excluded. */
+	/**
+	 * Stored scope weight: the creating window’s total plus later extensions.
+	 * Only a denial refusal (`RateLimitError` or `AuthAttemptAllowanceError`)
+	 * that creates the ban excludes its own triggering weight; other logged
+	 * activities include theirs.
+	 */
 	totalWeight: bigint(ARCHIVE_ID_CONFIG).notNull().default(BigInt(0)),
 }
 
@@ -52,9 +57,11 @@ export const activeTable = createActiveTable(
 		 * One partial index per target column, mirroring the ban pre-check's
 		 * active-ban arms (`WHERE col = $x AND expires_at >= now()`). Partial on
 		 * the non-null guard so NULL-heavy rows skip maintenance entirely, and
-		 * single-column on purpose: the single-target CHECK plus
-		 * bans_scope_target_unique guarantee any target lookup matches at
-		 * most one row, so expiry filtering comes free from that one heap fetch.
+		 * single-column on purpose: the composite unique key includes scope, so
+		 * it guarantees one row per (scope, target), not per target alone. The
+		 * target-only arms rely on validated inserts pairing each target column
+		 * with one scope (plus the single-target CHECK). Expiry filtering comes
+		 * free from that one heap fetch.
 		 *
 		 * Bans are usually a handful of rows (sequential scans win), but a
 		 * distributed attack can create tens of thousands of distinct-target bans
@@ -80,11 +87,12 @@ export const activeTable = createActiveTable(
 			.on(table.anonsArchiveId)
 			.where(sql`${table.anonsArchiveId} is not null`),
 		/**
-		 * One active ban per (scope, target). NULLS NOT DISTINCT makes the
-		 * always-null target columns compare equal. Without it a composite UNIQUE
-		 * never fires (NULLs are distinct by default and every ban row has exactly
-		 * one non-null target). This constraint is the ON CONFLICT arbiter for
-		 * concurrent inserts: see insertOrMergeMany in ./queries.ts
+		 * One ban row per (scope, target), expired rows included. NULLS NOT
+		 * DISTINCT makes the always-null target columns compare equal. Without it
+		 * a composite UNIQUE never fires (NULLs are distinct by default and every
+		 * ban row has exactly one non-null target). This constraint is the ON
+		 * CONFLICT arbiter for concurrent inserts and expired-row reuse: see
+		 * insertOrMergeMany in ./queries.ts
 		 */
 		unique(`${tableName}_scope_target_unique`)
 			.on(
