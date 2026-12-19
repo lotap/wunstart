@@ -2,7 +2,13 @@ import {useQueryClient} from '@tanstack/react-query'
 import {useRouter} from '@tanstack/react-router'
 import {useEffect} from 'react'
 
-import {authTransitionStorageKey} from '#/components/auth/identity-cache.ts'
+import {
+	authTransitionStorageKey,
+	sameUserUpdateStorageKey,
+	sessionsQueryKey,
+	userEmailQueryKey,
+	userProfileQueryKey,
+} from '#/components/auth/identity-cache.ts'
 
 /**
  * Keep the query cache in sync with auth changes made by another tab.
@@ -11,7 +17,10 @@ import {authTransitionStorageKey} from '#/components/auth/identity-cache.ts'
  * or account removal in one tab leaves the others holding the previous
  * identity’s profile, session list, and sudo-gated email. `clearIdentityCache`
  * writes a storage marker; this listener drops the cache and refreshes the
- * router here.
+ * router here. A password or email change keeps the same user, so
+ * `notifyOtherTabsSameUserUpdate` writes its own marker: other tabs refetch
+ * profile and sessions and drop the privileged email cache without clearing
+ * their whole cache.
  */
 export function useAuthCacheSync() {
 	const queryClient = useQueryClient()
@@ -19,14 +28,26 @@ export function useAuthCacheSync() {
 
 	useEffect(() => {
 		const handleStorage = (event: StorageEvent) => {
-			if (event.key !== authTransitionStorageKey) return
+			if (event.key === authTransitionStorageKey) {
+				/**
+				 * Clear directly instead of calling `clearIdentityCache`: that would
+				 * write another marker and ping-pong between tabs. The key alone
+				 * signals a full identity transition, including legacy markers with
+				 * any payload.
+				 */
+				queryClient.clear()
+				void router.invalidate().catch(() => undefined)
 
-			/**
-			 * Clear directly instead of calling `clearIdentityCache`: that would
-			 * write another marker and ping-pong between tabs.
-			 */
-			queryClient.clear()
-			void router.invalidate().catch(() => undefined)
+				return
+			}
+
+			if (event.key === sameUserUpdateStorageKey) {
+				queryClient.removeQueries({queryKey: userEmailQueryKey})
+				void Promise.all([
+					queryClient.invalidateQueries({queryKey: userProfileQueryKey}),
+					queryClient.invalidateQueries({queryKey: sessionsQueryKey}),
+				]).catch(() => undefined)
+			}
 		}
 
 		window.addEventListener('storage', handleStorage)

@@ -40,7 +40,12 @@ import {useDeadSessionRecovery, usePasscodeRequestMutation} from './_hooks.ts'
 import {PasscodeForm} from './_passcode-form.tsx'
 import {SudoGate} from './_sudo-gate.tsx'
 import {passcodeRequestQueryOptions} from './_utils.ts'
-import {sessionsQueryOptions, userProfileQueryOptions} from './identity-cache.ts'
+import {
+	notifyOtherTabsSameUserUpdate,
+	sessionsQueryOptions,
+	userEmailQueryKey,
+	userProfileQueryOptions,
+} from './identity-cache.ts'
 import {clearLastUsedEmail} from './last-used-email.ts'
 import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
@@ -134,8 +139,6 @@ function SignOutOtherSessionsField({
 	)
 }
 
-const userEmailQueryKey = ['userEmail'] as const
-
 function VerifyNewEmailForm({
 	newEmail,
 	closeEmailChangeDrawer,
@@ -191,6 +194,7 @@ function VerifyNewEmailForm({
 
 						clearLastUsedEmail(queryClient)
 						queryClient.removeQueries({queryKey: userEmailQueryKey})
+						notifyOtherTabsSameUserUpdate()
 
 						await Promise.all([
 							queryClient.invalidateQueries({
@@ -234,8 +238,8 @@ function VerifyNewEmailForm({
 /**
  * The full email address, sudo-gated. Never shares the profile cache key, and
  * the caller must enable it only under sudo and drop it when sudo lapses — a
- * stale full address in cache would defeat the profile masking. Single-use,
- * so it lives with its consumer instead of the shared query options
+ * stale full address in cache would defeat the profile masking. Its query key
+ * lives in `identity-cache` so other tabs can drop it after a same-user update
  */
 const userEmailQueryOptions = ({
 	serverFn,

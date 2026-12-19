@@ -31,7 +31,11 @@ import {
 	usePasswordStrength,
 } from './_hooks.ts'
 import {SudoGate} from './_sudo-gate.tsx'
-import {sessionsQueryOptions, userProfileQueryOptions} from './identity-cache.ts'
+import {
+	notifyOtherTabsSameUserUpdate,
+	sessionsQueryOptions,
+	userProfileQueryOptions,
+} from './identity-cache.ts'
 import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 export function ChangePasswordForm({
@@ -89,6 +93,8 @@ export function ChangePasswordForm({
 				})
 
 				if (result.sudoExpiresAt) setSudoExpiresAt(result.sudoExpiresAt)
+
+				notifyOtherTabsSameUserUpdate()
 
 				await Promise.all([
 					queryClient.invalidateQueries({
