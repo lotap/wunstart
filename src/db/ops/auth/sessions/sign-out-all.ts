@@ -2,6 +2,7 @@ import {Effect} from 'effect'
 
 import {DB} from '#/db/index.ts'
 import {archiveByUser} from '#/db/models/sessions/cascades.ts'
+import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
@@ -24,7 +25,9 @@ import {decodeRefreshSession} from './_refresh-session.ts'
  * first, so an already-evicted session still holding an unexpired 15-minute access
  * token cannot repeatedly invoke `signOutAll` in a watcher loop as the account owner
  * signs back in. The user binding also fails closed on mixed cookies: the refresh
- * token must belong to the user the access token proved.
+ * token must belong to the user the access token proved. The transaction locks the
+ * User row and re-reads the caller’s live session before committing, so an eviction
+ * that lands after the pre-check fails instead of archiving the owner’s new sessions.
  */
 const _signOutAll = Effect.fn('signOutAll')(function* ({
 	token,
@@ -127,16 +130,36 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 	yield* retryTransientOrArchiveRace(
 		db.transaction((tx) =>
 			Effect.gen(function* () {
-				/** A missing user leaves only the user sweep; the email is unavailable */
-				const [user] = yield* usersQueries.select({id: sessionUserId}, tx)
+				/**
+				 * Lock the User row first, then revalidate the caller’s session under
+				 * the same lock. A revocation or eviction that committed after the
+				 * pre-checks fails here instead of archiving the owner’s new sessions,
+				 * and the locked User supplies the email sweep after any concurrent
+				 * address change has serialized.
+				 */
+				const [lockedUser] = yield* usersQueries.selectIdentityForUpdate({id: userId}, tx)
 
-				yield* usersQueries.incrementAuthGeneration({id: sessionUserId}, tx)
+				const [lockedSession] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate(
+					{id: session.id},
+					tx,
+				)
 
-				yield* archiveByUser({userId: sessionUserId}, {tx}).pipe(
+				if (!lockedUser || !lockedSession || lockedSession.userId !== userId)
+					return yield* opsFailure({
+						failureCause: 'SESSION_NOT_FOUND',
+						userId,
+						meta: {sessionId: session.id},
+						rateAllowance: Infinity,
+						message: SIGN_OUT_ALL_FAILED_MESSAGE,
+					})
+
+				yield* usersQueries.incrementAuthGeneration({id: userId}, tx)
+
+				yield* archiveByUser({userId}, {tx}).pipe(
 					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
 				)
 
-				yield* retireUserPasscodes({userId: sessionUserId, emails: user ? [user.email] : []}, {tx})
+				yield* retireUserPasscodes({userId, emails: [lockedUser.email]}, {tx})
 			}),
 		),
 	)
