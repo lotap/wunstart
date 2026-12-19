@@ -1,22 +1,7 @@
 import {defineRule} from '@oxlint/plugins'
-import type {ESTree, Scope, SourceCode, Variable} from '@oxlint/plugins'
+import type {ESTree} from '@oxlint/plugins'
 
-/** Resolve an identifier reference to the nearest lexical variable, if any. */
-function resolveVariable(
-	sourceCode: SourceCode,
-	identifier: ESTree.Node & {name: string},
-): Variable | null {
-	let scope: Scope | null = sourceCode.getScope(identifier)
-
-	while (scope) {
-		const variable = scope.set.get(identifier.name)
-
-		if (variable) return variable
-		scope = scope.upper
-	}
-
-	return null
-}
+import {resolveVariable} from '../../shared/estree.ts'
 
 function isModelConstsFile(filename: string): boolean {
 	return /(?:^|\/)models\/[^/]+\/(?:.*\/)?consts\.ts$/u.test(filename.replaceAll('\\', '/'))

@@ -4,6 +4,7 @@ import {noCatchArchiveCountMismatchInTxRule} from './rules/no-catch-archive-coun
 import {noConstsImportsRule} from './rules/no-consts-imports.ts'
 import {noFailedCredentialInDenialRule} from './rules/no-failed-credential-in-denial.ts'
 import {noPgTableDirectRule} from './rules/no-pgtable-direct.ts'
+import {noRawSqlOutsideHelperRule} from './rules/no-raw-sql-outside-helper.ts'
 import {noReexportRule} from './rules/no-reexport.ts'
 import {noZodValibotRule} from './rules/no-zod-valibot.ts'
 
@@ -22,6 +23,7 @@ const wunshotPlugin = eslintCompatPlugin({
 		'no-failed-credential-in-denial': noFailedCredentialInDenialRule,
 		'no-catch-archive-count-mismatch-in-tx': noCatchArchiveCountMismatchInTxRule,
 		'no-consts-imports': noConstsImportsRule,
+		'no-raw-sql-outside-helper': noRawSqlOutsideHelperRule,
 	},
 })
 

@@ -4,6 +4,7 @@ import {noCatchArchiveCountMismatchInTxRule} from './no-catch-archive-count-mism
 import {noConstsImportsRule} from './no-consts-imports.ts'
 import {noFailedCredentialInDenialRule} from './no-failed-credential-in-denial.ts'
 import {noPgTableDirectRule} from './no-pgtable-direct.ts'
+import {noRawSqlOutsideHelperRule} from './no-raw-sql-outside-helper.ts'
 import {noReexportRule} from './no-reexport.ts'
 import {noZodValibotRule} from './no-zod-valibot.ts'
 
@@ -366,5 +367,66 @@ tester.run('wunshot/no-consts-imports', noConstsImportsRule, {
 			errors: [{messageId: 'constsImport'}],
 		},
 		...constsRequireMatrixInvalid,
+	],
+})
+
+tester.run('wunshot/no-raw-sql-outside-helper', noRawSqlOutsideHelperRule, {
+	valid: [
+		{
+			code: "import {sql} from 'drizzle-orm'\nexport const rawSqlNow = () => sql.raw('now()')",
+			filename: 'src/db/helpers/raw-sql.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nconst query = sql`select 1`",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "const helper = {raw: (value: string) => value}\nhelper.raw('now()')",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nfunction useLocal(sql: {raw(value: string): string}) { return sql.raw('now()') }",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import * as other from 'other-lib'\nother.sql.raw('now()')",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nconst raw = sql.raw",
+			filename: 'src/db/models/users/queries.ts',
+		},
+	],
+	invalid: [
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql.raw('now() + ' + value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql as drizzleSql} from 'drizzle-orm'\ndrizzleSql.identifier(value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'\ndrizzle.sql.raw(value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql['identifier'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm/sql/sql'\n(sql as typeof sql).raw(value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'\ndrizzle['sql']['raw'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
 	],
 })
