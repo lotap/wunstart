@@ -9,12 +9,7 @@ import {
 
 const attributedBanScopeValues = ['IP_ADDRESS', 'USER', 'ANON', 'FAILED_CREDENTIAL'] as const
 
-/**
- * Ban-subject scopes an activity's weight may be attributed to.
- * An activity targeting `usersArchiveId` still stores `USER`; one targeting
- * `anonsArchiveId` stores `ANON`. Ban query arms map `ARCHIVED_USER` /
- * `ARCHIVED_ANON` ban scopes through those activity target columns.
- */
+/** Ban-subject scopes an activity’s weight may be attributed to. */
 export const attributedBanScopes = pgEnum('attributed_ban_scopes', attributedBanScopeValues)
 
 /** Ban target scopes: attributed scopes plus their mechanical archive twins. */
