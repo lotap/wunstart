@@ -235,6 +235,48 @@ tester.run('wunshot/no-reexport', noReexportRule, {
 	],
 })
 
+const constsRequireMatrixValid: RuleTester.ValidTestCase[] = [
+	{
+		// Local shadowing wins over the node env global.
+		code: 'function require(x: string) { return x; } const v = require("./value.ts");',
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {env: {node: true}},
+	},
+	{
+		code: 'const require = (x: string) => x; const v = require("./value.ts");',
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {env: {node: true}},
+	},
+	{
+		code: 'function require(x: string) { return x; } const v = require("./value.ts");',
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {globals: {require: 'readonly'}},
+	},
+]
+
+const constsRequireMatrixInvalid: RuleTester.InvalidTestCase[] = [
+	{
+		// env: {node: true} resolves `require` to a global variable with empty defs.
+		code: "const value = require('./value.ts');",
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {env: {node: true}},
+		errors: [{messageId: 'constsImport'}],
+	},
+	{
+		code: "function load() { return require('./value.ts'); }",
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {env: {node: true}},
+		errors: [{messageId: 'constsImport'}],
+	},
+	{
+		// A configured global also has no local definition.
+		code: "const value = require('./value.ts');",
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {globals: {require: 'readonly'}},
+		errors: [{messageId: 'constsImport'}],
+	},
+]
+
 tester.run('wunshot/no-consts-imports', noConstsImportsRule, {
 	valid: [
 		{
@@ -270,6 +312,7 @@ tester.run('wunshot/no-consts-imports', noConstsImportsRule, {
 			code: 'const require = (x: string) => x; const v = require("./value.ts");',
 			filename: 'src/db/models/users/consts.ts',
 		},
+		...constsRequireMatrixValid,
 	],
 	invalid: [
 		{
@@ -322,5 +365,6 @@ tester.run('wunshot/no-consts-imports', noConstsImportsRule, {
 			filename: 'src/db/models/users/consts.ts',
 			errors: [{messageId: 'constsImport'}],
 		},
+		...constsRequireMatrixInvalid,
 	],
 })

@@ -1,7 +1,22 @@
 import {defineRule} from '@oxlint/plugins'
-import type {ESTree} from '@oxlint/plugins'
+import type {ESTree, Scope, SourceCode, Variable} from '@oxlint/plugins'
 
-import {resolveVariable} from '../../shared/estree.ts'
+/** Resolve an identifier reference to the nearest lexical variable, if any. */
+function resolveVariable(
+	sourceCode: SourceCode,
+	identifier: ESTree.Node & {name: string},
+): Variable | null {
+	let scope: Scope | null = sourceCode.getScope(identifier)
+
+	while (scope) {
+		const variable = scope.set.get(identifier.name)
+
+		if (variable) return variable
+		scope = scope.upper
+	}
+
+	return null
+}
 
 function isModelConstsFile(filename: string): boolean {
 	return /(?:^|\/)models\/[^/]+\/(?:.*\/)?consts\.ts$/u.test(filename.replaceAll('\\', '/'))
@@ -24,8 +39,9 @@ function isTypeOnlyImport(node: ESTree.ImportDeclaration): boolean {
  * import is needed. Type-only imports are erased and stay allowed.
  *
  * Re-exports are rejected separately by `wunshot/no-reexport`.
- * CommonJS loading is matched only for the unresolved global `require()` call;
- * aliases, member access, and computed forms remain out of scope.
+ * CommonJS loading is matched only for the unresolved global `require()` call
+ * (including configured/env globals with no local definition); aliases, member
+ * access, and computed forms remain out of scope.
  */
 export const noConstsImportsRule = defineRule({
 	meta: {
@@ -55,11 +71,11 @@ export const noConstsImportsRule = defineRule({
 				// unresolved global one; a locally declared `require` is not it.
 				const callee = node.callee
 
-				if (
-					callee.type === 'Identifier' &&
-					callee.name === 'require' &&
-					resolveVariable(context.sourceCode, callee) === null
-				)
+				if (callee.type !== 'Identifier' || callee.name !== 'require') return
+
+				const variable = resolveVariable(context.sourceCode, callee)
+
+				if (variable === null || variable.defs.length === 0)
 					context.report({node, messageId: 'constsImport'})
 			},
 		}
