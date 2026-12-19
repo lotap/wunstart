@@ -24,12 +24,26 @@ type BanCooldownRow = {
 	totalWeight: bigint
 }
 
+/** USER weight is opt-in; archived User bans share the same opt-in in logging. */
+const isUserBanScope = (scope: BanScope) => scope === 'USER' || scope === 'ARCHIVED_USER'
+
 /**
  * Predicts the ban cooldown after this denial is applied. Credential scopes
  * are excluded because their expiry would reveal another address's ban state.
- * Shared by auth pre-checks and app-facing product-action assertions.
+ * Shared by auth pre-checks (which omit the option; `countTowardUserBan`
+ * defaults false) and app-facing product-action assertions (which pass the
+ * enclosing op's opt-in).
+ *
+ * `countTowardUserBan` mirrors logging's USER attribution/extension opt-in: an
+ * opt-out refusal does not extend an active USER ban (its remaining time still
+ * counts) and does not create a new one (an excessive USER candidate predicts
+ * no cooldown, falling back to the generic message when nothing else is
+ * displayable).
  */
-export const formatBanCooldownMessage = (rows: readonly BanCooldownRow[]) => {
+export const formatBanCooldownMessage = (
+	rows: readonly BanCooldownRow[],
+	{countTowardUserBan = false}: {countTowardUserBan?: boolean} = {},
+) => {
 	const activeBans = rows.filter((row) => row.source === 'active_bans' && row.expiresAt !== null)
 
 	const excessiveActivities = rows.filter((row) => row.source === 'excessive_activities')
@@ -39,7 +53,10 @@ export const formatBanCooldownMessage = (rows: readonly BanCooldownRow[]) => {
 	const existingScopes = new Set(activeBans.map((row) => row.scope))
 
 	const displayableNewBans = excessiveActivities.filter(
-		(row) => row.scope !== 'FAILED_CREDENTIAL' && !existingScopes.has(row.scope),
+		(row) =>
+			row.scope !== 'FAILED_CREDENTIAL' &&
+			!existingScopes.has(row.scope) &&
+			(countTowardUserBan || !isUserBanScope(row.scope)),
 	)
 
 	if (
@@ -58,14 +75,19 @@ export const formatBanCooldownMessage = (rows: readonly BanCooldownRow[]) => {
 
 		const remaining = Math.max(1, Math.ceil((row.expiresAt.getTime() - nowMilliseconds) / 1000))
 
+		seconds = Math.max(seconds, remaining)
+
+		/** An opt-out refusal cannot extend a USER ban, so only its remaining time counts */
+		if (!countTowardUserBan && isUserBanScope(row.scope)) continue
+
 		/** `extendMany` derives the active ban's new expiry from its post-incoming total */
 		const extension = calculatePenaltySeconds(row.totalWeight + RATE_LIMIT_DENIAL_WEIGHT)
 
-		seconds = Math.max(seconds, remaining, extension)
+		seconds = Math.max(seconds, extension)
 	}
 
 	for (const row of displayableNewBans) {
-		/** A new ban is seeded from the excessive window total before this denial */
+		/** A new ban's penalty uses the excessive window total before this denial */
 		const penalty = calculatePenaltySeconds(row.totalWeight)
 
 		seconds = Math.max(seconds, penalty)

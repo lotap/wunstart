@@ -24,9 +24,9 @@ export type BanQueryInput = {
 /**
  * Reads the current ban states for explicitly selected product-ban scopes.
  * Each scope is evaluated independently: active ban first, otherwise its
- * over-threshold activity candidate. No scope's weight is folded into another,
- * and this read does not stash a partial snapshot for activity logging:
- * logging queries fresh for every scope its own activity implicates.
+ * over-threshold activity candidate. No scope's weight is folded into another.
+ * This read is enforcement-only; activity logging queries fresh for every
+ * scope its own activity implicates.
  */
 export const getBanStates = Effect.fn('getBanStates')(function* ({
 	scopes,

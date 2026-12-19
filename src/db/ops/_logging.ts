@@ -1,5 +1,5 @@
 import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
-import {Cause, Effect, Exit, Option, Ref, Schema} from 'effect'
+import {Cause, Effect, Exit, Schema} from 'effect'
 
 import {ipNetwork} from '#/db/helpers/ip-network.ts'
 import {DB} from '#/db/index.ts'
@@ -16,11 +16,7 @@ import * as anonsQueries from '#/db/models/anons/queries.ts'
 import * as bansQueries from '#/db/models/bans/queries.ts'
 import type {InsertMany as BansInsertMany} from '#/db/models/bans/validations.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
-import {
-	CurrentBansAndExcessiveActivities,
-	type CurrentBansAndExcessiveActivitiesCtx,
-	type CurrentBansAndExcessiveActivitiesRows,
-} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import type {CurrentBansAndExcessiveActivitiesRows} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 
 import {extractPgError, extractPgErrorMessage} from './_extract-pg-error.ts'
 import {retryTransientDb} from './_retry.ts'
@@ -98,10 +94,7 @@ type ActivityInsertInput = (typeof ActivitiesInsert)['Encoded']
 type CurrentBansAndExcessiveActivitiesRow = CurrentBansAndExcessiveActivitiesRows[number]
 
 /**
- * Builds a ban insert from a threshold row. For a denial refusal the seed
- * excludes the refusal's own weight on purpose, matching
- * formatBanCooldownMessage's prediction; any other logged activity passes the
- * seed with the just-inserted weight accounted for. `totalWeight` is already the
+ * Builds a ban insert from a threshold row. `totalWeight` is already the
  * schema’s bigint, so penalty math and storage stay in bigint without a string
  * round-trip.
  */
@@ -146,35 +139,20 @@ const toTargetInput = ({
 })
 
 /**
- * Records an activity and applies its ban consequences atomically, reusing a
- * pre-check snapshot when the caller provided one.
- *
- * A prefetched snapshot predates this activity. A non-denial seed below adds
- * the just-inserted weight; a denial refusal's weight is intentionally omitted
- * (`includeActivityWeightInPrefetchedSeed: false`) so the new-ban duration
- * matches formatBanCooldownMessage's prediction.
+ * Records an activity and applies its ban consequences atomically. The fresh
+ * in-transaction query includes the just-inserted weight; a new ban normally
+ * stores that total. When the logged error was already refused before logging,
+ * its own weight is excluded so the new ban stores the window total before
+ * this activity, matching formatBanCooldownMessage's prediction.
  */
 const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function* (
 	input: ActivityInsertInput,
 	{
-		includeActivityWeightInPrefetchedSeed,
+		includeActivityWeightInNewBan,
 		countTowardUserBan,
-	}: {includeActivityWeightInPrefetchedSeed: boolean; countTowardUserBan: boolean},
+	}: {includeActivityWeightInNewBan: boolean; countTowardUserBan: boolean},
 ) {
 	const db = yield* DB
-
-	// Rows stashed by checkCurrentBansAndExcessiveActivities, or null when the
-	// caller ran no pre-check and the union below must run fresh.
-	const prefetchedRows: CurrentBansAndExcessiveActivitiesCtx = yield* Effect.serviceOption(
-		CurrentBansAndExcessiveActivities,
-	).pipe(
-		Effect.flatMap(
-			Option.match({
-				onNone: () => Effect.succeed<CurrentBansAndExcessiveActivitiesCtx>(null),
-				onSome: (prefetchedRowsRef) => Ref.getAndSet(prefetchedRowsRef, null),
-			}),
-		),
-	)
 
 	const attempt = (resolvedInput: ActivityInsertInput) =>
 		db.transaction((tx) =>
@@ -204,9 +182,9 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				/**
 				 * An activity only extends or creates bans for scopes whose weight
 				 * it counts toward: the target must be present and User scope must
-				 * be opted in. The lookup above intentionally matches more bans
-				 * than that. Sign-ins inspect credential scope even though denials
-				 * never carry failedCredential, so each match gets this check.
+				 * be opted in. The fresh lookup queries only targeted, opted-in
+				 * scopes; this guard still checks each row so a scope without a
+				 * target or the USER opt-in can never extend or create a ban.
 				 *
 				 * This prevents denied requests from compounding an unrelated ban's
 				 * penalty indefinitely.
@@ -220,16 +198,14 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 					ARCHIVED_ANON: anonsArchiveId != null,
 				} satisfies Record<BanScope, boolean>
 
-				const usedPrefetchedSnapshot = prefetchedRows !== null
-
 				/**
-				 * Fresh logging queries only the scopes this activity counts toward:
-				 * auth activity excludes USER, so its fresh path never checks or
-				 * weights USER bans. A prefetched snapshot already covers them.
+				 * Logging queries fresh for only the scopes this activity counts toward:
+				 * auth activity excludes USER, so it never checks or weights USER bans.
+				 * The query runs inside this transaction and includes the just-inserted
+				 * activity.
 				 */
 				const currentBansAndExcessiveActivities =
-					prefetchedRows ??
-					(yield* activitiesBansQueries.selectCurrentBansAndExcessiveActivitiesByTargets(
+					yield* activitiesBansQueries.selectCurrentBansAndExcessiveActivitiesByTargets(
 						{
 							ipNetwork: activityIpNetwork,
 							failedCredential: failedCredential ?? null,
@@ -239,7 +215,7 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 							anonsArchiveId: anonsArchiveId ?? null,
 						},
 						tx,
-					))
+					)
 
 				const extendableBanIds: string[] = []
 
@@ -259,14 +235,10 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				}
 
 				/**
-				 * One bundled statement extends every implicated ban.
-				 *
-				 * With prefetched rows this works from a pre-op snapshot: a ban
-				 * created after it was taken is missed this attempt and extended
-				 * by the next logged activity, and a ban that expired in between
-				 * is never resurrected because extendMany filters expired ids.
-				 * Racing extensions converge either way, since extendMany keeps
-				 * the larger penalty via GREATEST.
+				 * One bundled statement extends every implicated ban. Racing
+				 * extensions converge because extendMany keeps the larger penalty
+				 * via GREATEST, and it filters expired ids so an expired ban is
+				 * never resurrected.
 				 */
 				const extendBansEffect = extendableBanIds.length
 					? bansQueries.extendMany({ids: extendableBanIds, activityId, weightDelta}, tx)
@@ -286,28 +258,18 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				 * the rare threshold-crossing path only. Each scope fetches its own
 				 * attributed activity, so evidence stays scope-scoped.
 				 *
-				 * The fresh aggregate already includes the just-inserted weight; a
-				 * prefetched snapshot does not. Non-denial seeds therefore add the
-				 * weight only on the prefetched path and keep the fresh total as-is.
-				 * Denial refusals do the inverse: both paths seed from the pre-refusal
-				 * window total so the ban duration matches formatBanCooldownMessage's
-				 * prediction.
-				 *
-				 * A threshold crossing caused by this activity alone still surfaces one
-				 * attempt later on a prefetched path: the snapshot has no excessive row
-				 * for it yet, and the next request's pre-check sees the activity and
-				 * rejects there.
+				 * The fresh aggregate already includes the just-inserted weight, so
+				 * most activities store that total. When the logged error was
+				 * already refused before logging, subtract this activity's weight so
+				 * the new ban stores the earlier window total matching
+				 * formatBanCooldownMessage's prediction.
 				 */
 				const bansInsertEffect = newBans.length
 					? Effect.forEach(newBans, (ban) =>
 							Effect.gen(function* () {
 								let totalWeight = ban.totalWeight
 
-								if (usedPrefetchedSnapshot) {
-									if (includeActivityWeightInPrefetchedSeed) totalWeight += weightDelta
-								} else if (!includeActivityWeightInPrefetchedSeed) {
-									totalWeight -= weightDelta
-								}
+								if (!includeActivityWeightInNewBan) totalWeight -= weightDelta
 
 								const activityIds =
 									(yield* activitiesBansQueries.selectActivityIdsByTarget(
@@ -422,8 +384,14 @@ export const logFailedActivity = Effect.fn('logFailedActivity')(function* ({
 	if (isOpsError(error)) {
 		yield* Effect.logDebug('Ops Error', error)
 
-		const isDenialRefusal =
-			Schema.is(RateLimitError)(error) || Schema.is(AuthAttemptAllowanceError)(error)
+		/**
+		 * Control failures returned before their failed activity is logged. A
+		 * RateLimitError's wait was computed from the window total before this
+		 * activity; AuthAttemptAllowanceError has weight 0, so excluding it is a
+		 * no-op there and keeps the rule uniform.
+		 */
+		const includeActivityWeightInNewBan =
+			!Schema.is(RateLimitError)(error) && !Schema.is(AuthAttemptAllowanceError)(error)
 
 		return yield* logActivityAndHandleBans(
 			{
@@ -432,7 +400,7 @@ export const logFailedActivity = Effect.fn('logFailedActivity')(function* ({
 				success: false,
 			},
 			{
-				includeActivityWeightInPrefetchedSeed: !isDenialRefusal,
+				includeActivityWeightInNewBan,
 				countTowardUserBan,
 			},
 		)
@@ -466,7 +434,7 @@ export const logFailedActivity = Effect.fn('logFailedActivity')(function* ({
 				},
 				weight: ACTIVITIES_BASELINE_WEIGHT,
 			},
-			{includeActivityWeightInPrefetchedSeed: true, countTowardUserBan},
+			{includeActivityWeightInNewBan: true, countTowardUserBan},
 		)
 	}
 
@@ -482,7 +450,7 @@ export const logFailedActivity = Effect.fn('logFailedActivity')(function* ({
 			meta: errorProps,
 			weight: weight ?? ACTIVITIES_BASELINE_WEIGHT,
 		},
-		{includeActivityWeightInPrefetchedSeed: true, countTowardUserBan},
+		{includeActivityWeightInNewBan: true, countTowardUserBan},
 	)
 })
 
@@ -502,6 +470,6 @@ export const logSuccessfulActivity = Effect.fn('logSuccessfulActivity')(function
 			...input,
 			success: true,
 		},
-		{includeActivityWeightInPrefetchedSeed: true, countTowardUserBan},
+		{includeActivityWeightInNewBan: true, countTowardUserBan},
 	)
 })
