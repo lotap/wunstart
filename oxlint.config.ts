@@ -84,7 +84,7 @@ const config = defineConfig({
 		'wunstart/no-static-workers-import-in-middleware': 'error',
 		'wunstart/no-single-session-revoke': 'error',
 		'wunstart/email-layer-allowlist': 'error',
-		'wunstart/server-fn-guard': 'error',
+		'wunstart/server-fn-builders': 'error',
 	},
 	overrides: [
 		/// REACT ///

@@ -1,4 +1,3 @@
-import {createServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
@@ -8,7 +7,8 @@ import {emailLayer} from '#/email/layer.ts'
 import {RestoreGrantCredentials} from '#/isomorphic/validations/auth.ts'
 import {runOp} from '#/middleware/_run-op.server.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
-import {requireAnon} from '#/middleware/require-anon.ts'
+
+import {createAnonServerFn} from './_create-server-fn.ts'
 
 /**
  * Requests a fresh restore code for one grant. The response body and status are
@@ -16,8 +16,8 @@ import {requireAnon} from '#/middleware/require-anon.ts'
  * a live grant awaits render and send, an accepted residual (see the op). The
  * resend floor and the auth attempt allowance bound repeats.
  */
-export const handleResendRestoreCode = createServerFn({method: 'POST'})
-	.middleware([rateLimit, requireAnon])
+export const handleResendRestoreCode = createAnonServerFn({method: 'POST'})
+	.middleware([rateLimit])
 	.validator(Schema.toStandardSchemaV1(RestoreGrantCredentials))
 	.handler(async ({data, context}) => {
 		const {ipAddress, timezone, anon} = context

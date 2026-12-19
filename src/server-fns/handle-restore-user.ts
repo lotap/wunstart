@@ -1,4 +1,3 @@
-import {createServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
@@ -13,7 +12,8 @@ import {RestoreUserCredentials} from '#/isomorphic/validations/auth.ts'
 import {runOp} from '#/middleware/_run-op.server.ts'
 import {setAuthCookies} from '#/middleware/_set-auth-cookies.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
-import {requireAnon} from '#/middleware/require-anon.ts'
+
+import {createAnonServerFn} from './_create-server-fn.ts'
 
 /**
  * Signed-out restore of a removed User from a restore grant. A successful restore mints a
@@ -21,8 +21,8 @@ import {requireAnon} from '#/middleware/require-anon.ts'
  * the page which state to show. Terminal grant states are returned as outcomes
  * so the page can stop asking for a code.
  */
-export const handleRestoreUser = createServerFn({method: 'POST'})
-	.middleware([rateLimit, requireAnon])
+export const handleRestoreUser = createAnonServerFn({method: 'POST'})
+	.middleware([rateLimit])
 	.validator(Schema.toStandardSchemaV1(RestoreUserCredentials))
 	.handler(async ({data, context}) => {
 		const {ipAddress, userAgent, country, city, region, timezone, anon} = context

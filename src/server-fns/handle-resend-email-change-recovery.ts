@@ -1,4 +1,3 @@
-import {createServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
@@ -8,7 +7,8 @@ import {emailLayer} from '#/email/layer.ts'
 import {EmailCredentials} from '#/isomorphic/validations/auth.ts'
 import {runOp} from '#/middleware/_run-op.server.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
-import {requireAnon} from '#/middleware/require-anon.ts'
+
+import {createAnonServerFn} from './_create-server-fn.ts'
 
 /**
  * Requests a fresh recovery code for an anchor address. The response body and
@@ -16,8 +16,8 @@ import {requireAnon} from '#/middleware/require-anon.ts'
  * confirm one. Delivery timing still differs when an anchor awaits render and
  * send; that narrow residual oracle is accepted (see the op).
  */
-export const handleResendEmailChangeRecovery = createServerFn({method: 'POST'})
-	.middleware([rateLimit, requireAnon])
+export const handleResendEmailChangeRecovery = createAnonServerFn({method: 'POST'})
+	.middleware([rateLimit])
 	.validator(Schema.toStandardSchemaV1(EmailCredentials))
 	.handler(async ({data, context}) => {
 		const {ipAddress, timezone, anon} = context

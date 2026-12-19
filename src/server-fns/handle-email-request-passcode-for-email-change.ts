@@ -1,4 +1,3 @@
-import {createServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
@@ -11,7 +10,8 @@ import {EmailCredentials} from '#/isomorphic/validations/auth.ts'
 import {runOpClearingDeadSession} from '#/middleware/_run-op.server.ts'
 import {throwKnownServerError} from '#/middleware/known-server-error.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
-import {requireAuth} from '#/middleware/require-auth.ts'
+
+import {createAuthenticatedServerFn} from './_create-server-fn.ts'
 
 /**
  * Request a verification code for a new email address
@@ -20,8 +20,10 @@ import {requireAuth} from '#/middleware/require-auth.ts'
  * - reuses the `reverify` intent (recipient checks skipped, sign-in copy)
  * - A taken address fails generically at confirm time, so nothing here leaks registration
  */
-export const handleEmailRequestPasscodeForEmailChange = createServerFn({method: 'POST'})
-	.middleware([rateLimit, requireAuth])
+export const handleEmailRequestPasscodeForEmailChange = createAuthenticatedServerFn({
+	method: 'POST',
+})
+	.middleware([rateLimit])
 	.validator(Schema.toStandardSchemaV1(EmailCredentials))
 	.handler(async ({data: {email}, context: {ipAddress, auth}}) => {
 		const {sudoExpiresAt, userId, refreshToken} = auth

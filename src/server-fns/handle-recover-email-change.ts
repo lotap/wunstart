@@ -1,4 +1,3 @@
-import {createServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
@@ -8,7 +7,8 @@ import {emailLayer} from '#/email/layer.ts'
 import {EmailChangeRecoveryCredentials} from '#/isomorphic/validations/auth.ts'
 import {runOp} from '#/middleware/_run-op.server.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
-import {requireAnon} from '#/middleware/require-anon.ts'
+
+import {createAnonServerFn} from './_create-server-fn.ts'
 
 /**
  * Signed-out revert of an email change. The anchor and its recovery code prove
@@ -16,8 +16,8 @@ import {requireAnon} from '#/middleware/require-anon.ts'
  * every session is archived by the revert. Any password is cleared, so the
  * owner returns through a passcode and sets a new one.
  */
-export const handleRecoverEmailChange = createServerFn({method: 'POST'})
-	.middleware([rateLimit, requireAnon])
+export const handleRecoverEmailChange = createAnonServerFn({method: 'POST'})
+	.middleware([rateLimit])
 	.validator(Schema.toStandardSchemaV1(EmailChangeRecoveryCredentials))
 	.handler(async ({data, context}) => {
 		const {ipAddress, userAgent, country, city, region, timezone, anon} = context
