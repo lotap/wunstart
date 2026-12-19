@@ -1,6 +1,6 @@
-import {sql} from 'drizzle-orm'
+import {inArray, sql} from 'drizzle-orm'
 
-import {createArchiveFn} from '#/db/helpers/archive-fns.ts'
+import {createArchiveFn, createArchiveManyFn} from '#/db/helpers/archive-fns.ts'
 import {createRestoreFn} from '#/db/helpers/restore-fns.ts'
 
 import {RECOVERY_CODE_EXPIRATION} from './consts.ts'
@@ -20,12 +20,22 @@ export const archiveByUser = createArchiveFn({
 	archiveTable,
 })
 
-/** Lazily archives expired anchors for one address. */
-export const archiveExpiredByAnchorEmail = createArchiveFn({
-	selectFn: queries.selectExpiredByAnchorEmail,
-	selectBy: 'anchorEmail',
+/**
+ * Archives one retention batch of expired active anchors. The archive insert
+ * copies the row, then the cascade nulls `anchorEmail` on those archive rows
+ * inside the same transaction so the old address never survives the sweep.
+ * `createArchiveManyFn` keeps rows and archive ids index-aligned.
+ */
+export const archiveManyExpiredByCutoff = createArchiveManyFn({
+	selectFn: queries.selectExpiredByCutoff,
 	activeTable,
 	archiveTable,
+	cascades: (tx, _rows, archiveIds) => [
+		tx
+			.update(archiveTable)
+			.set({anchorEmail: null})
+			.where(inArray(archiveTable.archiveId, archiveIds)),
+	],
 })
 
 /// RESTORE ///

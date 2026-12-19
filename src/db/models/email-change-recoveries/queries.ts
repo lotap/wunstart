@@ -1,4 +1,4 @@
-import {and, desc, eq, getColumns, isNotNull, sql} from 'drizzle-orm'
+import {and, asc, desc, eq, getColumns, isNotNull, sql} from 'drizzle-orm'
 
 import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
@@ -68,9 +68,10 @@ export const selectByUser = createPreparedQuery({
 
 /**
  * Every anchor for the submitted address, including `codeHash`, because the
- * recovery op verifies the code against it. More than one row means the address
- * was re-registered during another account’s window; the caller fails safe
- * instead of guessing which account the code belongs to.
+ * recovery op verifies the code against it. Active and expired rows are
+ * returned; callers filter `isWindowActive` and fail safe when more than one
+ * active row exists, meaning the address was re-registered during another
+ * account’s window.
  */
 export const selectByAnchorEmail = createPreparedQuery({
 	vSchema: V.ByAnchorEmail,
@@ -86,20 +87,21 @@ export const selectByAnchorEmail = createPreparedQuery({
 			.prepare(`${labelPrefix}_select_by_anchor_email`),
 })
 
-/** Expired anchors are archived lazily by the next recovery or resend access. */
-export const selectExpiredByAnchorEmail = createPreparedQuery({
-	vSchema: V.ByAnchorEmail,
+/**
+ * Active anchors whose recovery window closed before the retention cutoff,
+ * oldest first and capped at `limit`. The retention job archives each batch
+ * with `anchorEmail` erased and deletes the active rows.
+ */
+export const selectExpiredByCutoff = createPreparedQuery({
+	vSchema: V.ByCutoff,
 	stmtFn: (qx) =>
 		qx
 			.select(nonsensitiveCols)
 			.from(activeTable)
-			.where(
-				and(
-					sql`lower(${anchorEmail}) = lower(${sql.placeholder('anchorEmail')})`,
-					sql`${windowExpiresAt} <= now()`,
-				),
-			)
-			.prepare(`${labelPrefix}_select_expired_by_anchor_email`),
+			.where(sql`${windowExpiresAt} < now() - ${sql.placeholder('cutoff')}::interval`)
+			.orderBy(asc(windowExpiresAt))
+			.limit(sql.placeholder('limit'))
+			.prepare(`${labelPrefix}_select_expired_by_cutoff`),
 })
 
 /**
@@ -206,4 +208,30 @@ export const archiveSelectLiveByUsersArchiveId = createPreparedQuery({
 			.orderBy(desc(archiveTable.archiveId))
 			.limit(1)
 			.prepare(`${labelPrefix}_archive_select_live_by_users_archive_id`),
+})
+
+/**
+ * Erases `anchorEmail` from up to `limit` archived anchors whose window closed
+ * before the retention cutoff. The archived audit row, user links, window, and
+ * attempts stay; only the old address is PII. Removal-archived anchors are
+ * scrubbed after the window plus retention grace, when restore can no longer
+ * re-arm them.
+ */
+export const scrubArchivedByCutoff = createPreparedQuery({
+	vSchema: V.ByCutoff,
+	stmtFn: (qx) =>
+		qx
+			.update(archiveTable)
+			.set({anchorEmail: null})
+			.where(
+				sql`${archiveTable.archiveId} IN (
+					SELECT ${archiveTable.archiveId} FROM ${archiveTable}
+					WHERE ${archiveTable.windowExpiresAt} < now() - ${sql.placeholder('cutoff')}::interval
+						AND ${archiveTable.anchorEmail} IS NOT NULL
+					ORDER BY ${archiveTable.windowExpiresAt} ASC
+					LIMIT ${sql.placeholder('limit')}
+				)`,
+			)
+			.returning({archiveId: archiveTable.archiveId})
+			.prepare(`${labelPrefix}_scrub_archived_by_cutoff`),
 })

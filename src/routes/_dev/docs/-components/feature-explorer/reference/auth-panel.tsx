@@ -1,4 +1,5 @@
 import {
+	RECOVERY_ANCHOR_RETENTION_WINDOW,
 	RECOVERY_CODE_EXPIRATION,
 	RECOVERY_CODE_LENGTH,
 	RECOVERY_RESEND_FLOOR,
@@ -501,8 +502,8 @@ function EmailChangeRecoverySection() {
 					<InlineCode>email_change_recoveries_archive</InlineCode> keeps the record). A later
 					forward change while the anchor is live keeps it and never extends its window; changing
 					back to the anchor clears it without arming a code. An expired anchor is archived by the
-					next forward change regardless of the new address (freeing the one-per-User slot) and
-					lazily by recovery or resend access to its address.
+					next forward change regardless of the new address (freeing the one-per-User slot);
+					recovery and resend ignore it.
 				</PanelRow>
 				<PanelRow label="code">
 					A {RECOVERY_CODE_LENGTH}-digit numeric recovery code (
@@ -533,9 +534,10 @@ function EmailChangeRecoverySection() {
 				</PanelRow>
 				<PanelRow label="expiry">
 					The {RECOVERY_WINDOW} window is absolute from the first change. An expired anchor is
-					unusable; recovery or resend access to its address archives it lazily, and the next
-					forward change archives it regardless of address so a new anchor can arm for the
-					then-current address. After expiry, support handles the tail.
+					unusable; recovery and resend ignore it, and the next forward change archives it
+					regardless of address so a new anchor can arm for the then-current address. The daily
+					retention sweep erases its stored address after {RECOVERY_ANCHOR_RETENTION_WINDOW} past
+					expiry, keeping the audit row. Support handles the tail.
 				</PanelRow>
 				<PanelRow label="taken address">
 					If the anchor address is held by another account when a correct code arrives, the revert

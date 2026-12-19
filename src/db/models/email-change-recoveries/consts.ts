@@ -8,6 +8,12 @@
  */
 export const RECOVERY_WINDOW = '15 days'
 
+/**
+ * How long an expired recovery anchor is kept past its window before the daily
+ * retention sweep archives it and erases its stored address.
+ */
+export const RECOVERY_ANCHOR_RETENTION_WINDOW = '30 days'
+
 /** Digits in a recovery code. */
 export const RECOVERY_CODE_LENGTH = 8
 

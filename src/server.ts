@@ -5,6 +5,7 @@ import {dbLayer} from '#/db/index.ts'
 import {archiveOldActivities} from '#/db/ops/system/archive-old-activities.ts'
 import {purgeAuthAttempts} from '#/db/ops/system/purge-auth-attempts.ts'
 import {purgeRestoreGrants} from '#/db/ops/system/purge-restore-grants.ts'
+import {scrubExpiredRecoveryAnchors} from '#/db/ops/system/scrub-expired-recovery-anchors.ts'
 
 export {AuthHasher} from './durable-objects/auth-hasher.ts'
 
@@ -15,7 +16,7 @@ const captureFailure = <A, E, R>(job: Effect.Effect<A, E, R>) =>
 		Effect.map((exit) => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : null)),
 	)
 
-/** Daily jobs: archive activities, purge auth attempts, purge restore grants. */
+/** Daily jobs: archive activities, purge auth attempts, purge restore grants, scrub expired recovery anchors. */
 const scheduled = async () => {
 	const outcomes = await Effect.runPromise(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
@@ -24,6 +25,7 @@ const scheduled = async () => {
 				captureFailure(archiveOldActivities({})),
 				captureFailure(purgeAuthAttempts({})),
 				captureFailure(purgeRestoreGrants({})),
+				captureFailure(scrubExpiredRecoveryAnchors({})),
 			],
 			{concurrency: 'unbounded'},
 		).pipe(Effect.provide(dbLayer)),

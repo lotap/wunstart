@@ -43,6 +43,8 @@ export const activeTable = createActiveTable(
 		 * been re-registered during another account’s window.
 		 */
 		index(`${tableName}_anchor_email_lower_idx`).on(sql`lower(${t.anchorEmail})`),
+		/** Retention sweep selects expired active anchors by window_expires_at (`selectExpiredByCutoff`). */
+		index().on(t.windowExpiresAt),
 	],
 )
 
@@ -71,5 +73,7 @@ export const archiveTable = createArchiveTable(
 		 * taking the newest archive row.
 		 */
 		index().on(t.usersArchiveId),
+		/** Retention sweep scrubs archived anchor emails by window_expires_at (`scrubArchivedByCutoff`). */
+		index().on(t.windowExpiresAt),
 	],
 )

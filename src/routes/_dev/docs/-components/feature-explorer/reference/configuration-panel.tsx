@@ -118,8 +118,9 @@ export function ConfigurationPanel() {
 				<Prose>
 					For the dev server and db scripts, file values win over exported shell variables. The
 					exceptions are the VPS cron jobs — <InlineCode>archive-old-activities</InlineCode>,{' '}
-					<InlineCode>purge-auth-attempts</InlineCode>, and{' '}
-					<InlineCode>purge-restore-grants</InlineCode> — which read an exported{' '}
+					<InlineCode>purge-auth-attempts</InlineCode>,{' '}
+					<InlineCode>purge-restore-grants</InlineCode>, and{' '}
+					<InlineCode>scrub-expired-recovery-anchors</InlineCode> — which read an exported{' '}
 					<InlineCode>DATABASE_URL</InlineCode> first because production has no files.
 				</Prose>
 				<dl className="grid gap-4 md:grid-cols-2">
