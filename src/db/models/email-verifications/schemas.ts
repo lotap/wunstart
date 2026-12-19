@@ -2,6 +2,7 @@ import {sql} from 'drizzle-orm'
 import {bigint, smallint, text, timestamp, uniqueIndex, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
+import {rawSqlNowPlusInterval} from '#/db/helpers/raw-sql.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
 import {activeTable as anons, archiveTable as anonsArchive} from '#/db/models/anons/schemas.ts'
 import {activeTable as users, archiveTable as usersArchive} from '#/db/models/users/schemas.ts'
@@ -31,13 +32,9 @@ export const activeTable = createActiveTable(
 	{
 		...baseCols,
 		passcodeHash: text().notNull(),
-		/**
-		 * A default cannot bind a param, so the interval is spliced. Safe because
-		 * `PASSCODE_EXPIRATION` is a module constant, never request data
-		 */
 		expiresAt: timestamp(TIMESTAMPTZ_CONFIG)
 			.notNull()
-			.default(sql.raw(`now() + '${PASSCODE_EXPIRATION}'::interval`)),
+			.default(rawSqlNowPlusInterval(PASSCODE_EXPIRATION)),
 	},
 	(t) => [
 		uniqueIndex('email_verifications_email_lower_anon_unique').on(sql`lower(${t.email})`, t.anonId),

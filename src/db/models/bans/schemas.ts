@@ -2,6 +2,7 @@ import {sql} from 'drizzle-orm'
 import {bigint, check, cidr, index, text, timestamp, unique, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
+import {rawSqlNowPlusInterval} from '#/db/helpers/raw-sql.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
 import {banScopes} from '#/db/models/activities---bans/schemas.ts'
 import {activeTable as anons, archiveTable as anonsArchive} from '#/db/models/anons/schemas.ts'
@@ -28,7 +29,7 @@ const baseCols = {
 	anonsArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => anonsArchive.archiveId),
 	userId: uuid().references(() => users.id),
 	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
-	/** Window weight at creation plus later extensions; the triggering refusal is not seeded. */
+	/** Window weight at creation plus later extensions; the triggering refusal's own weight is excluded. */
 	totalWeight: bigint(ARCHIVE_ID_CONFIG).notNull().default(BigInt(0)),
 }
 
@@ -36,12 +37,8 @@ export const activeTable = createActiveTable(
 	tableName,
 	{
 		...baseCols,
-		/**
-		 * A default cannot bind a param, so the interval is spliced. Safe because
-		 * `PENALTY_INTERVAL_INITIAL` is a module constant, never request data
-		 */
 		expiresAt: timestamp(TIMESTAMPTZ_CONFIG).default(
-			sql.raw(`now() + '${PENALTY_INTERVAL_INITIAL}'::interval`),
+			rawSqlNowPlusInterval(PENALTY_INTERVAL_INITIAL),
 		),
 	},
 	(table) => [
