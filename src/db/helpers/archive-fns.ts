@@ -23,7 +23,10 @@ export class ArchiveNotFoundError extends Schema.TaggedError<
 export class ArchiveCountMismatchError extends Schema.TaggedError<
 	ArchiveCountMismatchError,
 	{readonly brand: unique symbol}
->()('ArchiveCountMismatchError', {message: Schema.String}) {}
+>()('ArchiveCountMismatchError', {
+	message: Schema.String,
+	cause: Schema.optional(Schema.Defect()),
+}) {}
 
 /** An active table keyed by a uuid id column */
 type ActiveTable = PgTable & {id: PgColumn & {_: {data: string; notNull: true}}}

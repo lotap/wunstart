@@ -3,7 +3,11 @@ import {Effect} from 'effect'
 import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
 import type {Tx} from '#/db/helpers/types.ts'
 import {archiveByEmail, archiveByUser} from '#/db/models/email-verifications/cascades.ts'
-import {extractPgCode} from '#/db/ops/_extract-pg-error.ts'
+import {
+	extractPgCode,
+	extractPgConstraintCause,
+	extractPgErrorMessage,
+} from '#/db/ops/_extract-pg-error.ts'
 
 /**
  * Bounded savepoint attempts for one email sweep: each `23503` means a dead
@@ -66,12 +70,23 @@ export const retireUserPasscodes = Effect.fn('retireUserPasscodes')(function* (
 						EffectDrizzleQueryError: (drizzleError) => {
 							if (extractPgCode(drizzleError) !== '23503') return Effect.fail(drizzleError)
 
-							if (attempt === EMAIL_PASSCODE_SWEEP_ATTEMPTS)
+							if (attempt === EMAIL_PASSCODE_SWEEP_ATTEMPTS) {
+								const constraint = extractPgConstraintCause(drizzleError)
+
+								const detail = [
+									extractPgErrorMessage(drizzleError),
+									constraint ? `constraint ${constraint}` : undefined,
+								]
+									.filter((part): part is string => part !== undefined && part !== '')
+									.join('; ')
+
 								return Effect.fail(
 									new ArchiveCountMismatchError({
-										message: `EMAIL PASSCODE SWEEP: 23503 persisted after ${EMAIL_PASSCODE_SWEEP_ATTEMPTS} savepoint attempts`,
+										message: `EMAIL PASSCODE SWEEP: 23503 persisted after ${EMAIL_PASSCODE_SWEEP_ATTEMPTS} savepoint attempts${detail ? ` (${detail})` : ''}`,
+										cause: drizzleError,
 									}),
 								)
+							}
 
 							return Effect.succeed(false)
 						},

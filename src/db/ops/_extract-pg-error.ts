@@ -85,6 +85,20 @@ export const extractPgConstraint = (drizzleError: EffectDrizzleQueryError) => {
 	return reason && Schema.is(UniqueViolation)(reason) ? reason.constraint : undefined
 }
 
+const PgConstraintCause = Schema.Struct({constraint: Schema.String})
+
+/**
+ * The constraint name attached to a non-unique constraint cause (for example a
+ * foreign-key `23503`), when the driver exposed it on the error cause.
+ */
+export const extractPgConstraintCause = (drizzleError: EffectDrizzleQueryError) => {
+	const reason = findSqlError(drizzleError)?.reason
+
+	if (!reason || !('cause' in reason)) return undefined
+
+	return Schema.is(PgConstraintCause)(reason.cause) ? reason.cause.constraint : undefined
+}
+
 // @effect-diagnostics-next-line unstableApiUsage:off
 const reasonOf = (cause: unknown): SqlErrorReason | undefined => {
 	if (Schema.is(EffectDrizzleQueryError)(cause)) return findSqlError(cause)?.reason
