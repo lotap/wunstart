@@ -1,6 +1,8 @@
 import {defineRule} from '@oxlint/plugins'
 import type {ESTree} from '@oxlint/plugins'
 
+import {importedName, unwrapSyntax} from '../../shared/estree.ts'
+
 const START_SOURCES = new Set(['@tanstack/react-start', '@tanstack/start-client-core'])
 const CREATE_SERVER_FN = 'createServerFn'
 
@@ -19,27 +21,6 @@ function isTypeOnlyImport(node: ESTree.ImportDeclaration): boolean {
 	)
 }
 
-function importedName(specifier: ESTree.ImportSpecifier): string {
-	const imported = specifier.imported
-
-	return imported.type === 'Identifier' ? imported.name : imported.value
-}
-
-function unwrapSyntax(node: ESTree.Expression): ESTree.Expression {
-	let current = node
-
-	while (
-		current.type === 'TSAsExpression' ||
-		current.type === 'TSSatisfiesExpression' ||
-		current.type === 'TSNonNullExpression' ||
-		current.type === 'TSTypeAssertion' ||
-		current.type === 'ChainExpression'
-	)
-		current = current.expression
-
-	return current
-}
-
 function isCreateServerFnMember(node: ESTree.MemberExpression): boolean {
 	if (!node.computed)
 		return node.property.type === 'Identifier' && node.property.name === CREATE_SERVER_FN
@@ -48,10 +29,10 @@ function isCreateServerFnMember(node: ESTree.MemberExpression): boolean {
 }
 
 /**
- * Server functions must be declared with one of the shared builders from
- * `src/server-fns/_create-server-fn.ts`. Only that module may import or call
- * `createServerFn` directly, so a new server function cannot bypass the guard
- * middleware by using the raw TanStack factory.
+ * Server functions must be declared with one of the guarded shared builders
+ * from `src/server-fns/_create-server-fn.ts`. Only that module may import or
+ * call `createServerFn` directly, so a new server function cannot silently
+ * bypass guard middleware by using the raw TanStack factory.
  *
  * This is deliberately a shallow import/use guard, not a chain tracer: the
  * builders are the contract, and the compiler still handles their handler
@@ -62,11 +43,11 @@ export const serverFnBuildersRule = defineRule({
 		type: 'problem',
 		docs: {
 			description:
-				'Require server functions to use the shared builders instead of calling createServerFn directly.',
+				'Require server functions to use the guarded shared builders instead of calling createServerFn directly.',
 		},
 		messages: {
 			serverFnBuilder:
-				'Use one of the server-fn builders from `src/server-fns/_create-server-fn.ts` (`createAuthenticatedServerFn`, `createAnonServerFn`, `createAnonRegisteredServerFn`, or `createPublicServerFn`). Only that module may import or call `createServerFn` directly.',
+				'Use one of the guarded server-fn builders from `src/server-fns/_create-server-fn.ts` (`createAuthenticatedServerFn`, `createAnonServerFn`, or `createAnonRegisteredServerFn`). Only that module may import or call `createServerFn` directly; an intentional exception needs an inline disable with a reason.',
 		},
 	},
 	create(context) {

@@ -189,13 +189,12 @@ export function MiddlewarePanel() {
 					<InlineCode>src/server-fns/_create-server-fn.ts</InlineCode>, which bakes in one of these
 					guards: <InlineCode>createAuthenticatedServerFn</InlineCode>,{' '}
 					<InlineCode>createAnonServerFn</InlineCode>, or{' '}
-					<InlineCode>createAnonRegisteredServerFn</InlineCode>. The guardless{' '}
-					<InlineCode>createPublicServerFn</InlineCode> is only for{' '}
+					<InlineCode>createAnonRegisteredServerFn</InlineCode>. The lone guardless exception is{' '}
 					<InlineCode>handleVerifyAuth</InlineCode>, the session probe that must accept signed-in
-					and Anon callers. A public flow that only serves Anons still uses{' '}
-					<InlineCode>createAnonServerFn</InlineCode> or{' '}
-					<InlineCode>createAnonRegisteredServerFn</InlineCode>. Guards read the already-verified
-					context; they do not re-verify tokens.
+					and Anon callers; it calls <InlineCode>createServerFn</InlineCode> directly under an
+					inline <InlineCode>wunstart/server-fn-builders</InlineCode> disable with its reason. A
+					public flow that only serves Anons still uses an anon builder. Guards read the
+					already-verified context; they do not re-verify tokens.
 				</Prose>
 				<PanelList>
 					{guards.map((guard) => (
