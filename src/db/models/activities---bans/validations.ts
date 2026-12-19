@@ -32,7 +32,7 @@ export const InsertManyActivityBanScopes = Schema.Array(
 
 /// SELECT ///
 
-export const ByManyActivityTargets = activitiesSelectPrimitive
+const activityTargetsBase = activitiesSelectPrimitive
 	.mapFields(
 		Struct.pick([
 			'anonId',
@@ -57,21 +57,49 @@ export const ByManyActivityTargets = activitiesSelectPrimitive
 			usersArchiveId: (field) => field.pipe(withNullDefault),
 		}),
 	)
-	.check(
-		Schema.makeFilter((val) => Object.values(val).some(Predicate.isNotNull), {
-			message: 'ByManyActivityTargets: at least one target must be present',
-		}),
+
+/**
+ * Presence checks must read only target fields: mapping additional fields
+ * (like `lookbackMs`) onto the struct must not make every value look present.
+ */
+const activityTargetValues = (val: {
+	anonId: unknown
+	anonsArchiveId: unknown
+	failedCredential: unknown
+	ipNetwork: unknown
+	userId: unknown
+	usersArchiveId: unknown
+}) => [
+	val.anonId,
+	val.anonsArchiveId,
+	val.failedCredential,
+	val.ipNetwork,
+	val.userId,
+	val.usersArchiveId,
+]
+
+const atLeastOneTarget = (schemaName: string) =>
+	Schema.makeFilter(
+		(val: Parameters<typeof activityTargetValues>[0]) =>
+			activityTargetValues(val).some(Predicate.isNotNull),
+		{message: `${schemaName}: at least one target must be present`},
 	)
 
-export const BySingleActivityTarget = ByManyActivityTargets.check(
-	Schema.makeFilter((val) => Object.values(val).filter(Predicate.isNotNull).length === 1, {
-		message: 'BySingleActivityTarget: exactly one target must be present',
-	}),
+export const ByManyActivityTargets = activityTargetsBase.check(
+	atLeastOneTarget('ByManyActivityTargets'),
 )
 
-export const ByManyActivityTargetsLookback = ByManyActivityTargets.mapFields(
-	Struct.assign({lookbackMs: Schema.Finite.check(Schema.isGreaterThan(0))}),
+export const BySingleActivityTarget = ByManyActivityTargets.check(
+	Schema.makeFilter(
+		(val: Parameters<typeof activityTargetValues>[0]) =>
+			activityTargetValues(val).filter(Predicate.isNotNull).length === 1,
+		{message: 'BySingleActivityTarget: exactly one target must be present'},
+	),
 )
+
+export const ByManyActivityTargetsLookback = activityTargetsBase
+	.mapFields(Struct.assign({lookbackMs: Schema.Finite.check(Schema.isGreaterThan(0))}))
+	.check(atLeastOneTarget('ByManyActivityTargetsLookback'))
 
 /// UPDATE ///
 
