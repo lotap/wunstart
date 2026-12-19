@@ -2,6 +2,7 @@ import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
 import {Effect, Schema} from 'effect'
 import type {SchemaError} from 'effect/Schema'
 
+import {DB} from '#/db/index.ts'
 import * as anonsQueries from '#/db/models/anons/queries.ts'
 import * as emailVerificationsCascades from '#/db/models/email-verifications/cascades.ts'
 import {PASSCODE_EXPIRATION} from '#/db/models/email-verifications/consts.ts'
@@ -17,6 +18,7 @@ import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
+import {assertSessionGeneration} from '#/db/ops/auth/_session-generation.ts'
 import {
 	ANON_SESSION_EXPIRED_MESSAGE,
 	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
@@ -99,14 +101,41 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 	 * session, not just a still-valid access token. These paths send account
 	 * mail, so a device revoked elsewhere must not be able to trigger them until
 	 * the 15-minute access token and 5-minute sudo lease expire.
+	 *
+	 * Capture the identity generation before liveness so the locked write below
+	 * serializes against a concurrent password/email change or sign-out-all.
 	 */
+	let sessionGuard: {userId: string; sessionGeneration: number} | undefined
+
 	if (userId) {
+		const [entryIdentity] = yield* usersQueries.selectSessionGeneration({id: userId})
+
 		/** A missing refresh token is a wiring error, not a dead session; fail as a defect. */
 		if (!refreshToken)
 			return yield* Effect.die(new Error('emailRequestPasscode: userId requires a refreshToken'))
 
 		yield* verifyLiveSession({refreshToken, userId})
+
+		if (!entryIdentity)
+			return yield* opsFailure({
+				failureCause: 'USER_NOT_FOUND',
+				/** meta, not the userId column: the referenced user may no longer exist, which would violate the FK */
+				meta: {userId},
+				rateAllowance: 6,
+				message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
+			})
+
+		sessionGuard = {userId, sessionGeneration: entryIdentity.sessionGeneration}
 	}
+
+	/**
+	 * Accepted residual: the unauthenticated request path (no `userId`, tied to
+	 * an existing user’s email) is outside the user-row lock below. An in-flight
+	 * request can still mint an anon-keyed row for the old email after an email
+	 * change or recovery revert; inbox control already permits a fresh sign-up,
+	 * so that is not an authorization bypass. Only signed-in issuance is
+	 * generation-locked; this comment does not claim the anonymous path is.
+	 */
 
 	/**
 	 * The registered claim is a cached assertion, not a guarantee: a token can
@@ -263,37 +292,63 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		})
 
 		/**
-		 * Upsert the verification row.
-		 * Try insert first; on unique violation (23505), update the existing unverified row.
+		 * Upsert the verification row inside the authoritative transaction.
+		 * Hashing and render stay outside; signed-in writes lock the user row and
+		 * assert the captured generation first, so a concurrent credential change,
+		 * removal, or sign-out-all sweep cannot miss a row inserted afterwards.
+		 * The insert runs in a savepoint so a unique violation (23505) can fall
+		 * through to the guarded rotation on the same outer transaction instead of
+		 * aborting it; the anon foreign-key backstop asks whether the anon row
+		 * vanished after the savepoint rollback.
 		 */
-		const [data] = yield* emailVerificationsQueries.insert(verificationInput).pipe(
-			Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
-				if (extractPgError(drizzleError) === 'UniqueViolation')
-					return emailVerificationsQueries.rotateExpiringCodeByEmail(verificationInput)
+		const db = yield* DB
 
-				return Effect.fail(drizzleError)
-			}),
-			/**
-			 * Race backstop for the pre-check above: the anon row can disappear
-			 * between the read and this insert. On a foreign-key violation, ask
-			 * whether that row is gone; a missing User is a data bug, not a
-			 * recoverable anon state.
-			 */
-			Effect.catchIf(isForeignKeyViolation, (drizzleError) =>
+		const [data] = yield* retryTransientDb(
+			db.transaction((tx) =>
 				Effect.gen(function* () {
-					if (!registeredAnonId) return yield* drizzleError
+					if (sessionGuard)
+						yield* assertSessionGeneration({
+							userId: sessionGuard.userId,
+							expectedSessionGeneration: sessionGuard.sessionGeneration,
+							tx,
+						})
 
-					const [anon] = yield* anonsQueries.select({id: registeredAnonId})
+					return yield* tx
+						.transaction((savepointTx) =>
+							emailVerificationsQueries.insert(verificationInput, savepointTx),
+						)
+						.pipe(
+							Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
+								if (extractPgError(drizzleError) === 'UniqueViolation')
+									return emailVerificationsQueries.rotateExpiringCodeByEmail(verificationInput, tx)
 
-					/** The row is still there, so another constraint failed; keep it internal */
-					if (anon) return yield* drizzleError
+								if (!registeredAnonId || !isForeignKeyViolation(drizzleError))
+									return Effect.fail(drizzleError)
 
-					return yield* anonNotFoundFailure({
-						failureCause: 'ANON_NOT_FOUND',
-						rateAllowance: Infinity,
-						meta: {anonId: registeredAnonId},
-						message: ANON_SESSION_EXPIRED_MESSAGE,
-					})
+								return Effect.gen(function* () {
+									const [anon] = yield* anonsQueries.select({id: registeredAnonId}, tx)
+
+									/** The row is still there, so another constraint failed; keep it internal */
+									if (anon) return yield* drizzleError
+
+									return yield* anonNotFoundFailure({
+										failureCause: 'ANON_NOT_FOUND',
+										rateAllowance: Infinity,
+										meta: {anonId: registeredAnonId},
+										message: ANON_SESSION_EXPIRED_MESSAGE,
+									})
+								})
+							}),
+						)
+				}),
+			),
+		).pipe(
+			Effect.catchTag('SessionGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'SESSION_GENERATION_CHANGED',
+					userId,
+					rateAllowance: Infinity,
+					message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
 				}),
 			),
 		)
