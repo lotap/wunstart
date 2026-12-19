@@ -10,6 +10,7 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
+import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
@@ -110,6 +111,21 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 						const [archived] = yield* archiveUser({id: userId}, {tx})
 
 						if (!archived) return yield* Effect.die(new Error('Problem archiving the removed user'))
+
+						/**
+						 * The users cascade already archived user-keyed rows with
+						 * `usersArchiveId`; also retire anon-keyed sign-in/sign-up rows for the
+						 * removed address only. Never sweep the anchor address: it may now
+						 * belong to another active account, and restore's
+						 * `RESTORE_ADDRESS_TAKEN` check owns that race.
+						 *
+						 * Accepted residual: the user-row lock does not serialize an
+						 * unauthenticated passcode request for this email, so one in flight
+						 * during this transaction can still land an anon-keyed row after this
+						 * sweep. Inbox control already permits a fresh sign-up, so that row is
+						 * not an authorization bypass.
+						 */
+						yield* retireUserPasscodes({emails: [lockedUser.email]}, {tx})
 
 						const grants: Array<{
 							usersArchiveId: bigint
