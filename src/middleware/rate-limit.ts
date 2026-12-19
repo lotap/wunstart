@@ -7,7 +7,8 @@ import {getRequestInfo} from './get-request-info.ts'
 import {throwKnownServerError} from './known-server-error.ts'
 
 /**
- * Max accumulated score before a request is rejected.
+ * Max accumulated score; a request is rejected when the bucket already holds at
+ * least this score or adding its weight would push the score above it.
  *
  * Independent of the values set in [the activities model]{@link (file://./../db/models/activities/consts.ts)};
  * this threshold is in-memory only, never persisted to the database.
@@ -85,11 +86,14 @@ const rejectRateLimited = createServerOnlyFn(() => {
  * Record a scored event for a rate-limit key and check the threshold.
  *
  * Expired events (older than `WINDOW_MS`) are pruned before the check.
- * If the accumulated score exceeds `THRESHOLD`, the response is set to 429
- * and a `KnownServerError` is thrown. Once a key is over threshold, further
- * events are rejected without being recorded, so a flooded key cannot grow
- * its own event array or slide its window forward. This must only be called
- * within a request context (middleware or server function).
+ * A request is rejected before recording when the accumulated score is already
+ * at least `THRESHOLD` or adding its weight would push the score above
+ * `THRESHOLD`: the response is set to 429 and a `KnownServerError` is thrown,
+ * while the existing event list only gets an LRU touch. Rejected events are
+ * never stored, so a bucket never exceeds the threshold (it may sit exactly at
+ * it), cannot grow its event array or slide its window forward, and capacity
+ * returns as accepted events expire. This must only be called within a request
+ * context (middleware or server function).
  *
  * `scope` namespaces the key so a tighter lane can count a subset of requests
  * without spending the global per-network budget.
@@ -129,11 +133,18 @@ export function addRateLimitEvent({
 
 	const previousWeight = events.reduce((sum, event) => sum + event.weight, 0)
 
-	if (previousWeight > THRESHOLD) {
-		/** Re-insert so an active blocked bucket cannot age out and reset its score */
-		if (store.has(key)) {
+	/**
+	 * Reject before recording. The `previousWeight >= THRESHOLD` guard also
+	 * covers an existing exact-threshold or defensively over-threshold bucket;
+	 * the sum guard catches a request that would push the score above it.
+	 */
+	if (previousWeight >= THRESHOLD || previousWeight + weight > THRESHOLD) {
+		/** Touch LRU while preserving the existing blocked bucket's events */
+		if (events.length) {
 			store.delete(key)
 			store.set(key, events)
+		} else {
+			store.delete(key)
 		}
 
 		return rejectRateLimited()
@@ -144,8 +155,6 @@ export function addRateLimitEvent({
 	/** Re-insert on access so Map order is least-recently-used, not insertion order */
 	store.delete(key)
 	store.set(key, events)
-
-	if (previousWeight + weight > THRESHOLD) rejectRateLimited()
 }
 
 /**
@@ -159,8 +168,8 @@ const SIGN_OUT_ATTEMPTS_PER_MINUTE = 30
 /**
  * Per-network rate limiting middleware. Not shared across clusters/instances/isolates.
  * Defense in depth only; pair with a real edge rate limit + a real redis/db solution
- * Each request adds ({@link THRESHOLD} / max) weight to the network's score with a timestamp; events older than {@link WINDOW_MS} are ignored.
- * Requests over the limit are rejected with HTTP 429.
+ * Each accepted request adds ({@link THRESHOLD} / max) weight to the network's score with a timestamp; events older than {@link WINDOW_MS} are ignored.
+ * A request that arrives at/over the threshold or would push the score above it is rejected with HTTP 429 without being recorded.
  *
  * Expired events are purged at {@link SWEEP_REQUESTS_THRESHOLD} requests as a safeguard.
  *
