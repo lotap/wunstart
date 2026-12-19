@@ -1,10 +1,12 @@
-import {Effect} from 'effect'
+import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
+import {Effect, Schedule, Schema} from 'effect'
 
+import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
 import * as recoveriesCascades from '#/db/models/email-change-recoveries/cascades.ts'
 import {RECOVERY_ANCHOR_RETENTION_WINDOW} from '#/db/models/email-change-recoveries/consts.ts'
 import * as recoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import {createSystemOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {extractPgCode} from '#/db/ops/_extract-pg-error.ts'
+import {extractPgCode, isTransientPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
 
 /**
@@ -29,16 +31,28 @@ const _scrubExpiredRecoveryAnchors = Effect.fn('scrubExpiredRecoveryAnchors')(fu
 				limit: RETENTION_BATCH_SIZE,
 			})
 			.pipe(
+				/**
+				 * Retry a raced batch in a fresh transaction: ArchiveCountMismatch is a
+				 * concurrent archive, 23503 a parent removed mid-batch, and transient
+				 * errors are retryable. A persistently raced batch stops this run; the
+				 * next daily run resumes from the backlog.
+				 */
+				Effect.retry({
+					times: 2,
+					schedule: Schedule.exponential('100 millis', 2).pipe(Schedule.jittered),
+					while: (error) =>
+						Schema.is(ArchiveCountMismatchError)(error) ||
+						isTransientPgError(error) ||
+						(Schema.is(EffectDrizzleQueryError)(error) && extractPgCode(error) === '23503'),
+				}),
 				Effect.catchTags({
-					// No expired rows left, a concurrent archive race rolled back the
-					// batch, or a removal deleted the parent User (FK 23503). Stop this
-					// run; the next daily run resumes from the remaining backlog.
+					// No expired rows remain (normal end when the batch was short); stop
+					// this run after a raced batch exhausted its retries.
 					ArchiveNotFoundError: () => Effect.succeed([]),
 					ArchiveCountMismatchError: () => Effect.succeed([]),
 					EffectDrizzleQueryError: (error) =>
 						extractPgCode(error) === '23503' ? Effect.succeed([]) : Effect.fail(error),
 				}),
-				retryTransientDb,
 			)
 
 		archivedCount += archivedRows.length
