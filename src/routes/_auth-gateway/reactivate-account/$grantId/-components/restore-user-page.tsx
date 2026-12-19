@@ -1,4 +1,5 @@
-import {useQueryClient} from '@tanstack/react-query'
+import {useSelector} from '@tanstack/react-form'
+import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {useRouter} from '@tanstack/react-router'
 import {useServerFn} from '@tanstack/react-start'
 import {Result, Schema} from 'effect'
@@ -17,7 +18,7 @@ import {
 } from '#/db/models/user-restore-grants/consts.ts'
 import {useConfiguredAppForm, validateAfterFirstSubmit} from '#/hooks/use-app-form.ts'
 import {RestoreGrantId, RestoreUserCredentials} from '#/isomorphic/validations/auth.ts'
-import {RecoveryCode} from '#/isomorphic/validators.ts'
+import {RestoreCode} from '#/isomorphic/validators.ts'
 import {handleResendRestoreCode} from '#/server-fns/handle-resend-restore-code.ts'
 import {handleRestoreUser} from '#/server-fns/handle-restore-user.ts'
 
@@ -139,6 +140,16 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 		},
 	})
 
+	const {mutateAsync: resendRestoreCode, isPending: resendPending} = useMutation({
+		mutationFn: async () => {
+			await handleResendRestoreCodeFn({data: {grantId}})
+			// Reset clears the form-level submit error as well as the rotated code.
+			form.reset({grantId, code: ''}, {updateDefaultValues: false})
+		},
+	})
+
+	const isSubmitting = useSelector(form.atom, (state) => state.isSubmitting)
+
 	if (outcome) return <OutcomeStateView state={outcome} />
 
 	if (restoredWithoutSession) return <RestoredState />
@@ -157,6 +168,9 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 					onSubmit={(e) => {
 						e.preventDefault()
 						e.stopPropagation()
+
+						if (resendPending) return
+
 						void form.handleSubmit()
 					}}
 					action="#"
@@ -164,20 +178,24 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 					<FieldGroup>
 						<form.Field
 							name="code"
-							validators={[validateAfterFirstSubmit(Schema.toStandardSchemaV1(RecoveryCode))]}
+							validators={[validateAfterFirstSubmit(Schema.toStandardSchemaV1(RestoreCode))]}
 						>
 							{(field) => (
 								<field.OtpField
 									formId="restore-user"
 									length={RESTORE_CODE_LENGTH}
 									label="Reactivation code"
-									description={`The code expires after ${RESTORE_CODE_EXPIRATION}.`}
-									onComplete={() => void form.handleSubmit()}
+									description={`The code expires within ${RESTORE_CODE_EXPIRATION}.`}
+									onComplete={() => {
+										if (!resendPending) void form.handleSubmit()
+									}}
 								/>
 							)}
 						</form.Field>
 
 						<RecoveryCodeResendButton
+							disabled={isSubmitting}
+							pending={resendPending}
 							notice={`If this link can still be used, a new code is on its way. Wait ${RESTORE_RESEND_FLOOR} before requesting another.`}
 							onResend={async () => {
 								if (Result.isFailure(Schema.decodeResult(RestoreGrantId)(grantId))) {
@@ -186,9 +204,7 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 									return false
 								}
 
-								await handleResendRestoreCodeFn({data: {grantId}})
-								// Reset clears the form-level submit error as well as the rotated code.
-								form.reset({grantId, code: ''}, {updateDefaultValues: false})
+								await resendRestoreCode()
 
 								return true
 							}}
@@ -197,6 +213,7 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 						<form.OnSubmitErrors />
 
 						<form.SubmitButton
+							buttonProps={{disabled: resendPending}}
 							label="Continue"
 							labelWhileSubmitting="Restoring"
 							submittingNotice={SLOW_AUTH_REQUEST_NOTICE}

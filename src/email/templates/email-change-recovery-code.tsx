@@ -42,7 +42,7 @@ export default function EmailChangeRecoveryCode({
 			</EmailText>
 			<EmailCode code={code} />
 			<EmailSmallText className="mb-2">
-				This code works for {RECOVERY_CODE_EXPIRATION}. You can undo the change until{' '}
+				This code works for up to {RECOVERY_CODE_EXPIRATION}. You can undo the change until{' '}
 				{formatEmailTime(windowExpiresAt, timezone)}. If the code has expired, request a new one at{' '}
 				{emailChangeRecoveryUrl(appUrl)}.
 			</EmailSmallText>

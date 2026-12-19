@@ -1,6 +1,7 @@
 import {Schema, SchemaTransformation} from 'effect'
 
 import {RECOVERY_CODE_LENGTH} from '#/db/models/email-change-recoveries/consts.ts'
+import {RESTORE_CODE_LENGTH} from '#/db/models/user-restore-grants/consts.ts'
 
 /**
  * ASCII-only on purpose: under the `u` flag, `\w` Unicode-folds U+017F (long s)
@@ -79,6 +80,15 @@ export const RecoveryCode = Schema.String.pipe(
 	Schema.check(
 		Schema.isPattern(new RegExp(`^\\d{${RECOVERY_CODE_LENGTH}}$`), {
 			message: `That code should be ${RECOVERY_CODE_LENGTH} digits. Check the email we sent.`,
+		}),
+	),
+)
+
+/** The emailed account-reactivation code. Distinct from `RecoveryCode` and the six-digit passcode. */
+export const RestoreCode = Schema.String.pipe(
+	Schema.check(
+		Schema.isPattern(new RegExp(`^\\d{${RESTORE_CODE_LENGTH}}$`), {
+			message: `That code should be ${RESTORE_CODE_LENGTH} digits. Check the email we sent.`,
 		}),
 	),
 )

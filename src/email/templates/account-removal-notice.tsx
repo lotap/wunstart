@@ -67,7 +67,7 @@ export default function AccountRemovalNotice({
 			<EmailCode code={code} />
 
 			<EmailSmallText className="mb-2">
-				The code works for {RESTORE_CODE_EXPIRATION}. You can reactivate the account until{' '}
+				The code works for up to {RESTORE_CODE_EXPIRATION}. You can reactivate the account until{' '}
 				{formatEmailTime(windowExpiresAt, timezone)}. If it has expired, request a new one from that
 				page.
 			</EmailSmallText>

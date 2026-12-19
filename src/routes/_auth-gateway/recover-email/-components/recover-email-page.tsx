@@ -1,8 +1,10 @@
 import {useSelector} from '@tanstack/react-form'
+import {useMutation, useQueryClient} from '@tanstack/react-query'
 import {useServerFn} from '@tanstack/react-start'
 import {Result, Schema} from 'effect'
 import {useState} from 'react'
 
+import {clearIdentityCache} from '#/components/auth/identity-cache.ts'
 import {RecoveryCodeResendButton} from '#/components/auth/recovery-code-resend-button.tsx'
 import {SLOW_AUTH_REQUEST_NOTICE} from '#/components/auth/slow-auth-request-notice.ts'
 import {RouterButton} from '#/components/global/router-button.tsx'
@@ -23,6 +25,7 @@ import {useRecoveredHeadingFocus} from '../-hooks/use-recovered-heading-focus.ts
 export function RecoverEmailPage() {
 	const handleRecoverEmailChangeFn = useServerFn(handleRecoverEmailChange)
 	const handleResendEmailChangeRecoveryFn = useServerFn(handleResendEmailChangeRecovery)
+	const queryClient = useQueryClient()
 
 	const [recovered, setRecovered] = useState<{
 		email: string
@@ -43,11 +46,28 @@ export function RecoverEmailPage() {
 				data: {email: normalizedEmail, code},
 			})
 
+			clearIdentityCache(queryClient)
 			setRecovered({email: normalizedEmail, passwordRemoved: result.passwordRemoved})
 		},
 	})
 
+	const {mutateAsync: resendEmailChangeRecovery, isPending: resendPending} = useMutation({
+		mutationFn: async (sentEmail: string) => {
+			await handleResendEmailChangeRecoveryFn({
+				data: {email: sentEmail},
+			})
+
+			const currentEmail = Schema.decodeResult(Email)(form.state.values.email)
+
+			if (Result.isSuccess(currentEmail) && currentEmail.success === sentEmail) {
+				// Reset clears the form-level submit error as well as the rotated code.
+				form.reset({email: form.state.values.email, code: ''}, {updateDefaultValues: false})
+			}
+		},
+	})
+
 	const email = useSelector(form.atom, (state) => state.values.email)
+	const isSubmitting = useSelector(form.atom, (state) => state.isSubmitting)
 	const parsedEmail = Schema.decodeResult(Email)(email)
 	const resendResetKey = Result.isSuccess(parsedEmail) ? parsedEmail.success : email
 
@@ -85,6 +105,9 @@ export function RecoverEmailPage() {
 					onSubmit={(e) => {
 						e.preventDefault()
 						e.stopPropagation()
+
+						if (resendPending) return
+
 						void form.handleSubmit()
 					}}
 					action="#"
@@ -114,15 +137,18 @@ export function RecoverEmailPage() {
 									formId="recover-email"
 									length={RECOVERY_CODE_LENGTH}
 									label="Recovery code"
-									description={`Codes expire after ${RECOVERY_CODE_EXPIRATION}.`}
-									onComplete={() => void form.handleSubmit()}
+									description={`Codes expire within ${RECOVERY_CODE_EXPIRATION}.`}
+									onComplete={() => {
+										if (!resendPending) void form.handleSubmit()
+									}}
 								/>
 							)}
 						</form.Field>
 
 						<RecoveryCodeResendButton
 							key={resendResetKey}
-							disabled={email.length === 0}
+							disabled={isSubmitting || email.length === 0}
+							pending={resendPending}
 							notice={`If we can send a code to that address, it’s on its way. If it doesn’t arrive, wait ${RECOVERY_RESEND_FLOOR} and try again.`}
 							onResend={async () => {
 								if (Result.isFailure(parsedEmail)) {
@@ -132,11 +158,7 @@ export function RecoverEmailPage() {
 								}
 
 								setResendEmailError(null)
-								await handleResendEmailChangeRecoveryFn({
-									data: {email: parsedEmail.success},
-								})
-								// Reset clears the form-level submit error as well as the rotated code.
-								form.reset({email: form.state.values.email, code: ''}, {updateDefaultValues: false})
+								await resendEmailChangeRecovery(parsedEmail.success)
 
 								return true
 							}}
@@ -145,6 +167,7 @@ export function RecoverEmailPage() {
 						<form.OnSubmitErrors />
 
 						<form.SubmitButton
+							buttonProps={{disabled: resendPending}}
 							label="Restore email"
 							labelWhileSubmitting="Restoring"
 							submittingNotice={SLOW_AUTH_REQUEST_NOTICE}

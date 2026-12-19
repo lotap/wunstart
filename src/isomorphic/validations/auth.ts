@@ -7,7 +7,7 @@
 
 import {Schema, Tuple} from 'effect'
 
-import {Email, Passcode, Password, RecoveryCode} from '#/isomorphic/validators.ts'
+import {Email, Passcode, Password, RecoveryCode, RestoreCode} from '#/isomorphic/validators.ts'
 
 export const PasscodeCredentials = Schema.Struct({
 	passcode: Passcode,
@@ -53,10 +53,10 @@ export const EmailChangeRecoveryCredentials = Schema.Struct({
 /** The restore grant id is the public handle; the restore page never asks for the email */
 export const RestoreGrantId = Schema.String.check(Schema.isUUID())
 
-/** Signed-out user restore: grant handle plus the recovery code from the removal notice. */
+/** Signed-out user restore: grant handle plus the reactivation code from the removal notice. */
 export const RestoreUserCredentials = Schema.Struct({
 	grantId: RestoreGrantId,
-	code: RecoveryCode,
+	code: RestoreCode,
 })
 
 /** Signed-out resend for one restore grant. */

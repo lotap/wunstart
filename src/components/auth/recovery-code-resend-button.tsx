@@ -23,19 +23,24 @@ const resendIconVariants = cva('', {
  * toast: it explains the uniform conditional delivery and the wait before
  * another request while the user is still entering the new code, so it must
  * remain visible after a toast would expire. Keeping the region mounted empty
- * lets assistive tech observe it before the text is inserted.
+ * lets assistive tech observe it before the text is inserted. The caller
+ * supplies `pending` from its resend mutation so the button and page share the
+ * server-request state; the pending notice stays mounted while submission is
+ * blocked.
  */
 export function RecoveryCodeResendButton({
 	onResend,
 	notice,
 	disabled = false,
+	pending,
 }: {
 	/** Resolves true when the request was sent, false when client validation stopped it */
 	onResend: () => Promise<boolean>
 	notice: string
 	disabled?: boolean
+	/** The resend mutation's pending state */
+	pending: boolean
 }) {
-	const [isPending, setIsPending] = useState(false)
 	const [message, setMessage] = useState<string | null>(null)
 
 	return (
@@ -44,22 +49,18 @@ export function RecoveryCodeResendButton({
 				variant="outline"
 				size="sm"
 				className="w-fit! self-center text-muted-foreground"
-				pending={isPending}
+				pending={pending}
 				disabled={disabled}
 				pendingNotice={SLOW_AUTH_REQUEST_NOTICE}
 				noticeClassName="text-center"
 				onClick={async () => {
 					setMessage(null)
-					setIsPending(true)
 
 					try {
 						const sent = await onResend()
 
 						if (sent) setMessage(notice)
-
-						setIsPending(false)
 					} catch (error) {
-						setIsPending(false)
 						toast.add({
 							type: 'error',
 							title:
@@ -70,7 +71,7 @@ export function RecoveryCodeResendButton({
 					}
 				}}
 			>
-				<RotateCw data-icon="inline-start" className={resendIconVariants({isPending})} />
+				<RotateCw data-icon="inline-start" className={resendIconVariants({isPending: pending})} />
 				Send a new code
 			</PendingActionButton>
 			<div aria-live="polite" className="block empty:sr-only">
