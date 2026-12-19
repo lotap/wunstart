@@ -15,12 +15,13 @@ export const requireAuth = createMiddleware({type: 'function'}).server(async ({n
 	const {auth} = ctx as GlobalServerFnContext
 
 	/**
-	 * Report the request state; `requireAuth` does not end cookies. `verifyAuth`
-	 * has already ended the pair when it saw a definitively invalid token, and
-	 * deliberately keeps it when a ban or rate limit refused the refresh,
-	 * because the Session behind it may still be alive. The client cannot tell
-	 * those states apart from this rejection, so the 401 must not be read as
-	 * proof that the cookies are dead.
+	 * `requireAuth` reads the already-verified identity from `verifyAuth`; it
+	 * does not end cookies. `verifyAuth` supplies `null` when no usable
+	 * credentials remain (including a cookie pair it cleared on a definitively
+	 * invalid token). Ban or attempt-allowance refusals and infrastructure
+	 * failures throw from the op/verification boundary as 429 or 503 instead of
+	 * reaching this guard. This 401 is therefore display copy for a missing
+	 * identity, not the `SESSION_EXPIRED_MESSAGE` dead-session signal.
 	 */
 	if (!auth) throwKnownServerError(401, SIGN_IN_REQUIRED_MESSAGE)
 

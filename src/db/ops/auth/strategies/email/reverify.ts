@@ -110,7 +110,7 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 					tx,
 				})
 
-				/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or reset got there first */
+				/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or rotation got there first */
 				yield* burnPasscode({
 					verification,
 					userId,

@@ -102,7 +102,7 @@ export const verify = Effect.fn('emailVerify')(function* (
 	 * evaluates its `attempts < maxAttempts` guard against the current row, so concurrent
 	 * guesses each consume a slot instead of all reading the same count and reaching the
 	 * hash. The remaining guards restrict it to the same, still-unexpired code generation
-	 * and entity, so a concurrent new-code reset or burn cannot be overwritten. A crash
+	 * and entity, so a concurrent new-code rotation or burn cannot be overwritten. A crash
 	 * between this statement and the hash consumes the reserved attempt (fail-closed)
 	 */
 	const [incrementedRow] = yield* emailVerificationsQueries
@@ -116,7 +116,7 @@ export const verify = Effect.fn('emailVerify')(function* (
 
 	if (!incrementedRow)
 		/**
-		 * The reservation was refused: the row was exhausted, burned, reset, or expired
+		 * The reservation was refused: the row was exhausted, burned, rotated, or expired
 		 * between the select and the update. No attempt was reserved, so nothing is hashed
 		 */
 		return yield* opsFailure({

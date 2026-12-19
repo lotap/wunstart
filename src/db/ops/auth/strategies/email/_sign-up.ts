@@ -32,7 +32,7 @@ export const signUpWithVerifiedCode = Effect.fn('emailVerifyPasscode.signUp')(fu
 	return yield* retryTransientOrArchiveRace(
 		db.transaction((tx) =>
 			Effect.gen(function* () {
-				/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or reset got there first */
+				/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or rotation got there first */
 				yield* burnPasscode({
 					verification,
 					anonId,

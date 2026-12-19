@@ -22,14 +22,18 @@ type EmailChangeAnchorResult =
  * keeps it and never extends its window. Returning to the anchor clears it: the
  * account is already where recovery would put it. An expired anchor still owns
  * the one-per-User unique slot, so it is archived before a new one is armed.
+ * There is no request-path lazy cleanup: an expired anchor stays until the next
+ * forward change, removal, or the daily retention sweep archives it.
  *
  * The caller holds the User row lock (the auth-generation assertion), so a
  * concurrent forward change, revert, or removal for this User cannot archive
- * or replace the row between the select and the archive below; every path that
- * archives an active anchor holds that same lock. Restore re-arm runs against
- * the removed User with no active anchor row and only inserts from its archive.
- * A count mismatch from the archive’s own delete race still surfaces, rolling
- * the caller’s transaction back for its `retryTransientOrArchiveRace`. If that
+ * or replace the row between the select and the archive below; restore re-arm
+ * runs against the removed User with no active anchor row and only inserts from
+ * its archive. The daily retention sweep archives expired anchors past
+ * `RECOVERY_ANCHOR_RETENTION_WINDOW` without that lock, so an expired row may
+ * already be gone; that absent archive is treated as already cleaned up. A
+ * count mismatch from a concurrent delete race still surfaces, rolling the
+ * caller’s transaction back for its `retryTransientOrArchiveRace`. If that
  * retry runs after the anchor window has closed, it arms a fresh anchor for
  * the previous address instead of clearing — accepted: the return-to-anchor
  * clear applies only while the window is active, so after expiry the change is
@@ -64,7 +68,11 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 		} satisfies EmailChangeAnchorResult
 	}
 
-	if (existing) yield* recoveriesCascades.archive({id: existing.id}, {tx})
+	if (existing)
+		yield* recoveriesCascades.archive({id: existing.id}, {tx}).pipe(
+			/** The retention sweep can remove an expired anchor without the User lock */
+			Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
+		)
 
 	const [created] = yield* recoveriesQueries.insert(
 		{userId, anchorEmail: previousEmail, codeHash},

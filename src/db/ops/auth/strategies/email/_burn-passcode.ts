@@ -12,7 +12,7 @@ import type {verify} from './_verify.ts'
  * Burns a successfully verified passcode and moves the row to the archive table
  * inside the caller's transaction. The conditional delete re-checks the row's code
  * generation and expiry, so concurrent correct submissions cannot both burn the
- * same passcode and a new-code reset cannot be burned by an in-flight verification
+ * same passcode and a new-code rotation cannot be burned by an in-flight verification
  * of the old code.
  */
 export const burnPasscode = Effect.fn('emailVerifyBurnPasscode')(function* ({

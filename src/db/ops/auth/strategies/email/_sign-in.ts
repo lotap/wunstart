@@ -50,7 +50,7 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 				Effect.gen(function* () {
 					/**
 					 * Burn the passcode so it cannot be reused. Fails if a concurrent
-					 * submission or reset got there first. Must run before retireAnon so
+					 * submission or rotation got there first. Must run before retireAnon so
 					 * the anon cascade finds the archive row
 					 */
 					yield* burnPasscode({
@@ -63,7 +63,7 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 
 					/**
 					 * Create the session and archive the Anon token concurrently; the
-					 * access token needs the committed session id.
+					 * access token needs the transaction-returned session id.
 					 */
 					const [createdSession, anonArchive] = yield* Effect.all(
 						[

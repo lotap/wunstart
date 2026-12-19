@@ -275,7 +275,7 @@ export const selectCurrentBansAndExcessiveActivitiesByTargets = createPreparedQu
  * creating a new ban (rare): the ids become the ban row's audit references.
  *
  * Built dynamically instead of prepared: the caller has already narrowed to a
- * single scope ({@link V.ByOneTarget} enforces exactly one non-null target),
+ * single scope ({@link V.BySingleActivityTarget} enforces exactly one non-null target),
  * so the WHERE carries only that one condition, with no multi-way OR and no
  * unused placeholders. Non-prepared is fine for a rare-path query
  */

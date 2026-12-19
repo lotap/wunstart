@@ -196,7 +196,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 				Effect.gen(function* () {
 					/**
 					 * Create the session and archive the Anon token concurrently; the
-					 * access token needs the committed session id.
+					 * access token needs the transaction-returned session id.
 					 */
 					const [session, retiredAnon] = yield* Effect.all(
 						[

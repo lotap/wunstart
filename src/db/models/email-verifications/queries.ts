@@ -16,7 +16,7 @@ const {id, anonId, userId, attempts, email, expiresAt} = nonsensitiveCols
 
 /**
  * How far from expiry a row must be before the requester may ask again: the full
- * lifespan less one minute. One definition serves the reset guard and the
+ * lifespan less one minute. One definition serves the rotation guard and the
  * timestamp both writes return for the resend countdown, so what the server
  * allows and what the button counts down to cannot disagree.
  *
@@ -142,8 +142,8 @@ export const incrementAttempts = createPreparedQuery({
 
 /**
  * Rotates the passcode for a row old enough to resend and starts a new per-code
- * attempt budget. The reset is intentional: this counter bounds one code
- * generation, while failure weight bounds guesses across codes for every flow
+ * attempt budget. Restarting the per-code counter is intentional: it bounds one
+ * code generation, while failure weight bounds guesses across codes for every flow
  * and, for unauthenticated presentations, `_attempt-allowance.ts` bounds them
  * before the hash. Neither is touched here.
  */

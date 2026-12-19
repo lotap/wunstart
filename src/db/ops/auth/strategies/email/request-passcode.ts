@@ -204,7 +204,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 	/**
 	 * Signed-in sends use the account attempt allowance (before hashing/sending)
 	 * instead of USER ban weight; unauthenticated sends keep the IP/Anon/credential
-	 * ban path and per-code reset cooldown unchanged.
+	 * ban path and per-code resend cooldown unchanged.
 	 */
 	if (userId) {
 		const accountAttempt = yield* enforceAccountAuthAttemptAllowance({userId})
@@ -361,7 +361,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 
 		/**
 		 * A refused resend is a self-throttle, not a failed credential: the row is
-		 * younger than the reset window, nothing was mailed, and the message tells
+		 * younger than the resend floor, nothing was mailed, and the message tells
 		 * the caller to wait. Charge no ban weight — a burst of clicks in a stale
 		 * tab must not ban the account — and leave request-rate limiting to the
 		 * per-network middleware. The insert above is the authoritative throttle, so a
@@ -372,7 +372,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 				anonId: registeredAnonId,
 				userId,
 				failedCredential: derivedEmail,
-				failureCause: 'TOO_SOON_SINCE_LAST_RESET',
+				failureCause: 'TOO_SOON_SINCE_LAST_SEND',
 				rateAllowance: Infinity,
 				message: PASSCODE_TOO_SOON_MESSAGE,
 			})
@@ -384,10 +384,10 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		 * waiting for one that will never arrive.
 		 *
 		 * The retirement is guarded by the passcode hash just minted, so a
-		 * concurrent reset that replaced the row is left alone. It is itself
+		 * concurrent rotation that replaced the row is left alone. It is itself
 		 * best-effort: an infrastructure failure here must not mask the
 		 * EMAIL_SEND error the user needs to see. A row that survives the
-		 * attempt can delay an immediate retry behind TOO_SOON_SINCE_LAST_RESET,
+		 * attempt can delay an immediate retry behind TOO_SOON_SINCE_LAST_SEND,
 		 * which is acceptable relative to hiding the real failure.
 		 */
 		yield* send({to: derivedEmail, subject, html, text}).pipe(

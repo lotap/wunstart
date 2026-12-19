@@ -111,11 +111,13 @@ const emailServiceLayer = (chain: readonly TransportName[]): EmailLayer =>
 
 							return tryProviders(chain, senders, [], message).pipe(
 								/**
-								 * One whole-chain retry after a brief pause, and only when
-								 * every hop provably did not accept the message (config skips
-								 * or transient refusals aggregate to kind 'transient'). An
-								 * ambiguous or rejected outcome is never re-sent: without proof
-								 * of non-acceptance, a retry risks double delivery.
+								 * One whole-chain retry after a brief pause, and only when the
+								 * aggregate failure kind is `transient`: config skips and
+								 * transient refusals across the chain, with no ambiguous
+								 * acceptance. An all-config chain aggregates to `config` and
+								 * does not retry; an ambiguous or rejected outcome is never
+								 * re-sent because without proof of non-acceptance a retry risks
+								 * double delivery.
 								 */
 								Effect.retry({
 									times: 1,

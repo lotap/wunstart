@@ -14,7 +14,7 @@ export const TOO_MANY_PASSCODE_ATTEMPTS_MESSAGE =
 /** The submitted passcode did not match. */
 export const WRONG_PASSCODE_MESSAGE = 'That code isn’t right. Double-check it and try again.'
 
-/** A reset was requested inside the previous code’s cooldown. */
+/** A resend was requested inside the previous code’s cooldown. */
 export const PASSCODE_TOO_SOON_MESSAGE =
 	'A new code isn’t ready for that address yet. Give it a moment and try again.'
 

@@ -11,7 +11,7 @@ import {useDeadSessionRecovery} from './_hooks.ts'
 import type {PasscodeRequestQueryOptions, PasscodeRequestResult} from './_utils.ts'
 import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
-const resetPasscodeIconVariants = cva('', {
+const resendPasscodeIconVariants = cva('', {
 	variants: {
 		isPending: {
 			true: 'animate-spin',
@@ -94,7 +94,7 @@ export function PasscodeResendButton({
 		>
 			<RotateCw
 				data-icon="inline-start"
-				className={resetPasscodeIconVariants({isPending: mutationIsPending})}
+				className={resendPasscodeIconVariants({isPending: mutationIsPending})}
 			/>
 			Send a new code
 			{isDisabled && (

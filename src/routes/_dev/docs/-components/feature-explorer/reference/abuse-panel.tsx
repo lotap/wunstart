@@ -497,7 +497,7 @@ export function AbusePanel() {
 						targets and counts toward, answered 429 per the response contract below. A refusal
 						inside the rotation window (<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
 						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>) mails nothing,
-						carries no weight, and reports <InlineCode>TOO_SOON_SINCE_LAST_RESET</InlineCode>.
+						carries no weight, and reports <InlineCode>TOO_SOON_SINCE_LAST_SEND</InlineCode>.
 					</PanelRow>
 					<PanelRow label="credential failure">
 						The op’s <InlineCode>rateAllowance</InlineCode> sets the weight. Password and passcode

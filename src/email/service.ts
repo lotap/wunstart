@@ -83,10 +83,15 @@ const isFromOrigin = (url: string, origin: string): boolean => {
 }
 
 /**
- * Every `href`/`src` in rendered mail must resolve to the origin of `APP_URL`.
- * Relative URLs, foreign origins, and a `<base>` tag are rejected before a
- * transport can send the message, so a template bug cannot point mail at
- * another origin. Returns the error to fail with, or `null` when mail is safe.
+ * Checks that every `href`/`src` attribute in rendered mail resolves to the
+ * origin of `APP_URL`. Relative URLs, foreign origins, and a `<base>` tag are
+ * rejected before a transport can send the message.
+ *
+ * This regex boundary covers `href`/`src` attributes only: other carriers such
+ * as `srcset`, CSS `url()`, `poster`, or meta refresh are outside the check,
+ * because a regex cannot parse them reliably. Revisit with a real parser only
+ * if a template needs another carrier. Returns the error to fail with, or
+ * `null` when the checked attributes are safe.
  */
 export const emailUrlViolation = (
 	html: string,

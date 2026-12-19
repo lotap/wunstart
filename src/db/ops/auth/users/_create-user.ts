@@ -97,7 +97,7 @@ export const createUser = Effect.fn('createUser')(function* ({
 
 	/**
 	 * Create the session and archive the Anon token concurrently; the access
-	 * token needs the committed session id.
+	 * token needs the transaction-returned session id.
 	 */
 	const [session, anonsArchive] = yield* Effect.all(
 		[
