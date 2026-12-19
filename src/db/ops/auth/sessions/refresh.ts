@@ -1,10 +1,12 @@
 import {DateTime, Effect, Option, Schema} from 'effect'
 
+import {DB} from '#/db/index.ts'
 import {SESSION_EXPIRATION_DAYS} from '#/db/models/sessions/consts.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {retryTransientDb} from '#/db/ops/_retry.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
@@ -213,6 +215,48 @@ const notifyReuseReplay = Effect.fn('notifyReuseReplay')(function* ({
 	yield* send({to: user.email, subject, html, text})
 })
 
+/** Notifies the owner after a family revocation, then fails with the reuse verdict. */
+const failReuseReplay = Effect.fn('failReuseReplay')(function* ({
+	userId,
+	ipAddress,
+	userAgent,
+	country,
+	city,
+	region,
+	timezone,
+}: {
+	userId: string
+	ipAddress: string
+	userAgent: string
+	country: string
+	city: string | null
+	region: string | null
+	timezone: string | null
+}) {
+	/**
+	 * Not a Fork to ensure that a worker isolate does not eject without attempting
+	 * the notification. Instead use ignore with logging
+	 */
+	yield* notifyReuseReplay({
+		userId,
+		ipAddress,
+		userAgent,
+		country,
+		city,
+		region,
+		timezone,
+	}).pipe(
+		Effect.ignore({log: true, message: 'Failed to notify the account owner of session reuse'}),
+	)
+
+	return yield* authTokenFailure({
+		failureCause: 'REFRESH_TOKEN_REUSE',
+		userId,
+		/** Probably a token theft victim, don't penalize */
+		message: SESSION_EXPIRED_MESSAGE,
+	})
+})
+
 /**
  * Revokes session, used when a token more than 1 generation behind is presented
  *
@@ -238,11 +282,7 @@ const revokeForReuse = Effect.fn('revokeForReuse')(function* ({
 	/** Revoke first. The email is a best-effort notification, never a blocker */
 	yield* sessionsQueries.revoke({id: session.id})
 
-	/**
-	 * Not a Fork to ensure that a worker isolate does not eject without attempting
-	 * the notification. Instead use ignore with logging
-	 */
-	yield* notifyReuseReplay({
+	return yield* failReuseReplay({
 		userId: session.userId,
 		ipAddress,
 		userAgent,
@@ -250,15 +290,6 @@ const revokeForReuse = Effect.fn('revokeForReuse')(function* ({
 		city,
 		region,
 		timezone,
-	}).pipe(
-		Effect.ignore({log: true, message: 'Failed to notify the account owner of session reuse'}),
-	)
-
-	return yield* authTokenFailure({
-		failureCause: 'REFRESH_TOKEN_REUSE',
-		userId: session.userId,
-		/** Probably a token theft victim, don't penalize */
-		message: SESSION_EXPIRED_MESSAGE,
 	})
 })
 
@@ -285,7 +316,7 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 	region: string | null
 	timezone: string | null
 }) {
-	const {id, userId, graceToken, graceExpiresAt, refreshGeneration, expiresAt} = session
+	const {id, userId, graceToken, graceExpiresAt, refreshGeneration} = session
 
 	/** Should be impossible - generations past the initial session should always have grace data */
 	if (graceToken === null || graceExpiresAt === null)
@@ -331,32 +362,111 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 			message: SESSION_EXPIRED_MESSAGE,
 		})
 
-	/** An authentic gen-1 token after the grace window is reuse: revoke the family. */
-	if (graceExpiresAt.getTime() <= DateTime.nowUnsafe().epochMilliseconds)
-		return yield* revokeForReuse({session, ipAddress, userAgent, country, city, region, timezone})
+	const db = yield* DB
 
-	const sessionExpiresAt = DateTime.fromDateUnsafe(expiresAt)
+	const outcome = yield* retryTransientDb(
+		db.transaction((tx) =>
+			Effect.gen(function* () {
+				/**
+				 * Lock and revalidate the live row in the same transaction that signs.
+				 * A bare pre-read left a TOCTOU window where a concurrent sign-out-all,
+				 * password/email change, or reuse revocation could commit before signing
+				 * and still receive fresh tokens for a dead session.
+				 */
+				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate({id}, tx)
 
-	const [access, newRefreshToken] = yield* Effect.all(
-		[
-			generateAccessToken({userId, sessionId: id}),
-			generateRefreshToken({
-				exp: sessionExpiresAt,
-				sessionId: id,
-				generation: refreshGeneration,
-				nonce: graceTokenData.nonce,
+				if (!locked)
+					return yield* authTokenFailure({
+						failureCause: 'SESSION_NOT_FOUND',
+						meta: {sessionId: id},
+						rateAllowance: Infinity,
+						message: SESSION_EXPIRED_MESSAGE,
+					})
+
+				/** A rotation advanced the row; reload and let resolveSession reclassify this generation. */
+				if (locked.refreshGeneration !== refreshGeneration) return {status: 'stale'} as const
+
+				/**
+				 * The locked row must belong to the same user and still hold the exact
+				 * grace slot validated above; otherwise fail as a dead session instead of signing.
+				 */
+				if (locked.userId !== userId || locked.graceToken !== graceToken)
+					return yield* authTokenFailure({
+						failureCause: 'SESSION_NOT_FOUND',
+						meta: {sessionId: id},
+						rateAllowance: Infinity,
+						message: SESSION_EXPIRED_MESSAGE,
+					})
+
+				const lockedGraceExpiresAt = locked.graceExpiresAt
+
+				if (lockedGraceExpiresAt === null)
+					return yield* authTokenFailure({
+						failureCause: 'SESSION_NOT_FOUND',
+						meta: {sessionId: id},
+						rateAllowance: Infinity,
+						message: SESSION_EXPIRED_MESSAGE,
+					})
+
+				/**
+				 * An authentic gen-1 token after the grace window is reuse: revoke the
+				 * family under the same row lock and classify it after commit.
+				 */
+				if (lockedGraceExpiresAt.getTime() <= DateTime.nowUnsafe().epochMilliseconds) {
+					const [revoked] = yield* sessionsQueries.revoke({id}, tx)
+
+					if (!revoked) return {status: 'stale'} as const
+
+					return {status: 'reuse', userId: locked.userId} as const
+				}
+
+				const sessionExpiresAt = DateTime.fromDateUnsafe(locked.expiresAt)
+
+				/**
+				 * Sign while the lock is still held: a revocation or identity change
+				 * either committed before the lock (caught above) or waits for this commit.
+				 */
+				const [access, newRefreshToken] = yield* Effect.all(
+					[
+						generateAccessToken({userId: locked.userId, sessionId: locked.id}),
+						generateRefreshToken({
+							exp: sessionExpiresAt,
+							sessionId: locked.id,
+							generation: locked.refreshGeneration,
+							nonce: graceTokenData.nonce,
+						}),
+					],
+					{concurrency: 'unbounded'},
+				)
+
+				return {
+					status: 'replayed',
+					value: Option.some({
+						userId: locked.userId,
+						newAccessToken: access.token,
+						accessTokenExpiresAt: access.exp,
+						newRefreshToken,
+						sessionExpiresAt,
+					}),
+				} as const
 			}),
-		],
-		{concurrency: 'unbounded'},
+		),
 	)
 
-	return Option.some({
-		userId,
-		newAccessToken: access.token,
-		accessTokenExpiresAt: access.exp,
-		newRefreshToken,
-		sessionExpiresAt,
-	})
+	if (outcome.status === 'stale') return Option.none()
+
+	if (outcome.status === 'reuse')
+		return yield* failReuseReplay({
+			userId: outcome.userId,
+			ipAddress,
+			userAgent,
+			country,
+			city,
+			region,
+			timezone,
+		})
+
+	return outcome.value
 })
 
 /**
