@@ -48,6 +48,8 @@ export function RecoverEmailPage() {
 	})
 
 	const email = useSelector(form.atom, (state) => state.values.email)
+	const parsedEmail = Schema.decodeResult(Email)(email)
+	const resendResetKey = Result.isSuccess(parsedEmail) ? parsedEmail.success : email
 
 	if (recovered)
 		return (
@@ -119,11 +121,10 @@ export function RecoverEmailPage() {
 						</form.Field>
 
 						<RecoveryCodeResendButton
+							key={resendResetKey}
 							disabled={email.length === 0}
 							notice={`If we can send a code to that address, it’s on its way. If it doesn’t arrive, wait ${RECOVERY_RESEND_FLOOR} and try again.`}
 							onResend={async () => {
-								const parsedEmail = Schema.decodeResult(Email)(email)
-
 								if (Result.isFailure(parsedEmail)) {
 									setResendEmailError(parsedEmail.failure.message)
 
