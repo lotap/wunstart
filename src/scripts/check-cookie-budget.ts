@@ -21,7 +21,9 @@ import {MAX_TOKEN_KEY_ID_BYTES} from '#/lib/token-secrets.ts'
  * ({@link MAX_TOKEN_KEY_ID_BYTES} serialized JWT `kid` header bytes, which the
  * parser caps regardless of character count), then asserts the serialized
  * cookie stays under the limit; it fails the check, never truncates a token at
- * request time.
+ * request time. The Anon payload fills every capped metadata field at its max
+ * length and uses `registered: false`, whose JSON literal is one byte longer
+ * than `true`.
  *
  * This is the single-byte max-payload case, not a hard byte maximum for every
  * valid payload: multi-byte or JSON-escaped metadata values can exceed the
@@ -56,6 +58,30 @@ const REFRESH_NONCE_LENGTH = 43
 /** Longest operator key id allowed at the token-secrets boundary; its JWT `kid` header is not encrypted. */
 const TEST_KEY_ID = 'k'.repeat(MAX_TOKEN_KEY_ID_BYTES)
 
+/**
+ * Max-length single-byte filler per capped Anon metadata field. `satisfies`
+ * keeps this map in lockstep with `ANON_METADATA_COOKIE_CAPS`: adding a cap
+ * fails typecheck until the script budgets its worst-case value too.
+ */
+const MAX_ANON_METADATA_FILL = {
+	ipAddresses: MAX_IPV6,
+	userAgents: 'a'.repeat(USER_AGENT_MAX_LENGTH),
+	countries: 'X'.repeat(COUNTRY_MAX_LENGTH),
+	cities: 'a'.repeat(CITY_MAX_LENGTH),
+	regions: 'a'.repeat(REGION_MAX_LENGTH),
+} satisfies Record<keyof typeof ANON_METADATA_COOKIE_CAPS, string>
+
+const fillAnonMetadataCap = <K extends keyof typeof ANON_METADATA_COOKIE_CAPS>(key: K) =>
+	Array.from({length: ANON_METADATA_COOKIE_CAPS[key]}, () => MAX_ANON_METADATA_FILL[key])
+
+const MAX_ANON_METADATA = {
+	ipAddresses: fillAnonMetadataCap('ipAddresses'),
+	userAgents: fillAnonMetadataCap('userAgents'),
+	countries: fillAnonMetadataCap('countries'),
+	cities: fillAnonMetadataCap('cities'),
+	regions: fillAnonMetadataCap('regions'),
+} satisfies Record<keyof typeof ANON_METADATA_COOKIE_CAPS, string[]>
+
 const TEST_SECRETS = `${TEST_KEY_ID}:test-secret`
 
 const configLayer = ConfigProvider.layer(
@@ -86,20 +112,8 @@ const program = Effect.gen(function* () {
 	const anon = yield* generateAnonToken({
 		id: MAX_UUID,
 		createdAt: now,
-		ipAddresses: Array.from({length: ANON_METADATA_COOKIE_CAPS.ipAddresses}, () => MAX_IPV6),
-		userAgents: Array.from({length: ANON_METADATA_COOKIE_CAPS.userAgents}, () =>
-			'a'.repeat(USER_AGENT_MAX_LENGTH),
-		),
-		countries: Array.from({length: ANON_METADATA_COOKIE_CAPS.countries}, () =>
-			'X'.repeat(COUNTRY_MAX_LENGTH),
-		),
-		cities: Array.from({length: ANON_METADATA_COOKIE_CAPS.cities}, () =>
-			'a'.repeat(CITY_MAX_LENGTH),
-		),
-		regions: Array.from({length: ANON_METADATA_COOKIE_CAPS.regions}, () =>
-			'a'.repeat(REGION_MAX_LENGTH),
-		),
-		registered: true,
+		...MAX_ANON_METADATA,
+		registered: false,
 	})
 
 	return {accessToken: access.token, refreshToken, anonToken: anon.token}
