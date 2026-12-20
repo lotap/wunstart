@@ -326,12 +326,14 @@ export function FeatureExplorer({panel}: {panel?: string}) {
 	useExplorerScroll(sectionRef, selectionKey)
 
 	function selectPanel(group: PanelSelection['group'], key: string) {
+		const nextSelection = `${group}.${key}`
+
+		if (nextSelection === selectionKey) return
+
 		void router.navigate({
 			to: '/docs',
-			search: (prev) => ({...prev, panel: `${group}.${key}`}),
-			replace: true,
-			// A tab switch should not cross-fade the whole page; the transition also
-			// delays the commit that the scroll effect waits for.
+			search: (prev) => ({...prev, panel: nextSelection}),
+			// Push each panel selection so browser Back and Forward move between docs.
 			viewTransition: false,
 			// Selection is an in-page switch; the effect above owns the scroll.
 			resetScroll: false,
