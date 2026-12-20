@@ -311,3 +311,20 @@ child.on('exit', (code) => {
 process.on('SIGINT', () => shutdown(130))
 
 process.on('SIGTERM', () => shutdown(143))
+
+// Closing the terminal sends SIGHUP to this process only; the detached child
+// is in its own process group and would survive the hangup.
+process.on('SIGHUP', () => shutdown(129))
+
+// Synchronous backstop for a crash, where the graceful path above cannot run.
+process.on('exit', () => {
+	const pid = child.pid
+
+	if (shuttingDown || pid === undefined) return
+
+	try {
+		process.kill(-pid, 'SIGTERM')
+	} catch {
+		// Already gone.
+	}
+})
