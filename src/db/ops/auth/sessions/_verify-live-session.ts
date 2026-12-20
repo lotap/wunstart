@@ -30,7 +30,7 @@ export const verifyLiveSession = Effect.fn('verifyLiveSession')(function* ({
 
 	/**
 	 * An unusable refresh JWS is not evidence of abuse: it may be expired, from a
-	 * rotated secret set, or corrupted, and the access token already proves who is
+	 * rotated key ring, or corrupted, and the access token already proves who is
 	 * asking. Attribute it to the user, but charge no ban weight: the action is
 	 * rejected either way, and three retries must not ban the account over a
 	 * cookie that cannot be used (same rule as the unreadable grace token in the

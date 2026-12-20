@@ -23,11 +23,11 @@ import {
 } from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
 import {verifyAccess} from '#/db/ops/auth/tokens/verify-access.ts'
-import {parseTokenSecrets} from '#/lib/token-secrets.ts'
+import {parseTokenSecretRing, TOKEN_SECRETS_VERSION} from '#/lib/token-secrets.ts'
 
 /**
- * Pair-binding gate for the access and refresh cookies, plus token-secret
- * parser validation and purpose-config isolation for every secret set.
+ * Token gate for the access and refresh cookies, plus token-secret ring
+ * parser validation and purpose-config isolation for every key ring.
  *
  * The access token and refresh token must name the same session. This exercises
  * `verifyAccess` with matching, mismatched, invalid, and expired refresh tokens,
@@ -44,7 +44,7 @@ import {parseTokenSecrets} from '#/lib/token-secrets.ts'
  * database or `.env` values because the test secrets are supplied
  * in-process and failure logging is disabled.
  *
- * Runs through `check:token-pair` and the full `check` gate.
+ * Runs through `check:tokens` and the full `check` gate.
  */
 
 const TEST_KEY_IDS = {
@@ -57,23 +57,30 @@ const TEST_KEY_IDS = {
 const SHARED_KEY_ID = 'shared-key-id'
 const SHARED_SECRET = 'shared-secret'
 
+const tokenRing = (kid: string, secret: string) =>
+	JSON.stringify({
+		version: TOKEN_SECRETS_VERSION,
+		current: {kid, secret},
+		previous: [],
+	})
+
 const configLayer = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
-		ACCESS_TOKEN_SECRETS: `${TEST_KEY_IDS.access}:access-secret`,
-		ANON_TOKEN_SECRETS: `${TEST_KEY_IDS.anon}:anon-secret`,
+		ACCESS_TOKEN_SECRETS: tokenRing(TEST_KEY_IDS.access, 'access-secret'),
+		ANON_TOKEN_SECRETS: tokenRing(TEST_KEY_IDS.anon, 'anon-secret'),
 		DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',
-		REFRESH_GRACE_TOKEN_SECRETS: `${TEST_KEY_IDS.refreshGrace}:grace-secret`,
-		REFRESH_TOKEN_SECRETS: `${TEST_KEY_IDS.refresh}:refresh-secret`,
+		REFRESH_GRACE_TOKEN_SECRETS: tokenRing(TEST_KEY_IDS.refreshGrace, 'grace-secret'),
+		REFRESH_TOKEN_SECRETS: tokenRing(TEST_KEY_IDS.refresh, 'refresh-secret'),
 	}),
 )
 
 const sharedConfigLayer = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
-		ACCESS_TOKEN_SECRETS: `${SHARED_KEY_ID}:${SHARED_SECRET}`,
-		ANON_TOKEN_SECRETS: `${SHARED_KEY_ID}:${SHARED_SECRET}`,
+		ACCESS_TOKEN_SECRETS: tokenRing(SHARED_KEY_ID, SHARED_SECRET),
+		ANON_TOKEN_SECRETS: tokenRing(SHARED_KEY_ID, SHARED_SECRET),
 		DATABASE_URL: 'postgres://test:test@127.0.0.1:1/test',
-		REFRESH_GRACE_TOKEN_SECRETS: `${SHARED_KEY_ID}:${SHARED_SECRET}`,
-		REFRESH_TOKEN_SECRETS: `${SHARED_KEY_ID}:${SHARED_SECRET}`,
+		REFRESH_GRACE_TOKEN_SECRETS: tokenRing(SHARED_KEY_ID, SHARED_SECRET),
+		REFRESH_TOKEN_SECRETS: tokenRing(SHARED_KEY_ID, SHARED_SECRET),
 	}),
 )
 
@@ -321,13 +328,31 @@ async function main() {
 		const checks = [
 			{
 				label: 'token-secret parser rejects duplicate ids',
-				pass: !parseTokenSecrets('same:one,same:two').ok,
+				pass: !parseTokenSecretRing(
+					JSON.stringify({
+						version: TOKEN_SECRETS_VERSION,
+						current: {kid: 'same', secret: 'one'},
+						previous: [{kid: 'same', secret: 'two'}],
+					}),
+				).ok,
 			},
 			{
 				label: 'token-secret parser caps serialized key id bytes',
 				pass:
-					parseTokenSecrets(`${'é'.repeat(64)}:secret`).ok &&
-					!parseTokenSecrets(`${'é'.repeat(65)}:secret`).ok,
+					parseTokenSecretRing(
+						JSON.stringify({
+							version: TOKEN_SECRETS_VERSION,
+							current: {kid: 'é'.repeat(64), secret: 'secret'},
+							previous: [],
+						}),
+					).ok &&
+					!parseTokenSecretRing(
+						JSON.stringify({
+							version: TOKEN_SECRETS_VERSION,
+							current: {kid: 'é'.repeat(65), secret: 'secret'},
+							previous: [],
+						}),
+					).ok,
 			},
 			{
 				label: 'purpose configs map to distinct secrets',

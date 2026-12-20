@@ -1,6 +1,8 @@
 import {existsSync, readFileSync} from 'node:fs'
 import {basename} from 'node:path'
 
+import {parseTokenSecretRing, TOKEN_SECRET_ENV_NAMES} from './token-secrets.ts'
+
 /**
  * Shared `.env` validation — single source of truth for env shape.
  *
@@ -8,33 +10,16 @@ import {basename} from 'node:path'
  * loader and validator below (same functions in every flow).
  * Shapes mirror the runtime
  * consumers: `DATABASE_URL` per `src/db/index.ts`, `*_SECRETS` per
- * `src/lib/token-secrets.ts` (`id:secret` CSV pairs, unique key ids at most
- * `MAX_TOKEN_KEY_ID_BYTES` serialized header bytes).
+ * `src/lib/token-secrets.ts` (versioned JSON token key rings mirrored in
+ * `./token-secrets.ts`).
  *
- * Dependency-free (node builtins only) so app-identity can use it before
- * `bun install`. Library in tools/helpers: imported by the setup phases
- * and tools/pkg-scripts/validate-setup (tools/ never imports from src/).
+ * Dependency-free (node builtins and sibling tools helpers only) so
+ * `app-identity` can use it before `bun install`. Library in tools/helpers:
+ * imported by the setup phases and tools/pkg-scripts/validate-setup (tools/
+ * never imports from src/).
  */
 
-const REQUIRED_ENV_KEYS: Array<string> = [
-	'DATABASE_URL',
-	'ACCESS_TOKEN_SECRETS',
-	'ANON_TOKEN_SECRETS',
-	'REFRESH_TOKEN_SECRETS',
-	'REFRESH_GRACE_TOKEN_SECRETS',
-]
-
-/**
- * Mirrors `MAX_TOKEN_KEY_ID_BYTES` in `src/lib/token-secrets.ts`; tools cannot
- * import from `src/`.
- */
-export const MAX_TOKEN_KEY_ID_BYTES = 128
-
-const textEncoder = new TextEncoder()
-
-/** Mirrors `serializedKeyIdBytes` in `src/lib/token-secrets.ts`. */
-export const serializedKeyIdBytes = (keyId: string) =>
-	textEncoder.encode(JSON.stringify(keyId)).length - 2
+const REQUIRED_ENV_KEYS: Array<string> = ['DATABASE_URL', ...TOKEN_SECRET_ENV_NAMES]
 
 type EnvIssue = {
 	key: string
@@ -169,35 +154,11 @@ function parseEnvFile(text: string): Map<string, string> {
 	return vars
 }
 
-/**
- * Mirror of `parseTokenSecrets`: comma-separated `id:secret` pairs, exactly one
- * colon, both sides trimmed and non-empty, unique key ids within the runtime
- * serialized-header byte cap.
- */
+/** Shape check mirroring the runtime parser for one token key ring. */
 function tokenSecretsProblem(value: string): string | null {
-	const existingKeyIds = new Set<string>()
+	const parsed = parseTokenSecretRing(value)
 
-	for (const pair of value.split(',')) {
-		const parts: Array<string> = pair.trim().split(':')
-		const keyId: string | undefined = parts[0]?.trim()
-		const secret: string | undefined = parts[1]?.trim()
-
-		if (parts.length !== 2 || !keyId || !secret) {
-			return 'must be comma-separated `id:secret` pairs'
-		}
-
-		if (existingKeyIds.has(keyId)) {
-			return 'must use unique key ids within each set'
-		}
-
-		if (serializedKeyIdBytes(keyId) > MAX_TOKEN_KEY_ID_BYTES) {
-			return `must use key ids of at most ${MAX_TOKEN_KEY_ID_BYTES} bytes in the JWT header`
-		}
-
-		existingKeyIds.add(keyId)
-	}
-
-	return null
+	return parsed.ok ? null : parsed.message
 }
 
 /** Parse one env file without overlaying anything. */
@@ -297,12 +258,7 @@ export function validateEnvVars(vars: Map<string, string>): Array<EnvIssue> {
 		issues.push({key: 'DATABASE_URL', problem: 'does not parse as a postgres:// URL'})
 	}
 
-	for (const key of [
-		'ACCESS_TOKEN_SECRETS',
-		'ANON_TOKEN_SECRETS',
-		'REFRESH_TOKEN_SECRETS',
-		'REFRESH_GRACE_TOKEN_SECRETS',
-	]) {
+	for (const key of TOKEN_SECRET_ENV_NAMES) {
 		const value: string | undefined = vars.get(key)
 
 		if (value !== undefined && value !== '') {

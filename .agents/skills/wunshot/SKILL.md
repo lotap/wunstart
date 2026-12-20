@@ -95,7 +95,7 @@ New/changed module, in order:
 3. Lint, including the shipped `wunshot` plugin rules. The plugin ships with `init`; register it as an oxlint `jsPlugin` and enable its rules (adapt the config shape to your linter).
 4. Execute: run the op (scratch script or studio) — insert a row, archive it, confirm it moved to the archive twin.
 
-Map each to your project's script names; no product tests ship with the modules. Host wiring gates (`check:cookies` for cookie budgets, `check:token-pair` for token-secret parsing, access/refresh pair binding, per-purpose token secrets, and refresh-grace round-trip) run alongside your project's checks; see the wunstart skill for the host-side commands.
+Map each to your project's script names; no product tests ship with the modules. Host wiring gates (`check:cookies` for cookie budgets, `check:tokens` for token-secret parsing, access/refresh pair binding, per-purpose token secrets, and refresh-grace round-trip) run alongside your project's checks; see the wunstart skill for the host-side commands.
 
 Before the gates above, run the naming pass in `references/queries-validations.md` § Naming; it is not linted.
 

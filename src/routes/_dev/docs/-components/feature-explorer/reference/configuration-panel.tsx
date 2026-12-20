@@ -34,7 +34,7 @@ const checks = [
 	{
 		name: 'bun run check',
 		description:
-			'The full fail-fast gate: fmt:check → lint:check → lint:tailwind → tsc --noEmit → check:cookies → check:token-pair → db:check.',
+			'The full fail-fast gate: fmt:check → lint:check → lint:tailwind → tsc --noEmit → check:cookies → check:tokens → db:check.',
 	},
 	{
 		name: 'bun run fmt',
@@ -62,9 +62,9 @@ const checks = [
 			'Cookie-budget gate for access, refresh, and Anon cookies at maximum metadata caps and key id header bytes; included in check.',
 	},
 	{
-		name: 'bun run check:token-pair',
+		name: 'bun run check:tokens',
 		description:
-			'Access/refresh pair-binding, per-purpose token-secret, and grace-token round-trip gate; included in check.',
+			'Token-secret ring parsing, access/refresh pair binding, per-purpose config, and grace-token round-trip gate; included in check.',
 	},
 	{
 		name: 'bun run db:check',
@@ -125,7 +125,7 @@ export function ConfigurationPanel() {
 						</dt>
 						<dd className="text-base leading-relaxed text-muted-foreground">
 							Committed defaults shared by every checkout: <InlineCode>DATABASE_URL</InlineCode>
-							and the JWT secret sets.
+							and the four dummy JSON token secret rings.
 						</dd>
 					</div>
 					<div className="flex flex-col gap-2 rounded-xl border p-5">

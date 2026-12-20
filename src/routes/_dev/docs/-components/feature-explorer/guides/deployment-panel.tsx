@@ -362,13 +362,18 @@ function SetupSteps() {
 			<PanelSection id="deploy-secrets" title="4. Create production secrets">
 				<Prose>
 					Production signs sessions and Anon identities with fresh keys; the development secrets are
-					never reused. Generate and source them:
+					never reused. Each variable is a versioned JSON key ring with a{' '}
+					<InlineCode>current</InlineCode> signing key and a <InlineCode>previous</InlineCode>{' '}
+					verification list. Generate and source fresh rings:
 				</Prose>
 				<CodeBlock code={secretSetupCommands} label="Generate and source production secrets" />
 				<Prose>
 					The generator writes a gitignored file with mode 600, refuses a tracked path or an
 					existing file without <InlineCode>--force</InlineCode>, and prints the path and follow-up
-					commands, never the values.
+					commands, never the values. Rotate with{' '}
+					<InlineCode>generate-secrets --rotate --out .env.production.local</InlineCode>, which
+					moves each current key id into <InlineCode>previous</InlineCode> and adds a fresh current;
+					retire old key ids only after their tokens expire (see “Rotate a token secret” below).
 				</Prose>
 			</PanelSection>
 		</>
@@ -570,28 +575,41 @@ function OperationsSection() {
 			<StepList
 				steps={[
 					{
-						id: 'add',
+						id: 'rotate',
 						content: (
 							<>
-								Add a new <InlineCode>kid</InlineCode> to the affected set and deploy it.
+								Stage a rotation with{' '}
+								<InlineCode>
+									bun run generate-secrets --rotate --out .env.production.local
+								</InlineCode>
+								, source the file, and deploy. Each current key id moves into{' '}
+								<InlineCode>previous</InlineCode> and a fresh current key id signs new tokens;
+								existing tokens keep verifying during the overlap.
 							</>
 						),
 					},
 					{
-						id: 'remove',
+						id: 'retire',
 						content: (
 							<>
-								Remove the old kid in the same deploy to invalidate every token it signed
-								immediately, or after its tokens expire for a staged rotation.
+								Once every token signed with an old key id has expired, remove it with{' '}
+								<InlineCode>
+									bun run generate-secrets --retire &lt;kid&gt; --out .env.production.local
+								</InlineCode>
+								, source the file, and deploy. Keys have no runtime TTL, so a previous entry stays
+								active until this explicit removal.
 							</>
 						),
 					},
 					{
-						id: 'regenerate',
+						id: 'targeted',
 						content: (
 							<>
-								<InlineCode>generate-secrets</InlineCode> replaces all four sets at once, so
-								regenerating ends every session. Edit the generated file for a staged rotation.
+								<InlineCode>--rotate</InlineCode> rotates all four rings together and fresh{' '}
+								<InlineCode>--force</InlineCode> generation replaces them without overlap. To rotate
+								only one purpose, edit only that ring in the generated file. A payload shape or
+								derivation change must retire the old key id in the same deploy so stale tokens fail
+								as weight-0 unknown-key-id instead of charged invalid tokens.
 							</>
 						),
 					},
@@ -606,8 +624,11 @@ function OperationsSection() {
 						id: 'contain',
 						content: (
 							<>
-								Replace the affected set with a new kid and remove the old kid in the same deploy;
-								rotate only the sets that could have been exposed.
+								Set a fresh <InlineCode>current</InlineCode> key id for the affected ring and drop
+								the exposed key id from the ring entirely in the same deploy; rotate only the rings
+								that could have been exposed. <InlineCode>--rotate</InlineCode> keeps the old
+								current in <InlineCode>previous</InlineCode> and rotates all four together, so edit
+								only the affected ring in the generated file for targeted containment.
 							</>
 						),
 					},
@@ -615,11 +636,12 @@ function OperationsSection() {
 						id: 'sessions',
 						content: (
 							<>
-								Rotate <InlineCode>ACCESS_TOKEN_SECRETS</InlineCode>,{' '}
+								End sessions by rotating <InlineCode>ACCESS_TOKEN_SECRETS</InlineCode>,{' '}
 								<InlineCode>REFRESH_TOKEN_SECRETS</InlineCode>, and{' '}
-								<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode> together to end sessions. The
-								access set alone only forces a refresh; the refresh set alone leaves current access
-								tokens valid until they expire.
+								<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode> together and retiring their old
+								key ids in the same deploy. Retiring only the access key id forces a refresh;
+								retiring only the refresh key id leaves current access tokens valid until they
+								expire.
 							</>
 						),
 					},

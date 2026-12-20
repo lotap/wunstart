@@ -57,7 +57,7 @@ export const encryptRefreshGraceToken = Effect.fn('encryptRefreshGraceToken')(fu
  * Generates and encrypts a successive nonce into a jwe so it can be stored AND
  * extracted from the db without storing it as plaintext.
  *
- * Uses a dedicated secret set (`REFRESH_GRACE_TOKEN_SECRETS`) rather than the refresh
+ * Uses a dedicated key ring (`REFRESH_GRACE_TOKEN_SECRETS`) rather than the refresh
  * signing secrets, so a combined leak of the signing secrets and the database cannot
  * recover the plaintext successor nonce from the grace slot.
  *

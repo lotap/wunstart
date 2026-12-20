@@ -50,7 +50,7 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 
 	/**
 	 * An unusable refresh JWS is not evidence of abuse: it may be expired, from a
-	 * rotated secret set, or corrupted, and the access token already proved who is
+	 * rotated key ring, or corrupted, and the access token already proved who is
 	 * asking. Attribute it to the user, but charge no ban weight — a few retries
 	 * must not ban the caller’s IP over a token that cannot be used.
 	 */

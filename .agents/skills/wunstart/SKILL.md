@@ -16,7 +16,7 @@ Full-stack TypeScript starter: TanStack Start (React) + Router + Query, Effect-w
 
 Client never sends or receives internal db ids; server fns unwrap cookie identity. The one capability-handle exception is owned by `references/middleware.md` § Server-fn shape.
 
-Host verification runs `bun run check` (format check, oxlint, Tailwind lint, `tsc`, `check:cookies`, `check:token-pair`, and `db:check`); the auth/anon references own what the cookie-budget and token-pair gates protect.
+Host verification runs `bun run check` (format check, oxlint, Tailwind lint, `tsc`, `check:cookies`, `check:tokens`, and `db:check`); the auth/anon references own what the cookie-budget and token gates protect.
 
 ## Branch chooser
 

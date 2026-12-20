@@ -26,5 +26,5 @@ oxlint --deny-warnings alchemy.run.ts src/ tools/
 sh tools/pkg-scripts/run-ts.sh tools/linters/tailwind/main.ts
 tsc --noEmit
 sh tools/pkg-scripts/run-ts.sh src/scripts/check-cookie-budget.ts
-sh tools/pkg-scripts/run-ts.sh src/scripts/check-token-pair.ts
+sh tools/pkg-scripts/run-ts.sh src/scripts/check-tokens.ts
 sh tools/pkg-scripts/drizzle-kit.sh check

@@ -20,7 +20,7 @@ class JwtKeyDerivationError extends Schema.TaggedError<
 /**
  * HKDF `info` tag binding a key to one token type, supplied by the verifier
  * rather than the token: a key derived for one type cannot verify or decrypt
- * another, even if a secret set is shared or misconfigured.
+ * another, even if a key ring is shared or misconfigured.
  *
  * Changing a tag invalidates tokens of that type minted before the change.
  */

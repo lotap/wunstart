@@ -52,11 +52,12 @@ const environmentGroups: Array<{
 				name: 'ACCESS_TOKEN_SECRETS',
 				description: (
 					<>
-						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for access tokens. New
-						tokens use the first pair; a distinct set is required per token purpose, environment,
-						and database. Operator key ids are unique and capped at{' '}
+						Required. Versioned JSON key ring for access tokens: <InlineCode>current</InlineCode>{' '}
+						signs new tokens and every <InlineCode>current</InlineCode>/
+						<InlineCode>previous</InlineCode> entry verifies. A distinct ring is required per token
+						purpose, environment, and database. Key ids are unique across the ring and capped at{' '}
 						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
-						<InlineCode>kid</InlineCode> header bytes.
+						<InlineCode>kid</InlineCode> header bytes; keys have no runtime TTL.
 					</>
 				),
 			},
@@ -64,8 +65,9 @@ const environmentGroups: Array<{
 				name: 'ANON_TOKEN_SECRETS',
 				description: (
 					<>
-						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for anonymous identity
-						tokens. Operator key ids are unique and capped at{' '}
+						Required. Versioned JSON key ring for anonymous identity tokens:{' '}
+						<InlineCode>current</InlineCode> signs new tokens and <InlineCode>previous</InlineCode>{' '}
+						entries verify. Key ids are unique across the ring and capped at{' '}
 						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
 						<InlineCode>kid</InlineCode> header bytes.
 					</>
@@ -75,10 +77,10 @@ const environmentGroups: Array<{
 				name: 'REFRESH_TOKEN_SECRETS',
 				description: (
 					<>
-						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for refresh tokens.
-						Operator key ids are unique and capped at{' '}
-						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
-						<InlineCode>kid</InlineCode> header bytes.
+						Required. Versioned JSON key ring for refresh tokens. <InlineCode>current</InlineCode>{' '}
+						signs new tokens and <InlineCode>previous</InlineCode> entries verify. Key ids are
+						unique across the ring and capped at <InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode>{' '}
+						serialized JWT <InlineCode>kid</InlineCode> header bytes.
 					</>
 				),
 			},
@@ -86,9 +88,10 @@ const environmentGroups: Array<{
 				name: 'REFRESH_GRACE_TOKEN_SECRETS',
 				description: (
 					<>
-						Required. Separate pairs for the short-lived refresh grace token used during retries.
-						Operator key ids are unique and capped at{' '}
-						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						Required. Separate versioned JSON key ring for the short-lived refresh grace token used
+						during retries: <InlineCode>current</InlineCode> signs and{' '}
+						<InlineCode>previous</InlineCode> entries verify. Key ids are unique across the ring and
+						capped at <InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
 						<InlineCode>kid</InlineCode> header bytes.
 					</>
 				),

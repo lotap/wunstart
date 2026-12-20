@@ -893,7 +893,7 @@ export function AuthPanel() {
 					</PanelRow>
 					<PanelRow label="at rest">
 						Passcodes and refresh nonces are Argon2id hashes; the grace nonce is encrypted under a
-						separate secret set. Each token purpose derives a separate key, so one derived key
+						separate secret ring. Each token purpose derives a separate key, so one derived key
 						cannot stand in for another.
 					</PanelRow>
 					<PanelRow label="hashing">
@@ -902,12 +902,12 @@ export function AuthPanel() {
 						bounds.
 					</PanelRow>
 					<PanelRow label="secrets">
-						Purpose tags do not protect a shared master secret. Production needs a distinct secret
-						set per token purpose, per environment, and per database; the generator is deferred.
-						Operator key ids must be unique within a set, and their serialized JWT{' '}
-						<InlineCode>kid</InlineCode> header bytes are capped at the token-secrets boundary (
-						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode>), because the unencrypted{' '}
-						<InlineCode>kid</InlineCode> travels in every cookie header.
+						Purpose tags do not protect a shared master secret. Production needs a distinct
+						versioned JSON token secret ring per token purpose, per environment, and per database;{' '}
+						<InlineCode>current</InlineCode> signs, <InlineCode>previous</InlineCode> verifies, and
+						keys never expire. Key ids are unique across a ring and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes because the header travels in every cookie.
 					</PanelRow>
 					<PanelRow label="passcode limits">
 						No cross-identity per-email cooldown — an attacker could exhaust it and lock the owner

@@ -4,12 +4,12 @@ import {join} from 'node:path'
 
 import {Config, Effect, Redacted} from 'effect'
 
-import {parseTokenSecrets} from '#/lib/token-secrets.ts'
+import {parseTokenSecretRing, tokenSecretEntries} from '#/lib/token-secrets.ts'
 
 /**
  * Deploy-time token-secret checks. These never run in app code: `.env.development`
- * intentionally shares pairs so local tokens stay stable, and only a deployed
- * stage needs distinct, generated, non-committed values.
+ * intentionally shares dummy key rings so local tokens stay stable, and only a
+ * deployed stage needs distinct, generated, non-committed values.
  */
 const TOKEN_SECRET_NAMES = [
 	'ACCESS_TOKEN_SECRETS',
@@ -22,7 +22,7 @@ type TokenSecretName = (typeof TOKEN_SECRET_NAMES)[number]
 
 /**
  * Secrets committed to `.env.development`. The file parser below adds every
- * committed pair; this set keeps the guard closed if the file is missing.
+ * committed ring entry; this set keeps the guard closed if the file is missing.
  */
 const COMMITTED_DEV_SECRETS = new Set([
 	'access',
@@ -44,13 +44,13 @@ const DEV_ENV_PATH = join(import.meta.dirname, '..', '..', '.env.development')
 
 const fail = (message: string) => Effect.die(new Error(message))
 
-const parsePairs = (name: TokenSecretName, value: string) =>
+const parseRing = (name: TokenSecretName, value: string) =>
 	Effect.gen(function* () {
-		const parsed = parseTokenSecrets(value)
+		const parsed = parseTokenSecretRing(value)
 
 		if (!parsed.ok) return yield* fail(`${name} ${parsed.message}`)
 
-		return parsed.pairs
+		return parsed.ring
 	})
 
 /**
@@ -81,9 +81,9 @@ const readCommittedDevEnv = (): Map<string, string> => {
 }
 
 /**
- * Deployed stages only: reject a missing, weak, committed-dev, or shared
- * `id:secret` pair. Whole-string comparison is insufficient — two sets can
- * differ as strings while sharing a pair — so each pair is checked by value.
+ * Deployed stages only: reject a missing, weak, committed-dev, or shared key
+ * ring entry. Whole-string comparison is insufficient — two rings can differ
+ * as JSON while sharing a key id's secret — so each entry is checked by value.
  */
 export const assertDistinctTokenSecrets = Effect.gen(function* () {
 	const committed = readCommittedDevEnv()
@@ -94,8 +94,8 @@ export const assertDistinctTokenSecrets = Effect.gen(function* () {
 
 		if (committedValue === undefined) continue
 
-		for (const pair of yield* parsePairs(name, committedValue)) {
-			committedSecrets.add(pair.secret)
+		for (const {secret} of tokenSecretEntries(yield* parseRing(name, committedValue))) {
+			committedSecrets.add(secret)
 		}
 	}
 
@@ -110,26 +110,26 @@ export const assertDistinctTokenSecrets = Effect.gen(function* () {
 			return yield* fail(`${name} matches the committed .env.development value`)
 		}
 
-		const pairs = yield* parsePairs(name, value)
+		const ring = yield* parseRing(name, value)
 
-		for (const pair of pairs) {
-			if (committedSecrets.has(pair.secret)) {
-				return yield* fail(`${name} pair ${pair.keyId} reuses a committed dev secret`)
+		for (const {kid, secret} of tokenSecretEntries(ring)) {
+			if (committedSecrets.has(secret)) {
+				return yield* fail(`${name} key id ${kid} reuses a committed dev secret`)
 			}
 
-			if (Buffer.byteLength(pair.secret, 'utf8') < MIN_SECRET_BYTES) {
+			if (Buffer.byteLength(secret, 'utf8') < MIN_SECRET_BYTES) {
 				return yield* fail(
-					`${name} pair ${pair.keyId} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local`,
+					`${name} key id ${kid} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local`,
 				)
 			}
 
-			const owner = seen.get(pair.secret)
+			const owner = seen.get(secret)
 
 			if (owner !== undefined) {
 				return yield* fail(`${name} reuses a secret already set in ${owner}`)
 			}
 
-			seen.set(pair.secret, name)
+			seen.set(secret, name)
 		}
 	}
 })

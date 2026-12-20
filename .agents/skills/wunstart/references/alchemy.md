@@ -111,12 +111,21 @@ registry's `satisfies` types make a missing sender or env map a compile error.
 
 `assertDistinctTokenSecrets` runs only on deployed stages. It reads the four
 `*_SECRETS` names through `Config.Redacted` (a missing name is a ConfigError),
-parses `id:secret` pairs, and rejects a pair committed to `.env.development`
-(including `access:access`, `foo:bar`, and `key-id:random-secret`), a pair
-shared across sets, a set equal to the committed value, and a secret shorter
-than 32 bytes. `bun run generate-secrets --out .env.production.local` emits
-`randomBytes(32)` values per purpose; dev is exempt because `.env.development`
-intentionally shares pairs.
+parses each versioned JSON key ring (`current` plus a `previous` array, using
+the parser mirrored from `src/lib/token-secrets.ts` in
+`tools/helpers/token-secrets.ts`), and rejects a ring equal to the committed
+`.env.development` value, any entry whose secret is committed there (including
+the dummy `key-id`/`random-secret`, `foo`/`bar`, and purpose entries), a secret
+shared across entries or rings, and a secret shorter than 32 bytes. Keys have
+no runtime expiry. `bun run generate-secrets --out .env.production.local` emits
+four fresh `randomBytes(32)` key rings (mode 600, gitignored, values never
+printed); `--rotate` moves each current into `previous` and adds a fresh
+current, and `--retire <kid>` removes a matching `previous` key id from each
+ring that carries it after its tokens have expired. The pure
+parse/serialize/rotate/retire helpers live in
+`tools/helpers/token-secrets.ts`; file writing stays in
+`tools/pkg-scripts/generate-secrets.ts`. Dev is exempt because `.env.development`
+intentionally shares dummy key rings.
 
 ## Website and guards
 

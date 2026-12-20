@@ -1,14 +1,14 @@
 import {Config, ConfigProvider, Context, Effect, Layer, Redacted} from 'effect'
 
-import {parseTokenSecrets} from '#/lib/token-secrets.ts'
+import {parseTokenSecretRing, tokenSecretEntries} from '#/lib/token-secrets.ts'
 
 type ParsedSecrets = {
 	readonly secretsEntries: [keyId: string, secret: Redacted.Redacted][]
 	readonly secretsMap: Map<string, Redacted.Redacted>
 }
 
-function parseSecrets(secretPairsList: string) {
-	const parsed = parseTokenSecrets(secretPairsList)
+function parseSecrets(secretRingJson: string) {
+	const parsed = parseTokenSecretRing(secretRingJson)
 
 	if (!parsed.ok)
 		/** Misconfigured secrets should prevent the app from starting */
@@ -19,10 +19,10 @@ function parseSecrets(secretPairsList: string) {
 	const secretsEntries: [string, Redacted.Redacted][] = []
 	const secretsMap = new Map<string, Redacted.Redacted>()
 
-	for (const {keyId, secret} of parsed.pairs) {
+	for (const {kid, secret} of tokenSecretEntries(parsed.ring)) {
 		const redacted = Redacted.make(secret)
-		secretsEntries.push([keyId, redacted])
-		secretsMap.set(keyId, redacted)
+		secretsEntries.push([kid, redacted])
+		secretsMap.set(kid, redacted)
 	}
 
 	return Effect.succeed({secretsEntries, secretsMap})

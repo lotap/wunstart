@@ -97,14 +97,16 @@ export function RuntimePanel() {
 				</dl>
 
 				<Prose>
-					The four token secret sets are required in development:{' '}
+					The four token secret rings are required in development:{' '}
 					<InlineCode>ACCESS_TOKEN_SECRETS</InlineCode>, <InlineCode>ANON_TOKEN_SECRETS</InlineCode>
 					, <InlineCode>REFRESH_TOKEN_SECRETS</InlineCode>, and{' '}
-					<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode>. Provision the same four variables in
+					<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode>. Each binding is a versioned JSON key
+					ring whose <InlineCode>current</InlineCode> signs new tokens and whose{' '}
+					<InlineCode>previous</InlineCode> entries verify. Provision the same four variables in
 					production by exporting them in the deploy shell through{' '}
-					<InlineCode>bun run alchemy</InlineCode>, using distinct values per token purpose,
+					<InlineCode>bun run alchemy</InlineCode>, using distinct rings per token purpose,
 					environment, and database (<PanelLink panel="auth">Auth</PanelLink> owns the rule).
-					Operator key ids are unique within a set and capped by their serialized JWT{' '}
+					Operator key ids are unique within a ring and capped by their serialized JWT{' '}
 					<InlineCode>kid</InlineCode> header bytes at{' '}
 					<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> because the unencrypted header travels in
 					every cookie; <InlineCode>bun run check:cookies</InlineCode> exercises that maximum.

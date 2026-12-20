@@ -10,7 +10,7 @@ import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {ANON_METADATA_COOKIE_CAPS, generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
-import {MAX_TOKEN_KEY_ID_BYTES} from '#/lib/token-secrets.ts'
+import {MAX_TOKEN_KEY_ID_BYTES, TOKEN_SECRETS_VERSION} from '#/lib/token-secrets.ts'
 
 /**
  * Cookie-budget gate for the access, refresh, and Anon cookies.
@@ -84,7 +84,11 @@ const MAX_ANON_METADATA = {
 	regions: fillAnonMetadataCap('regions'),
 } satisfies Record<keyof typeof ANON_METADATA_COOKIE_CAPS, string[]>
 
-const TEST_SECRETS = `${TEST_KEY_ID}:test-secret`
+const TEST_SECRETS = JSON.stringify({
+	version: TOKEN_SECRETS_VERSION,
+	current: {kid: TEST_KEY_ID, secret: 'test-secret'},
+	previous: [],
+})
 
 const configLayer = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
