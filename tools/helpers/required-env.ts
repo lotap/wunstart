@@ -28,12 +28,13 @@ const REQUIRED_ENV_KEYS: Array<string> = [
  * Mirrors `MAX_TOKEN_KEY_ID_BYTES` in `src/lib/token-secrets.ts`; tools cannot
  * import from `src/`.
  */
-const MAX_TOKEN_KEY_ID_BYTES = 128
+export const MAX_TOKEN_KEY_ID_BYTES = 128
 
 const textEncoder = new TextEncoder()
 
 /** Mirrors `serializedKeyIdBytes` in `src/lib/token-secrets.ts`. */
-const serializedKeyIdBytes = (keyId: string) => textEncoder.encode(JSON.stringify(keyId)).length - 2
+export const serializedKeyIdBytes = (keyId: string) =>
+	textEncoder.encode(JSON.stringify(keyId)).length - 2
 
 type EnvIssue = {
 	key: string

@@ -1,4 +1,4 @@
-// Production token secret sets: one fresh `kid:secret` per purpose. Writes a
+// Production token secret sets: one fresh `id:secret` per purpose. Writes a
 // gitignored file with mode 600 and prints the path plus follow-up commands;
 // never prints secret values. Format and rotation rules:
 // .agents/skills/wunshot/references/auth.md § Token secrets.
@@ -11,6 +11,7 @@ import process from 'node:process'
 import {parseArgs} from 'node:util'
 
 import {fail} from '../helpers/output.ts'
+import {MAX_TOKEN_KEY_ID_BYTES, serializedKeyIdBytes} from '../helpers/required-env.ts'
 
 const SECRET_NAMES = [
 	'ACCESS_TOKEN_SECRETS',
@@ -35,10 +36,19 @@ if (out === undefined || out === '') {
 	fail('--out is required', 'pass a gitignored path, e.g. --out .env.production.local')
 }
 
-// The auth layer splits each pair on ':' and the set on ',', so a kid cannot
-// contain either. Keep it readable: print a new kid only for a rotation.
+// The auth layer splits each pair on ':' and the set on ',', so a key id cannot
+// contain either. Keep it readable: print a new key id only for a rotation.
 if (kid === '' || /[,:\s]/.test(kid)) {
 	fail('--kid must be non-empty and contain no comma, colon, or whitespace', 'pass e.g. --kid v2')
+}
+
+const keyIdBytes = serializedKeyIdBytes(kid)
+
+if (keyIdBytes > MAX_TOKEN_KEY_ID_BYTES) {
+	fail(
+		`--kid serializes to ${keyIdBytes} bytes in the JWT header; the maximum is ${MAX_TOKEN_KEY_ID_BYTES}`,
+		'pass a shorter key id, e.g. --kid v2',
+	)
 }
 
 const path = resolve(out)
