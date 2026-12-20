@@ -143,6 +143,12 @@ export function EmailPanel() {
 					defaults are in <InlineCode>src/email/transports/registry.ts</InlineCode>; bindings are in{' '}
 					<InlineCode>src/infra/email.ts</InlineCode>.
 				</Prose>
+				<Prose>
+					To add a provider, edit four places: the transport module, its registry entry, the{' '}
+					<InlineCode>senders</InlineCode> map in <InlineCode>src/email/layer.ts</InlineCode>, and{' '}
+					<InlineCode>providerEnv</InlineCode> in <InlineCode>src/infra/email.ts</InlineCode>. Then
+					select it in a slot and set its declared secret.
+				</Prose>
 			</PanelSection>
 
 			<PanelReferences
@@ -150,8 +156,8 @@ export function EmailPanel() {
 					{label: 'React Email documentation', href: 'https://react.email/docs'},
 					{label: 'React Email CLI', href: 'https://react.email/docs/cli'},
 					{
-						label: 'Cloudflare Email Workers',
-						href: 'https://developers.cloudflare.com/workers/runtime-apis/bindings/send-email/',
+						label: 'Cloudflare Email Service',
+						href: 'https://developers.cloudflare.com/email-service/',
 					},
 					{
 						label: 'Brevo transactional email',
