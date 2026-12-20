@@ -775,9 +775,9 @@ export function AuthPanel() {
 						<InlineCode>anon</InlineCode> are httpOnly, SameSite=Lax, path{' '}
 						<InlineCode>/</InlineCode>, and secure in production. Production defaults to{' '}
 						<InlineCode>__Host-Http-</InlineCode> with no <InlineCode>Domain</InlineCode>{' '}
-						(host-only; <InlineCode>VITE_COOKIE_DOMAIN</InlineCode> opts into{' '}
-						<InlineCode>__Http-</InlineCode> with that domain); dev uses plain names plus the branch
-						suffix. Issuing auth cookies deletes the Anon cookie.
+						(host-only; a production build rejects <InlineCode>VITE_COOKIE_DOMAIN</InlineCode> until
+						the access JWE binds the session); dev uses plain names plus the branch suffix. Issuing
+						auth cookies deletes the Anon cookie.
 					</PanelRow>
 					<PanelRow label="rollout">
 						Changing a token type’s derivation invalidates every token of that type minted before

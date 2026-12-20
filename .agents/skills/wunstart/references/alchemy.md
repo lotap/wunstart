@@ -111,7 +111,7 @@ registry's `satisfies` types make a missing sender or env map a compile error.
 
 `assertDistinctTokenSecrets` runs only on deployed stages. It reads the four
 `*_SECRETS` names through `Config.Redacted` (a missing name is a ConfigError),
-parses `kid:secret` pairs, and rejects a pair committed to `.env.development`
+parses `id:secret` pairs, and rejects a pair committed to `.env.development`
 (including `access:access`, `foo:bar`, and `key-id:random-secret`), a pair
 shared across sets, a set equal to the committed value, and a secret shorter
 than 32 bytes. `bun run generate-secrets --out .env.production.local` emits

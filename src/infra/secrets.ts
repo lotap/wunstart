@@ -82,7 +82,7 @@ const readCommittedDevEnv = (): Map<string, string> => {
 
 /**
  * Deployed stages only: reject a missing, weak, committed-dev, or shared
- * `kid:secret` pair. Whole-string comparison is insufficient — two sets can
+ * `id:secret` pair. Whole-string comparison is insufficient — two sets can
  * differ as strings while sharing a pair — so each pair is checked by value.
  */
 export const assertDistinctTokenSecrets = Effect.gen(function* () {
