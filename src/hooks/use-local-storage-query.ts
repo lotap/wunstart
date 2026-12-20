@@ -1,4 +1,10 @@
-import {queryOptions, useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
+import {
+	queryOptions,
+	useMutation,
+	useQuery,
+	useQueryClient,
+	type QueryClient,
+} from '@tanstack/react-query'
 import {DateTime, Result, Schema} from 'effect'
 import type {ConstraintDecoder} from 'effect/Schema'
 import {useEffect} from 'react'
@@ -52,6 +58,29 @@ const getLocalStorageItem = <T extends ConstraintDecoder<unknown>>({
 	return null
 }
 
+/** Cache key for a localStorage-backed query; clears and the hook share it so they cannot drift. */
+const localStorageQueryKey = (key: string) => ['localStorage', key] as const
+
+/**
+ * Removes a localStorage-backed query from storage and the query cache.
+ *
+ * Removing the key fires the `storage` event, so other tabs re-read it through
+ * {@link useLocalStorageQuery}; this tab drops the cached entry because that
+ * query never goes stale. Storage can be unavailable, so the cached entry still
+ * clears when the remove throws.
+ */
+export function clearLocalStorageQuery(queryClient: QueryClient, key: string) {
+	if (typeof window !== 'undefined') {
+		try {
+			window.localStorage.removeItem(key)
+		} catch {
+			/** Storage can be unavailable; the cached entry still clears. */
+		}
+	}
+
+	queryClient.removeQueries({queryKey: localStorageQueryKey(key)})
+}
+
 export function useLocalStorageQuery<T extends ConstraintDecoder<unknown>>({
 	key,
 	schema,
@@ -59,7 +88,7 @@ export function useLocalStorageQuery<T extends ConstraintDecoder<unknown>>({
 	const queryClient = useQueryClient()
 
 	const localStorageQueryOptions = queryOptions({
-		queryKey: ['localStorage', key],
+		queryKey: localStorageQueryKey(key),
 		queryFn: () => getLocalStorageItem({key, schema}),
 		staleTime: Infinity,
 		gcTime: 24 * 60 * 60 * 1000, // 24 hrs in ms
@@ -91,14 +120,7 @@ export function useLocalStorageQuery<T extends ConstraintDecoder<unknown>>({
 		onSettled: () => queryClient.invalidateQueries({queryKey: localStorageQueryOptions.queryKey}),
 	})
 
-	const remove = () => {
-		localStorage.removeItem(key)
-		/**
-		 * Drop the cached entry so staleTime: Infinity never serves removed
-		 * state on the next mount
-		 */
-		queryClient.removeQueries({queryKey: localStorageQueryOptions.queryKey})
-	}
+	const remove = () => clearLocalStorageQuery(queryClient, key)
 
 	useEffect(() => {
 		const handleStorage = (e: StorageEvent) => {

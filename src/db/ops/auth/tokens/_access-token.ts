@@ -17,6 +17,8 @@ const enc = 'A256GCM'
 const AccessTokenPayload = Schema.Struct({
 	exp: DateTimeUtcFromSeconds,
 	userId: UUID,
+	/** The session this access token was minted for; must match the refresh JWS */
+	sessionId: UUID,
 	sudoExpiresAt: Schema.optional(Schema.DateTimeUtcFromString),
 })
 
@@ -27,10 +29,11 @@ const AccessTokenPayload = Schema.Struct({
  */
 export const generateAccessToken = Effect.fn('generateAccessToken')(function* ({
 	userId,
+	sessionId,
 	sudoExpiresAt,
 }: Omit<(typeof AccessTokenPayload)['Type'], 'exp'>) {
 	const {secretsEntries} = yield* AccessTokenSecretsConfig
-	const {kid, salt, key} = yield* generateSaltedKey(secretsEntries, 'access')
+	const {keyId, salt, key} = yield* generateSaltedKey(secretsEntries, 'access')
 
 	const now = yield* DateTime.now
 	const exp = DateTime.add(now, {milliseconds: ACCESS_TOKEN_EXPIRATION_MILLISECONDS})
@@ -39,9 +42,10 @@ export const generateAccessToken = Effect.fn('generateAccessToken')(function* ({
 		try: () =>
 			new EncryptJWT({
 				userId,
+				sessionId,
 				sudoExpiresAt: sudoExpiresAt ? DateTime.formatIso(sudoExpiresAt) : undefined,
 			})
-				.setProtectedHeader({alg, enc, kid, s: salt})
+				.setProtectedHeader({alg, enc, kid: keyId, s: salt})
 				.setExpirationTime(DateTime.toDate(exp))
 				.encrypt(key, {crit: {kid: true, s: true}}),
 		catch: (cause) => new JwtHandlerError({operation: 'encrypt', cause}),
@@ -59,6 +63,9 @@ export const extractAccessTokenPayload = Effect.fn('extractAccessTokenPayload')(
 	const {payload} = yield* Effect.tryPromise({
 		try: () =>
 			jwtDecrypt(token, getKeyFromSecretsMap(secretsMap, 'access'), {
+				// One contract with the mint: `alg` is `dir` and `enc` is `A256GCM`.
+				// Decrypt must accept only those, so a forged header cannot pick another.
+				keyManagementAlgorithms: ['dir'],
 				contentEncryptionAlgorithms: [enc],
 			}),
 		catch: (cause) => new JwtHandlerError({operation: 'decrypt', cause}),

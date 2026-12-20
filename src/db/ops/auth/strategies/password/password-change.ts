@@ -1,24 +1,26 @@
-import {DateTime, Effect, Schema} from 'effect'
+import {Effect, type DateTime} from 'effect'
 
-import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
-import * as sessionsCascades from '#/db/models/sessions/cascades.ts'
+import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
+import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
-import {GENERIC_AUTH_FAILURE_MESSAGE, VERIFICATION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
-import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
-import {generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
+import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {reissueSession} from '#/db/ops/auth/sessions/_reissue-session.ts'
+import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
-import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
 import {renderPasswordChangeConfirmation} from '#/email/templates/password-change-confirmation.tsx'
 import {PasswordChangeCredentials} from '#/isomorphic/validations/auth.ts'
 
 const _passwordChange = Effect.fn('passwordChange')(function* ({
-	input: {password, signOutAllSessions},
+	input: {password, signOutOtherSessions},
 	ipAddress,
 	userAgent,
 	country,
@@ -40,71 +42,96 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 	sudoExpiresAt?: DateTime.Utc
 	refreshToken: string
 }) {
-	/** Ensure the refresh-token session is still live, not just the access token */
-	yield* verifyLiveSession({refreshToken, userId})
-
-	/** Ensure sudo privileges have not expired */
-	if (!sudoExpiresAt || DateTime.isPastUnsafe(sudoExpiresAt)) {
-		return yield* opsFailure({
-			failureCause: 'STALE_VERIFICATION',
-			userId,
-			message: VERIFICATION_EXPIRED_MESSAGE,
-		})
-	}
-
-	/** Before processing, check if the ip address or user should be ratelimited */
-	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
-		ipAddress,
-		userId,
-	})
-
 	/**
-	 * If active bans or excessive activities are found for the ip address
-	 * log the activity as a rate limit failure and return a generic error
+	 * Capture the generation before checking that the session is live. A sign-out
+	 * before the check fails it; a sign-out after changes the generation and fails
+	 * the transaction. Reading later would let a just-revoked session look valid.
 	 */
-	if (currentBansAndExcessiveActivities.length)
-		return yield* rateLimitFailure({message: GENERIC_AUTH_FAILURE_MESSAGE, userId})
+	const [entryIdentity] = yield* usersQueries.selectAuthGeneration({id: userId})
+
+	yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
+
+	if (!entryIdentity)
+		return yield* opsFailure({
+			failureCause: 'USER_NOT_FOUND',
+			meta: {userId},
+			rateAllowance: 4,
+			message: GENERIC_AUTH_FAILURE_MESSAGE,
+		})
 
 	return yield* Effect.gen(function* () {
 		const passwordHash = yield* hashTarget(password)
+		const sessionNonce = signOutOtherSessions ? yield* generateNonce() : null
 
-		const [rowData] = yield* usersQueries.updatePasswordHash({id: userId, passwordHash})
-
-		if (!rowData)
-			return yield* opsFailure({
-				failureCause: 'PASSWORD_HASH_UPDATE_FAILED',
-				rateAllowance: 6,
-				message: GENERIC_AUTH_FAILURE_MESSAGE,
-			})
+		const db = yield* DB
 
 		/**
-		 * When requested, archive every active session for this user, including
-		 * the one that made this request, so an attacker holding any of them
-		 * loses access. Mirrors `signOutAll`: a concurrent sign-out may have
-		 * already archived some (or all) rows, so a count mismatch is retried
-		 * before treating the remainder as a no-op
+		 * Update the hash, bump the auth generation, archive every outstanding
+		 * email passcode, and, unless `signOutOtherSessions` is false, archive every
+		 * session and reissue this device in one transaction. The bump rejects a
+		 * sign-in that verified the old password before this commit; the session
+		 * archive removes every session that already existed; the passcode archive
+		 * makes a code minted before the change unredeemable. A concurrent archive
+		 * can make a delete remove fewer rows than its select found;
+		 * `retryTransientOrArchiveRace` retries that mismatch in a fresh transaction
+		 * instead of committing a duplicate
 		 */
-		if (signOutAllSessions)
-			yield* sessionsCascades.archiveByUser({userId}).pipe(
-				Effect.retry({
-					times: 3,
-					while: (error) => Schema.is(ArchiveCountMismatchError)(error),
-				}),
-				Effect.catchTags({
-					ArchiveNotFoundError: () => Effect.void,
-					ArchiveCountMismatchError: () => Effect.void,
-				}),
-			)
+		const {updatedUser, reissued} = yield* retryTransientOrArchiveRace(
+			db.transaction((tx) =>
+				Effect.gen(function* () {
+					/** A revocation or identity change that committed after the read wins */
+					yield* assertAuthGeneration({
+						userId,
+						expectedAuthGeneration: entryIdentity.authGeneration,
+						tx,
+					})
 
-		const anonToken = signOutAllSessions
-			? yield* generateAnonToken({
-					ipAddresses: [ipAddress],
-					userAgents: [userAgent],
-					countries: [country],
-					cities: city ? [city] : [],
-					regions: region ? [region] : [],
-				})
-			: undefined
+					const [updated] = yield* usersQueries.updatePasswordHash({id: userId, passwordHash}, tx)
+
+					if (!updated)
+						return yield* opsFailure({
+							failureCause: 'PASSWORD_HASH_UPDATE_FAILED',
+							rateAllowance: 6,
+							message: GENERIC_AUTH_FAILURE_MESSAGE,
+						})
+
+					const [generation] = yield* usersQueries.incrementAuthGeneration({id: userId}, tx)
+
+					if (!generation)
+						return yield* Effect.die(new Error('Problem incrementing auth generation'))
+
+					/** Every outstanding code dies with the password, whether or not sessions do */
+					yield* retireUserPasscodes({userId, emails: [updated.email]}, {tx})
+
+					const replacement = sessionNonce
+						? yield* reissueSession(
+								{
+									userId,
+									expectedAuthGeneration: generation.authGeneration,
+									ipAddress,
+									userAgent,
+									country,
+									city,
+									region,
+									...sessionNonce,
+								},
+								tx,
+							)
+						: null
+
+					return {updatedUser: updated, reissued: replacement}
+				}),
+			),
+		).pipe(
+			Effect.catchTag('AuthGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'AUTH_GENERATION_CHANGED',
+					userId,
+					rateAllowance: Infinity,
+					message: GENERIC_AUTH_FAILURE_MESSAGE,
+				}),
+			),
+		)
 
 		/**
 		 * Send a confirmation email as a side-effect
@@ -119,7 +146,7 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 					renderPasswordChangeConfirmation({
 						appUrl,
 						ipAddress,
-						occurredAt: rowData.updatedAt,
+						occurredAt: updatedUser.updatedAt,
 						country,
 						city,
 						region,
@@ -132,20 +159,19 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 					}),
 			})
 
-			yield* send({to: rowData.email, subject, html, text})
+			yield* send({to: updatedUser.email, subject, html, text})
 		}).pipe(
 			Effect.ignore({log: true, message: 'Failed to dispatch the password change confirmation'}),
 		)
 
-		/**
-		 * The anon token lets the server fn fall back to an anonymous identity
-		 * after clearing the now-dead auth cookies. `undefined` keeps the op's
-		 * output shape uniform for callers when sessions were left untouched
-		 */
-		return {anonToken}
+		return {
+			reissued,
+			signOutOtherSessions,
+			logging: {meta: {signOutOtherSessions}},
+		}
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId)),
+		Effect.provide(HashingStub.layer(userHasherKey(userId))),
 	)
 })
 

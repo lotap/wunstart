@@ -29,7 +29,7 @@ function isTypeOnlyExport(node: ESTree.ExportNamedDeclaration): boolean {
  * Static layers (dbLayer, authLayer), error classes, signAnon, and `import type`
  * of the ops below are proven safe and stay static.
  */
-const REQUEST_BOUND_OPS = new Set(['refresh', 'verify-access', 'verify-anon'])
+const REQUEST_BOUND_OPS = new Set(['refresh', 'verify-access', 'verify-anon', '_pre-auth-hasher'])
 
 function isRequestBoundOp(source: string): boolean {
 	if (!source.includes('db/ops/')) return false

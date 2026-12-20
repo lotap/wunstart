@@ -16,7 +16,7 @@ const middlewareLayers = [
 			{
 				name: 'securityHeaders',
 				description:
-					'Runs first, so a request is redirected to HTTPS before anything validates or renders. Owns the document policy: CSP (nonce-based in a production build), X-Frame-Options, Cache-Control: no-store, and Vary: Cookie; adds HSTS to HTTPS responses. The nonce reaches the router through the Start context. Server functions keep their own no-store default.',
+					'Runs first and redirects a deployed, non-loopback HTTP request to HTTPS (308) before anything validates or renders. It reads the request URL scheme and ignores X-Forwarded-Proto because Workers is the runtime. Loopback hosts — localhost, *.localhost, trailing-dot aliases, 127.0.0.0/8, 0.0.0.0, [::1], and IPv4-mapped IPv6 loopback — skip the redirect, HSTS, and CSP upgrade. Owns X-Content-Type-Options: nosniff on every response Start handles, and for documents the policy: CSP (nonce-based in a production build; upgrade-insecure-requests only on a deployed non-loopback response), X-Frame-Options, Cache-Control: no-store, and Vary: Cookie; adds HSTS only to HTTPS deployed responses. The nonce reaches the router through the Start context. Server functions keep their own no-store default.',
 			},
 			{
 				name: 'csrfMiddleware',
@@ -41,17 +41,12 @@ const middlewareLayers = [
 			{
 				name: 'createRateLimit(150)',
 				description:
-					'In-memory per-network limit. The global limiter is installed in src/start.ts; the auth, refresh, and sign-out lanes and their scoring are in Rate limits & bans.',
+					'In-memory per-network limit. The global limiter is installed in src/start.ts; the auth, refresh, and sign-out lanes use their own keys and scoring, and Rate limits & bans owns that map.',
 			},
 			{
 				name: 'verifyAnon',
 				description:
-					'Runs verifyAuth, verifies the Anon token, or issues a fresh Anon. Auth and Anon status live on the context.',
-			},
-			{
-				name: 'rejectDegradedAuth',
-				description:
-					'Returns 503 before the handler runs when identity verification degraded. Handlers never see the degraded state.',
+					'Runs verifyAuth, verifies the Anon token and renews it while active, or issues a fresh Anon. Auth and Anon identity live on the context.',
 			},
 		],
 	},
@@ -65,31 +60,40 @@ const identityOutcomes = [
 	},
 	{
 		situation: 'Access token missing or invalid, refresh valid',
-		outcome: 'The refresh path rotates the session nonce and both token cookies.',
+		outcome:
+			'The refresh path rotates the session nonce and both token cookies for the current generation; a one-generation-behind token replays through the grace slot without rotating.',
 	},
 	{
 		situation: 'No auth tokens',
 		outcome:
-			'The Anon token is verified, or a fresh Anon is issued (setAnonCookie in src/middleware/_set-anon-cookie.ts); the Auth panel owns the lifetime.',
+			'The Anon token is verified and renewed while active, or a fresh Anon is issued (setAnonCookie in src/middleware/_set-anon-cookie.ts); the Auth panel owns the lifetime.',
 	},
 	{
 		situation: 'AuthTokenError',
 		outcome:
-			'The token is definitively invalid. Auth cookies are cleared and the request continues as an Anon.',
+			'A definitive refresh-token failure clears both auth cookies and continues as an Anon; an invalid access token alone falls through to refresh first. Token verdicts and weights live in Rate limits & bans.',
 		mono: true,
 	},
 	{
-		situation: 'RateLimitError',
-		outcome: 'Cookies are kept. The request continues as an Anon.',
+		situation: 'DeadSessionError',
+		outcome:
+			'Both cookies are present, the access token is valid, and its refresh pair is unusable or names a different session. Both cookies are cleared with no refresh fallback, and the request continues as an Anon.',
+		mono: true,
+	},
+	{
+		situation: 'KnownServerError',
+		outcome:
+			'Direct op control failures, such as a ban refusal or auth attempt allowance 429, propagate untouched without clearing cookies. verifyAuth and verifyAnon rethrow KnownServerError first; the request does not fall through to an Anon. Refresh checks IP scope only: a USER ban never refuses refresh or auth, and an IP refusal keeps the cookies.',
 		mono: true,
 	},
 	{
 		situation: 'Anything else',
-		outcome: 'The context is degraded. rejectDegradedAuth returns 503 before the handler runs.',
+		outcome:
+			'Initial verification or fresh Anon signing throws 503 and no server function runs; a failed best-effort Anon renewal keeps the current verified token.',
 	},
 ] satisfies Array<{situation: string; outcome: string; mono?: boolean}>
 
-/** Guards read the verified context; they never re-verify tokens. */
+/** Guards read the verified context and never re-verify tokens. */
 const guards = [
 	{
 		name: 'requireAuth',
@@ -163,7 +167,7 @@ export function MiddlewarePanel() {
 			<PanelSection id="identity-outcomes" title="Identity outcomes">
 				<Prose>
 					An outage never looks like an invalid token. That distinction decides whether cookies are
-					cleared, kept, or the request is rejected.
+					cleared, left unchanged, or the request is rejected with 503.
 				</Prose>
 				<PanelList>
 					{identityOutcomes.map((item) => (
@@ -181,8 +185,16 @@ export function MiddlewarePanel() {
 
 			<PanelSection id="middleware-guards" title="Guards">
 				<Prose>
-					Guards read the already-verified context. They do not re-verify tokens or handle the
-					degraded state.
+					Every server function picks a preconfigured builder from{' '}
+					<InlineCode>src/server-fns/_create-server-fn.ts</InlineCode>, which bakes in one of these
+					guards: <InlineCode>createAuthenticatedServerFn</InlineCode>,{' '}
+					<InlineCode>createAnonServerFn</InlineCode>, or{' '}
+					<InlineCode>createAnonRegisteredServerFn</InlineCode>. The lone guardless exception is{' '}
+					<InlineCode>handleVerifyAuth</InlineCode>, the session probe that must accept signed-in
+					and Anon callers; it calls <InlineCode>createServerFn</InlineCode> directly under an
+					inline <InlineCode>wunstart/server-fn-builders</InlineCode> disable with its reason. A
+					public flow that only serves Anons still uses an anon builder. Guards read the
+					already-verified context; they do not re-verify tokens.
 				</Prose>
 				<PanelList>
 					{guards.map((guard) => (
@@ -250,10 +262,12 @@ export function MiddlewarePanel() {
 				<Prose>
 					An Anon is a signed JWS in the <InlineCode>anon</InlineCode> cookie carrying{' '}
 					<InlineCode>id</InlineCode>, <InlineCode>createdAt</InlineCode>,{' '}
-					<InlineCode>iat</InlineCode>, <InlineCode>ipAddresses</InlineCode>, and{' '}
-					<InlineCode>registered</InlineCode>. It stays stateless until the first meaningful action,
-					then the server materializes an <InlineCode>anons</InlineCode> row and flips{' '}
-					<InlineCode>registered</InlineCode>.
+					<InlineCode>iat</InlineCode>, <InlineCode>exp</InlineCode>,{' '}
+					<InlineCode>ipAddresses</InlineCode>, <InlineCode>userAgents</InlineCode>,{' '}
+					<InlineCode>countries</InlineCode>, <InlineCode>cities</InlineCode>,{' '}
+					<InlineCode>regions</InlineCode>, and <InlineCode>registered</InlineCode>. It stays
+					stateless until the first passcode request materializes an <InlineCode>anons</InlineCode>{' '}
+					row and flips <InlineCode>registered</InlineCode>.
 				</Prose>
 				<Prose>
 					<InlineCode>createdAt</InlineCode> is the identity birth and survives;{' '}

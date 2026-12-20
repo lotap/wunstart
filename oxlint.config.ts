@@ -80,9 +80,12 @@ const config = defineConfig({
 		'wunshot/no-zod-valibot': 'error',
 		'wunshot/no-failed-credential-in-denial': 'error',
 		'wunshot/no-catch-archive-count-mismatch-in-tx': 'error',
+		'wunshot/no-consts-imports': 'error',
+		'wunshot/no-raw-sql-outside-helper': 'error',
 		'wunstart/no-static-workers-import-in-middleware': 'error',
 		'wunstart/no-single-session-revoke': 'error',
 		'wunstart/email-layer-allowlist': 'error',
+		'wunstart/server-fn-builders': 'error',
 	},
 	overrides: [
 		/// REACT ///
@@ -215,6 +218,14 @@ const config = defineConfig({
 			files: ['src/lib/static-images.ts'],
 			globals: {
 				URLSearchParams: 'readonly',
+			},
+		},
+
+		/// TOKEN SECRETS ///
+		{
+			files: ['src/lib/token-secrets.ts'],
+			globals: {
+				TextEncoder: 'readonly',
 			},
 		},
 	],

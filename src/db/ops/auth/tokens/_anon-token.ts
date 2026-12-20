@@ -16,6 +16,7 @@ import {
 	DateTimeUtcFromSeconds,
 	UUID,
 } from '#/db/helpers/validators.ts'
+import {ANON_COOKIE_WEEKS} from '#/db/ops/auth/anons/consts.ts'
 
 import {AnonTokenSecretsConfig} from '../_auth-layer.ts'
 import {generateSaltedKey, getKeyFromSecretsMap, JwtHandlerError} from './_jwt-utils.ts'
@@ -71,10 +72,11 @@ export const generateAnonToken = Effect.fn('generateAnonToken')(function* ({
 	regions = [],
 	registered = false,
 }: Partial<AnonTokenPayloadCustomClaims> = {}) {
-	const issuedAt = createdAt ?? (yield* DateTime.now)
+	const now = yield* DateTime.now
+	const issuedAt = createdAt ?? now
 
 	const {secretsEntries} = yield* AnonTokenSecretsConfig
-	const {kid, salt, key} = yield* generateSaltedKey(secretsEntries, 'anon')
+	const {keyId, salt, key} = yield* generateSaltedKey(secretsEntries, 'anon')
 
 	const payload = {
 		id,
@@ -90,8 +92,14 @@ export const generateAnonToken = Effect.fn('generateAnonToken')(function* ({
 	const token = yield* Effect.tryPromise({
 		try: () =>
 			new SignJWT({...payload, createdAt: DateTime.formatIso(issuedAt)})
-				.setProtectedHeader({alg, kid, s: salt})
+				.setProtectedHeader({alg, kid: keyId, s: salt})
 				.setIssuedAt()
+				/**
+				 * Expiry anchors to the signing time, not `createdAt`: a registered
+				 * Anon re-signs the identity and resets the cookie, so the token and
+				 * the browser slide together. `createdAt` stays the identity's birth.
+				 */
+				.setExpirationTime(DateTime.toDateUtc(DateTime.add(now, {weeks: ANON_COOKIE_WEEKS})))
 				.sign(key),
 		catch: (cause) => new JwtHandlerError({operation: 'sign', cause}),
 	})
@@ -106,7 +114,11 @@ export const extractAnonTokenPayload = Effect.fn('extractAnonTokenPayload')(func
 	const {secretsMap} = yield* AnonTokenSecretsConfig
 
 	const {payload} = yield* Effect.tryPromise({
-		try: () => jwtVerify(token, getKeyFromSecretsMap(secretsMap, 'anon'), {algorithms: [alg]}),
+		try: () =>
+			jwtVerify(token, getKeyFromSecretsMap(secretsMap, 'anon'), {
+				algorithms: [alg],
+				requiredClaims: ['exp'],
+			}),
 		catch: (cause) => new JwtHandlerError({operation: 'verify', cause}),
 	})
 

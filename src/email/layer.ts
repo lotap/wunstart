@@ -1,6 +1,6 @@
 import {Config, Effect, Layer, Schema, Schedule} from 'effect'
 
-import {EmailConfig, EmailSendError, EmailService} from './service.ts'
+import {EmailConfig, EmailSendError, EmailService, emailUrlViolation} from './service.ts'
 import type {EmailMessage} from './service.ts'
 import {BrevoEmail, brevoLayer} from './transports/brevo.ts'
 import {
@@ -98,22 +98,28 @@ const emailServiceLayer = (chain: readonly TransportName[]): EmailLayer =>
 					return EmailService.of({
 						from,
 						appUrl,
-						send: Effect.fn('EmailService.send')((message: EmailMessage) =>
-							tryProviders(chain, senders, [], message).pipe(
+						send: Effect.fn('EmailService.send')((message: EmailMessage) => {
+							const violation = emailUrlViolation(message.html, appUrl, 'email')
+
+							if (violation) return Effect.fail(violation)
+
+							return tryProviders(chain, senders, [], message).pipe(
 								/**
-								 * One whole-chain retry after a brief pause, and only when
-								 * every hop provably did not accept the message (config skips
-								 * or transient refusals aggregate to kind 'transient'). An
-								 * ambiguous or rejected outcome is never re-sent: without proof
-								 * of non-acceptance, a retry risks double delivery.
+								 * One whole-chain retry after a brief pause, and only when the
+								 * aggregate failure kind is `transient`: config skips and
+								 * transient refusals across the chain, with no ambiguous
+								 * acceptance. An all-config chain aggregates to `config` and
+								 * does not retry; an ambiguous or rejected outcome is never
+								 * re-sent because without proof of non-acceptance a retry risks
+								 * double delivery.
 								 */
 								Effect.retry({
 									times: 1,
 									schedule: Schedule.spaced('250 millis'),
 									while: (error) => error.kind === 'transient',
 								}),
-							),
-						),
+							)
+						}),
 					})
 				}),
 			),

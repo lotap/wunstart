@@ -17,6 +17,8 @@ import {activeTable} from './schemas.ts'
 
 const overrides = {
 	ipAddress: IpAddress,
+	/** Credential values are capped at 255 characters. */
+	failedCredential: Schema.optional(Schema.NullOr(Schema.String.check(Schema.isMaxLength(255)))),
 } satisfies RefinementsFor<typeof activeTable>
 
 const insertPrimitive = createInsertSchema(activeTable, overrides)

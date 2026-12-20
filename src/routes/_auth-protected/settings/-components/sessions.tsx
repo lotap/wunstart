@@ -1,7 +1,8 @@
-import {queryOptions, useQuery} from '@tanstack/react-query'
+import {useQuery} from '@tanstack/react-query'
 import {useServerFn} from '@tanstack/react-start'
 import type {ReactNode} from 'react'
 
+import {sessionsQueryOptions} from '#/components/auth/identity-cache.ts'
 import {ErrorBoundary} from '#/components/global/error-boundary.tsx'
 import {Button} from '#/components/ui/button.tsx'
 import {Spinner} from '#/components/ui/spinner.tsx'
@@ -63,21 +64,18 @@ function CurrentBox({children}: {children: ReactNode}) {
 function useSessionsQuery() {
 	const handleSessionsFn = useServerFn(handleSessionsAndClearDeadSession)
 
-	return useQuery(
-		queryOptions({
-			queryKey: ['sessions'],
-			queryFn: () => handleSessionsFn(),
-			/**
-			 * Locale-dependent display text is derived as query data (select),
-			 * not formatted during render
-			 */
-			select: (sessions) =>
-				sessions.map((session) => ({
-					...session,
-					createdAtString: session.createdAt.toLocaleString(),
-				})),
-		}),
-	)
+	return useQuery({
+		...sessionsQueryOptions({serverFn: handleSessionsFn}),
+		/**
+		 * Locale-dependent display text is derived as query data (select),
+		 * not formatted during render
+		 */
+		select: (sessions) =>
+			sessions.map((session) => ({
+				...session,
+				createdAtString: session.createdAt.toLocaleString(),
+			})),
+	})
 }
 
 type SessionsQuery = ReturnType<typeof useSessionsQuery>

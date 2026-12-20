@@ -4,10 +4,18 @@ import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
+import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
-import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {
+	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+	GENERIC_AUTH_FAILURE_MESSAGE,
+} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
@@ -32,24 +40,31 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 	refreshToken: string
 }) {
 	/**
+	 * Capture the generation before checking that the session is live. A sign-out
+	 * before the check fails it; a sign-out after changes the generation and fails
+	 * the transaction. Reading later would let a just-revoked session look valid.
+	 */
+	const [user] = yield* usersQueries.select({id: userId})
+
+	/**
 	 * Minting an access token is an identity-extending action: it must come from
 	 * a live refresh session, not just a still-valid access token. Without this,
 	 * a device evicted by `signOutAll` could renew its access token indefinitely
 	 * with an emailed passcode and never create a session row to revoke.
 	 */
-	yield* verifyLiveSession({refreshToken, userId})
+	/** The live refresh session is the only session this device may extend */
+	const session = yield* verifyLiveSession({refreshToken, userId})
 
-	/** Before processing, check if the ip address or user should be ratelimited */
+	/** Before processing, check the request network/abuse bans; USER bans never gate reverify. */
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
 		ipAddress,
-		userId,
 	})
 
 	if (currentBansAndExcessiveActivities.length)
-		return yield* rateLimitFailure({message: GENERIC_AUTH_FAILURE_MESSAGE, userId})
-
-	/** Find the user by id */
-	const [user] = yield* usersQueries.select({id: userId})
+		return yield* rateLimitFailure({
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
+			userId,
+		})
 
 	if (!user)
 		return yield* opsFailure({
@@ -60,40 +75,75 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 			message: GENERIC_AUTH_FAILURE_MESSAGE,
 		})
 
+	const {email: userEmail, authGeneration} = user
+
+	/** Bound account credential presentations before hashing; USER weight is never charged. */
+	const accountAttempt = yield* enforceAccountAuthAttemptAllowance({userId})
+
+	if (!accountAttempt.allowed)
+		return yield* authAttemptAllowanceFailure({
+			message: AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+			meta: {scope: 'ACCOUNT'},
+			userId,
+		})
+
 	/**
 	 * Verify the passcode outside any transaction. The attempt is reserved before the
 	 * hash, so a wrong code is already counted when the failure is raised; a verified
 	 * code proceeds to the authoritative transaction, which burns the row
 	 */
-	const verification = yield* verify({email: user.email, passcode, userId})
+	const verification = yield* verify({email: userEmail, passcode, userId, ipAddress})
 
 	const db = yield* DB
 
-	return yield* db.transaction((tx) =>
-		Effect.gen(function* () {
-			/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or reset got there first */
-			yield* burnPasscode({
-				verification,
-				userId,
-				email: user.email,
-				tx,
-			})
+	return yield* db
+		.transaction((tx) =>
+			Effect.gen(function* () {
+				/**
+				 * Re-check the generation under the user row lock before burning or
+				 * minting. A password change, email change, or sign-out-all that
+				 * committed during the passcode hash must not yield a sudo lease.
+				 */
+				yield* assertAuthGeneration({
+					userId,
+					expectedAuthGeneration: authGeneration,
+					tx,
+				})
 
-			const now = yield* DateTime.now
-			const sudoExpiresAt = DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW})
+				/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or rotation got there first */
+				yield* burnPasscode({
+					verification,
+					userId,
+					email: userEmail,
+					tx,
+				})
 
-			/** Generate a new access token with verifiedAt set to now */
-			const tokenData = yield* generateAccessToken({
-				userId,
-				sudoExpiresAt,
-			})
+				const now = yield* DateTime.now
+				const sudoExpiresAt = DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW})
 
-			return {...tokenData, sudoExpiresAt}
-		}).pipe(
-			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(HashingStub.layer(userId)),
-		),
-	)
+				/** Generate a new access token for the live session with verifiedAt set to now */
+				const tokenData = yield* generateAccessToken({
+					userId,
+					sessionId: session.id,
+					sudoExpiresAt,
+				})
+
+				return {...tokenData, sudoExpiresAt}
+			}).pipe(
+				// oxlint-disable-next-line effecttsgo/strict-effect-provide
+				Effect.provide(HashingStub.layer(userHasherKey(userId))),
+			),
+		)
+		.pipe(
+			Effect.catchTag('AuthGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'AUTH_GENERATION_CHANGED',
+					userId,
+					rateAllowance: Infinity,
+					message: GENERIC_AUTH_FAILURE_MESSAGE,
+				}),
+			),
+		)
 })
 
 export const emailReverify = createOpsFn({

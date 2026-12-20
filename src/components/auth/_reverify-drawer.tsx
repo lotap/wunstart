@@ -5,6 +5,7 @@ import {Schema} from 'effect'
 import {useEffect, useState, type Dispatch, type SetStateAction} from 'react'
 
 import {AsyncBoundary} from '#/components/global/async-boundary.tsx'
+import {PendingActionButton} from '#/components/global/pending-action-button.tsx'
 import {Button} from '#/components/ui/button.tsx'
 import {
 	Drawer,
@@ -31,6 +32,7 @@ import {useDeadSessionRecovery, usePasscodeRequestMutation} from './_hooks.ts'
 import {PasscodeForm} from './_passcode-form.tsx'
 import {passcodeRequestQueryOptions} from './_utils.ts'
 import {userProfileQueryOptions} from './identity-cache.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 /**
  * Reverification via email passcode.
@@ -76,9 +78,11 @@ function ReverifyEmailForm({email}: {email: string}) {
 					We’ll send a secret code to your registered email address:{' '}
 					<strong className="dark:font-semibold">{email}</strong> to verify your&nbsp;access.
 				</p>
-				<Button
+				<PendingActionButton
 					className="w-full"
-					disabled={passcodeRequestIsPending}
+					pending={passcodeRequestIsPending}
+					pendingNotice={SLOW_AUTH_REQUEST_NOTICE}
+					noticeClassName="text-center"
 					onClick={async () => {
 						try {
 							await mutatePasscodeRequest()
@@ -97,7 +101,7 @@ function ReverifyEmailForm({email}: {email: string}) {
 				>
 					Send it
 					{passcodeRequestIsPending && <Spinner data-icon="inline-end" />}
-				</Button>
+				</PendingActionButton>
 			</div>
 		)
 
@@ -177,7 +181,11 @@ function ConfirmPasswordForm() {
 
 							<form.OnSubmitErrors />
 
-							<form.SubmitButton label="Confirm" labelWhileSubmitting="Authenticating" />
+							<form.SubmitButton
+								label="Confirm"
+								labelWhileSubmitting="Authenticating"
+								submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
+							/>
 						</FieldGroup>
 					</FieldGroup>
 				</form>

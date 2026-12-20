@@ -2,6 +2,7 @@ import {DateTime, Effect} from 'effect'
 
 import type {Tx} from '#/db/helpers/types.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import type {NonceWithHash} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
 
@@ -11,7 +12,13 @@ import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
  * The nonce must be generated via `generateNonce` BEFORE opening the transaction.
  * Its hash runs on the AuthHasher Durable Object (~hundreds of ms), and holding a
  * database transaction open across that call both stalls the connection pool and
- * forces the hashing work to repeat on every transient-DB retry
+ * forces the hashing work to repeat on every transient-DB retry.
+ *
+ * Session creation locks the user row and re-checks `expectedAuthGeneration`
+ * against the committed value. That closes the race where a sign-in verifies a
+ * credential, a revocation commits, and the session insert lands afterwards: the
+ * insert either commits before the revocation (and the revocation archives it) or
+ * waits for the revocation’s row lock and fails here.
  */
 export const createSession = Effect.fn('createSession')(function* (
 	{
@@ -23,6 +30,7 @@ export const createSession = Effect.fn('createSession')(function* (
 		region,
 		nonce,
 		nonceHash,
+		expectedAuthGeneration,
 	}: {
 		userId: string
 		ipAddress: string
@@ -30,9 +38,12 @@ export const createSession = Effect.fn('createSession')(function* (
 		country: string
 		city: string | null
 		region: string | null
+		expectedAuthGeneration: number
 	} & NonceWithHash,
 	tx: Tx,
 ) {
+	yield* assertAuthGeneration({userId, expectedAuthGeneration, tx})
+
 	const [session] = yield* sessionsQueries.insert(
 		{
 			userId,

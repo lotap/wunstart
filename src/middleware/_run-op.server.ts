@@ -1,5 +1,5 @@
 import {createServerOnlyFn} from '@tanstack/react-start'
-import {Effect, Layer, Result, Schema} from 'effect'
+import {Effect, Layer, Schema} from 'effect'
 
 import {AuthAttemptAllowanceError} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
@@ -8,7 +8,6 @@ import {RateLimitError} from '#/db/ops/rate-limit-error.ts'
 
 import {clearAuthCookies} from './_set-auth-cookies.ts'
 import {throwKnownServerError} from './known-server-error.ts'
-import {allowPerWindow, addRateLimitEvent} from './rate-limit.ts'
 
 /**
  * Ops have different Effect signatures (differing success/error/context types), so a single
@@ -51,52 +50,32 @@ type RunArgs<L extends Layers, T extends Op<L>> = {
 	layers: L
 }
 
-const IpAddressParams = Schema.Struct({ipAddress: Schema.String})
-
-/**
- * Reads the caller-supplied ipAddress for the rate limiter. Ops require `ipAddress` in
- * their params, enforced by `createOpsFn`; system ops get `SYSTEM_OPS_IP` injected by
- * `createSystemOpsFn`. But `runOp` receives opaque `OpArgs<T>`, so validate rather than
- * cast. A missing `ipAddress` is a programming error, and surfacing it as a thrown error
- * is intentional.
- */
-function getOpIpAddress(data: {ipAddress?: unknown}): string | undefined {
-	const parsed = Schema.decodeUnknownResult(IpAddressParams)(data)
-
-	return Result.isSuccess(parsed) ? parsed.success.ipAddress : undefined
-}
-
 /**
  * Convenience function to reduce boilerplate in middleware & server fns
  *
  * - unwraps Effect result into plain value
- * - answers the two control failures: an `AuthAttemptAllowanceError` becomes a
- *   direct 429 with its message, and a ban-refusal `RateLimitError` is
- *   forwarded to the middleware rate-limiter (throws a 429)
+ * - answers the two control failures as direct 429s carrying their own
+ *   messages: `AuthAttemptAllowanceError` and a ban-refusal `RateLimitError`.
+ *   The in-memory limiter remains for the request lanes, not op refusals
  * - any other failure rejects the promise (throws), so callers handle their own
  *   error classification, e.g. the auth middlewares decide the request's
  *   identity state inline (see `verify-auth.ts` / `verify-anon.ts`)
  * - wraps entire op in createServerOnlyFn to prevent client-side leakage
  *
  * @returns The op's success value; or rejects with the op's failure, or
- *          throws a 429 for a rate-limit denial
+ *          throws a 429 carrying the control failure's message
  */
 export const runOp = createServerOnlyFn(
 	async <T extends Op<L>, const L extends Layers>(args: RunArgs<L, T>): Promise<OpResult<T>> => {
 		const {op, data, layers} = args
-		const ip = getOpIpAddress(data)
-
-		if (ip === undefined) throw new Error('runOp: op params must include a string ipAddress')
 
 		const effect = Effect.provide(op(data), layers).pipe(
 			Effect.tapError((cause) => {
-				if (Schema.is(AuthAttemptAllowanceError)(cause)) {
+				if (Schema.is(AuthAttemptAllowanceError)(cause) || Schema.is(RateLimitError)(cause)) {
 					return Effect.sync(() => throwKnownServerError(429, cause.message))
 				}
 
-				if (!Schema.is(RateLimitError)(cause)) return Effect.void
-
-				return Effect.sync(() => addRateLimitEvent({ipAddress: ip, weight: allowPerWindow(1)}))
+				return Effect.void
 			}),
 		)
 

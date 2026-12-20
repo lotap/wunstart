@@ -121,7 +121,7 @@ export const syncSubscription = createSystemOpsFn({fn: _syncSubscription, label:
 
 ## Cross-domain read: `subscriptions---users/`
 
-Alphabetical `---` dir, queries + validations only; namespace and join rules per `Naming` in `references/queries-validations.md`.
+Alphabetical `---` dir; a read-only join may hold queries + validations only, while a join model may also own schemas/join tables, shared enums, and cascades (`models/activities---bans/`). Namespace and join rules per `Naming` in `references/queries-validations.md`.
 
 ## Foreign-integration checklist
 

@@ -8,7 +8,8 @@ import {basename} from 'node:path'
  * loader and validator below (same functions in every flow).
  * Shapes mirror the runtime
  * consumers: `DATABASE_URL` per `src/db/index.ts`, `*_SECRETS` per
- * `src/db/ops/auth/_auth-layer.ts` (`id:secret` CSV pairs).
+ * `src/lib/token-secrets.ts` (`id:secret` CSV pairs, unique key ids at most
+ * `MAX_TOKEN_KEY_ID_BYTES` serialized header bytes).
  *
  * Dependency-free (node builtins only) so app-identity can use it before
  * `bun install`. Library in tools/helpers: imported by the setup phases
@@ -22,6 +23,17 @@ const REQUIRED_ENV_KEYS: Array<string> = [
 	'REFRESH_TOKEN_SECRETS',
 	'REFRESH_GRACE_TOKEN_SECRETS',
 ]
+
+/**
+ * Mirrors `MAX_TOKEN_KEY_ID_BYTES` in `src/lib/token-secrets.ts`; tools cannot
+ * import from `src/`.
+ */
+const MAX_TOKEN_KEY_ID_BYTES = 128
+
+const textEncoder = new TextEncoder()
+
+/** Mirrors `serializedKeyIdBytes` in `src/lib/token-secrets.ts`. */
+const serializedKeyIdBytes = (keyId: string) => textEncoder.encode(JSON.stringify(keyId)).length - 2
 
 type EnvIssue = {
 	key: string
@@ -156,28 +168,35 @@ function parseEnvFile(text: string): Map<string, string> {
 	return vars
 }
 
-/** Mirror of the auth layer: comma-separated `id:secret` pairs, both sides non-empty. */
-function isValidSecrets(value: string): boolean {
+/**
+ * Mirror of `parseTokenSecrets`: comma-separated `id:secret` pairs, exactly one
+ * colon, both sides trimmed and non-empty, unique key ids within the runtime
+ * serialized-header byte cap.
+ */
+function tokenSecretsProblem(value: string): string | null {
+	const existingKeyIds = new Set<string>()
+
 	for (const pair of value.split(',')) {
-		const colon: number = pair.indexOf(':')
+		const parts: Array<string> = pair.trim().split(':')
+		const keyId: string | undefined = parts[0]?.trim()
+		const secret: string | undefined = parts[1]?.trim()
 
-		if (colon <= 0) {
-			return false
+		if (parts.length !== 2 || !keyId || !secret) {
+			return 'must be comma-separated `id:secret` pairs'
 		}
 
-		// Exactly one colon: the consumer splits on ':' and keeps the
-		// first two segments, so a second colon would silently drop part
-		// of the secret instead of failing loudly here.
-		if (pair.indexOf(':', colon + 1) !== -1) {
-			return false
+		if (existingKeyIds.has(keyId)) {
+			return 'must use unique key ids within each set'
 		}
 
-		if (pair.slice(0, colon) === '' || pair.slice(colon + 1) === '') {
-			return false
+		if (serializedKeyIdBytes(keyId) > MAX_TOKEN_KEY_ID_BYTES) {
+			return `must use key ids of at most ${MAX_TOKEN_KEY_ID_BYTES} bytes in the JWT header`
 		}
+
+		existingKeyIds.add(keyId)
 	}
 
-	return true
+	return null
 }
 
 /** Parse one env file without overlaying anything. */
@@ -197,10 +216,10 @@ export type EffectiveEnv = {
  * Effective config: committed `.env.development` overlaid by gitignored
  * `.env.local` (file order mirrors the `--override` scripts: development
  * first, local second, last file winning; exported vars lose to files
- * there — except the VPS cron entries (`archive-old-activities`,
- * `purge-auth-attempts`), which keep the old chain so an exported
- * `DATABASE_URL` wins. This static parse never sees process.env, so branch-env passes
- * the overlay explicitly to its children — see `refreshChildEnv`.
+ * there — except the VPS cron scripts in `package.json`, whose `dotenv`
+ * invocation omits `--override` so an exported `DATABASE_URL` wins). This
+ * static parse never sees process.env, so branch-env passes the overlay
+ * explicitly to its children — see `refreshChildEnv`.
  * Per-worktree overrides (branch database, shifted ports) live in
  * `.env.local`, written by `bun run branch-env`.
  */
@@ -285,8 +304,12 @@ export function validateEnvVars(vars: Map<string, string>): Array<EnvIssue> {
 	]) {
 		const value: string | undefined = vars.get(key)
 
-		if (value !== undefined && value !== '' && !isValidSecrets(value)) {
-			issues.push({key, problem: 'must be comma-separated `id:secret` pairs'})
+		if (value !== undefined && value !== '') {
+			const problem: string | null = tokenSecretsProblem(value)
+
+			if (problem !== null) {
+				issues.push({key, problem})
+			}
 		}
 	}
 

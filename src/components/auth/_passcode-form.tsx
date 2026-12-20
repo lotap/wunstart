@@ -1,6 +1,6 @@
 import {Schema} from 'effect'
 import {ArrowUpRight, X} from 'lucide-react'
-import {useState} from 'react'
+import {type ReactNode, useState} from 'react'
 
 import {Button} from '#/components/ui/button.tsx'
 import {
@@ -13,8 +13,9 @@ import {FieldDescription, FieldGroup} from '#/components/ui/field.tsx'
 import {useConfiguredAppForm, validateAfterFirstSubmit} from '#/hooks/use-app-form.ts'
 import {Passcode} from '#/isomorphic/validators.ts'
 
-import {ResetEmailVerificationButton} from './_reset-email-verification-button.tsx'
+import {PasscodeResendButton} from './_passcode-resend-button.tsx'
 import type {PasscodeRequestQueryOptions, PasscodeRequestResult} from './_utils.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 type PasscodeSubmitCredentials = {passcode: string; email?: string}
 
@@ -66,6 +67,7 @@ export function PasscodeForm({
 	onSubmitTry,
 	email,
 	anonBound = false,
+	children,
 	passcodeRequestQueryOptions,
 	mutatePasscodeRequest,
 	mutatePasscodeRequestIsPending,
@@ -75,6 +77,8 @@ export function PasscodeForm({
 	email: string
 	/** Anon-keyed codes verify only in the browser that requested them */
 	anonBound?: boolean
+	/** Controls rendered inside the form, above its errors and submit button */
+	children?: ReactNode
 	passcodeRequestQueryOptions: PasscodeRequestQueryOptions
 	mutatePasscodeRequest: () => Promise<PasscodeRequestResult>
 	mutatePasscodeRequestIsPending: boolean
@@ -106,9 +110,15 @@ export function PasscodeForm({
 						validators={[validateAfterFirstSubmit(Schema.toStandardSchemaV1(Passcode))]}
 					>
 						{(field) => (
-							<field.PasscodeField
+							<field.OtpField
 								formId="email-verification"
-								onComplete={() => form.handleSubmit()}
+								length={6}
+								label="Passcode"
+								/**
+								 * Extra controls (for example the sign-out policy) need a deliberate
+								 * submit, so only a bare passcode form submits on completion.
+								 */
+								onComplete={children == null ? () => form.handleSubmit() : undefined}
 							/>
 						)}
 					</form.Field>
@@ -120,7 +130,7 @@ export function PasscodeForm({
 						</FieldDescription>
 					)}
 
-					<ResetEmailVerificationButton
+					<PasscodeResendButton
 						email={email}
 						queryOptions={passcodeRequestQueryOptions}
 						mutateAsync={mutatePasscodeRequest}
@@ -128,9 +138,15 @@ export function PasscodeForm({
 						onRequestNewCode={() => form.resetField('passcode')}
 					/>
 
+					{children}
+
 					<form.OnSubmitErrors />
 
-					<form.SubmitButton label="Next" labelWhileSubmitting="Verifying" />
+					<form.SubmitButton
+						label="Next"
+						labelWhileSubmitting="Verifying"
+						submittingNotice={SLOW_AUTH_REQUEST_NOTICE}
+					/>
 				</FieldGroup>
 			</form>
 		</form.AppForm>

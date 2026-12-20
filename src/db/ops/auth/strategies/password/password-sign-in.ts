@@ -2,16 +2,17 @@ import {DateTime, Effect} from 'effect'
 
 import {DB} from '#/db/index.ts'
 import * as sessionsUsersQueries from '#/db/models/sessions---users/queries.ts'
-import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
-import {retryTransientDb, retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {
 	enforceAuthAttemptAllowance,
 	skipsCredentialAttempt,
 } from '#/db/ops/auth/_attempt-allowance.ts'
-import {DUMMY_ARGON2_HASH, hashTarget, verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
+import {DUMMY_ARGON2_HASH, verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
@@ -20,6 +21,7 @@ import {createSession} from '#/db/ops/auth/sessions/_create-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
@@ -30,16 +32,9 @@ import {EmailPasswordCredentials} from '#/isomorphic/validations/auth.ts'
 import {needsRehash} from './_check-rehash.ts'
 import {PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
 
-/**
- * Burn the same Wasm work as a real password check on paths with no hash to
- * verify, keeping sign-in latency uniform for unknown and passwordless emails.
- * Sharded by the caller's anon identity, never the target user's.
- */
-const verifyDummyPassword = (password: string, hasherId: string) =>
-	verifyTarget(DUMMY_ARGON2_HASH, password).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(hasherId)),
-	)
+/** Burn equivalent hashing work for unknown or passwordless users, keyed by network. */
+const verifyDummyPassword = (password: string, ipAddress: string) =>
+	verifyTarget(DUMMY_ARGON2_HASH, password).pipe(withPreAuthHashing(ipAddress))
 
 /**
  * Authenticate a user and start an associated session.
@@ -89,7 +84,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 			.length
 	)
 		return yield* rateLimitFailure({
-			message: PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE,
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
@@ -112,7 +107,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		!skipsCredentialAttempt({user, ipAddress})
 	)
 		return yield* rateLimitFailure({
-			message: PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE,
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
@@ -135,7 +130,7 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 
 	/** If no user is found, run dummy verification for timing uniformity, then fail */
 	if (!user) {
-		yield* verifyDummyPassword(password, anonTokenPayload.id)
+		yield* verifyDummyPassword(password, ipAddress)
 
 		return yield* opsFailure({
 			failureCause: 'USER_NOT_FOUND',
@@ -146,10 +141,10 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		})
 	}
 
-	const {id: userId, passwordHash, email: userEmail} = user
+	const {id: userId, passwordHash, email: userEmail, authGeneration} = user
 
 	if (!passwordHash) {
-		yield* verifyDummyPassword(password, anonTokenPayload.id)
+		yield* verifyDummyPassword(password, ipAddress)
 
 		return yield* opsFailure({
 			failureCause: 'NO_PASSWORD_ON_USER',
@@ -161,7 +156,9 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 	}
 
 	return yield* Effect.gen(function* () {
-		const isPasswordVerified = yield* verifyTarget(passwordHash, password)
+		const isPasswordVerified = yield* verifyTarget(passwordHash, password).pipe(
+			withPreAuthHashing(ipAddress),
+		)
 
 		if (!isPasswordVerified)
 			return yield* opsFailure({
@@ -172,23 +169,6 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 				message: PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE,
 			})
 
-		/** Update the password hash if the hash config has changed */
-		if (needsRehash(passwordHash)) {
-			const newHash = yield* hashTarget(password)
-			/**
-			 * Compare-and-swap on the hash that was just verified: if a concurrent
-			 * password change committed a newer hash in the meantime, the update
-			 * matches zero rows and the newer password stays authoritative
-			 */
-			yield* retryTransientDb(
-				usersQueries.updatePasswordHashIfMatches({
-					id: userId,
-					passwordHash,
-					newHash,
-				}),
-			)
-		}
-
 		const db = yield* DB
 		const now = yield* DateTime.now
 
@@ -196,7 +176,10 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		 * Generate the refresh nonce/hash through the AuthHasher DO before the
 		 * transaction opens. Hashing must never run inside a database transaction
 		 */
-		const {nonce, nonceHash} = yield* generateNonce()
+		const {nonce, nonceHash} = yield* generateNonce().pipe(
+			// oxlint-disable-next-line effecttsgo/strict-effect-provide
+			Effect.provide(HashingStub.layer(userHasherKey(userId))),
+		)
 
 		/**
 		 * Wrap the auth processes in a transaction
@@ -204,29 +187,64 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		 * A failed createSession must not leave the anon retired with no session
 		 * behind it. The archive is append-only and `retireAnon` recovers an
 		 * existing row on replay, so this is about atomicity, not uniqueness.
+		 *
+		 * If the user’s auth generation moved after the password was verified,
+		 * no session is written: the revocation won.
 		 */
-		const [session, access, retiredAnon] = yield* retryTransientOrArchiveRace(
+		const sessionResult = yield* retryTransientOrArchiveRace(
 			db.transaction((tx) =>
-				/** Concurrently create a session, archive the anon token if it exists, and generate an access token. */
-				Effect.all(
-					[
-						createSession(
-							{userId, ipAddress, userAgent, country, city, region, nonce, nonceHash},
-							tx,
-						),
-						generateAccessToken({
-							userId,
-							sudoExpiresAt: DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW}),
-						}),
-						retireAnon(
-							{tokenData: anonTokenPayload, userId, ipAddress, userAgent, country, city, region},
-							tx,
-						),
-					],
-					{concurrency: 'unbounded'},
-				),
+				Effect.gen(function* () {
+					/**
+					 * Create the session and archive the Anon token concurrently; the
+					 * access token needs the transaction-returned session id.
+					 */
+					const [session, retiredAnon] = yield* Effect.all(
+						[
+							createSession(
+								{
+									userId,
+									ipAddress,
+									userAgent,
+									country,
+									city,
+									region,
+									nonce,
+									nonceHash,
+									expectedAuthGeneration: authGeneration,
+								},
+								tx,
+							),
+							retireAnon(
+								{tokenData: anonTokenPayload, userId, ipAddress, userAgent, country, city, region},
+								tx,
+							),
+						],
+						{concurrency: 'unbounded'},
+					)
+
+					const access = yield* generateAccessToken({
+						userId,
+						sessionId: session.id,
+						sudoExpiresAt: DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW}),
+					})
+
+					return {session, access, retiredAnon}
+				}),
+			),
+		).pipe(
+			Effect.catchTag('AuthGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'SESSION_REVOKED_DURING_SIGN_IN',
+					/** The password was correct; the identity changed before the insert. Audit only, no ban weight */
+					meta: {credential: email},
+					anonId: registeredAnonId,
+					rateAllowance: Infinity,
+					message: PASSWORD_SIGN_IN_GENERIC_FAILURE_MESSAGE,
+				}),
 			),
 		)
+
+		const {session, access, retiredAnon} = sessionResult
 
 		/**
 		 * Send a notification email as a side-effect
@@ -261,12 +279,11 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 			user: {userId, email: userEmail},
 			session,
 			access,
+			/** Host-owned hand-off; passwordHash is the compare-and-swap guard. */
+			passwordRehash: needsRehash(passwordHash) ? {userId, passwordHash} : null,
 			logging: {anonId: null, anonsArchiveId: retiredAnon.archiveId, userId},
 		}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId)),
-	)
+	})
 })
 
 export const passwordSignIn = createOpsFn({

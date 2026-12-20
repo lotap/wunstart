@@ -1,4 +1,3 @@
-import {createServerFn} from '@tanstack/react-start'
 import {Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
@@ -8,10 +7,11 @@ import {runOp} from '#/middleware/_run-op.server.ts'
 import {setAnonCookie} from '#/middleware/_set-anon-cookie.ts'
 import {clearAuthCookies} from '#/middleware/_set-auth-cookies.ts'
 import {signOutRateLimit} from '#/middleware/rate-limit.ts'
-import {requireAuth} from '#/middleware/require-auth.ts'
 
-export const handleSignOut = createServerFn({method: 'POST'})
-	.middleware([signOutRateLimit, requireAuth])
+import {createAuthenticatedServerFn} from './_create-server-fn.ts'
+
+export const handleSignOut = createAuthenticatedServerFn({method: 'POST'})
+	.middleware([signOutRateLimit])
 	.handler(
 		async ({
 			context: {

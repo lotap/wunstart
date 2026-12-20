@@ -8,13 +8,15 @@ export const AUTH_ATTEMPT_WINDOW = '10 minutes'
 
 /**
  * Presentations allowed per target per window. `credential` follows the email a
- * presentation claimed; `network` follows the client network. Every
- * presentation counts, success included. The bound is hashing work rather than
- * failed guesses. The network allowance is the durable backstop: it keeps
- * counting across isolates. Both are a throughput bound, not a lockout — the
- * failure-weighted bans still decide who is locked out and for how long
+ * presentation claimed; `network` follows the client network; `account` follows
+ * the signed-in user for authenticated credential operations (reverify,
+ * email-change passcode verification, signed-in passcode sends). Every
+ * presentation counts, success included. The bound is hashing/send work rather
+ * than failed guesses. The network allowance is the durable backstop: it keeps
+ * counting across isolates. These are throughput bounds, not a lockout — the
+ * failure-weighted bans still decide who is locked out and for how long.
  */
-export const AUTH_ATTEMPT_ALLOWANCE = {credential: 12, network: 60} as const
+export const AUTH_ATTEMPT_ALLOWANCE = {credential: 12, network: 60, account: 12} as const
 
 /**
  * How long an auth attempt row survives after its window closes. Long enough to read a

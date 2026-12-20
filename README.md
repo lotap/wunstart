@@ -190,7 +190,7 @@ The repo has some automated processes designed to make development easier. But t
 
 **On a build.** A production build runs `vite-imagetools` and `sharp` over every `?responsive` image import and emits AVIF variants as static assets. Native `sharp` must be able to run where the build runs; it never ships to the Worker. There is no standalone build script: `bun run alchemy deploy --stage prod` is the first production build, so build-only failures surface there; `bun run check` does not build.
 
-**Config files beat exports.** The dev server and the database scripts load `.env.development` then `.env.local`, and the files win over anything exported in the shell, with `.env.local` winning between the two. `branch-env` owns the per-worktree values there, like `DATABASE_URL`, ports, and mail URLs. Anything else you add survives beside them. So a `DATABASE_URL` exported from another checkout never leaks across, and overrides belong in `.env.local`, never in exports. The one exception is the `archive-old-activities` cron job, which reads an exported `DATABASE_URL` first because production has no files.
+**Config files beat exports.** The dev server and the database scripts load `.env.development` then `.env.local`, and the files win over anything exported in the shell, with `.env.local` winning between the two. `branch-env` owns the per-worktree values there, like `DATABASE_URL`, ports, and mail URLs. Anything else you add survives beside them. So a `DATABASE_URL` exported from another checkout never leaks across, and overrides belong in `.env.local`, never in exports. The exception is the VPS cron scripts (`archive-old-activities`, `purge-auth-attempts`, `purge-restore-grants`, `scrub-expired-recovery-anchors`), which read an exported `DATABASE_URL` first (then `.env.local`, then `.env`) because production has no files.
 
 **Double Effect reports are on purpose.** The typecheck `bunx tsc --noEmit` and the linter `bun run lint:check` share most of their Effect checks, so some findings appear in both. That overlap is on purpose. The typecheck runs 43 checks the linter cannot. Only errors fail the typecheck. Warnings and suggestions do not fail it.
 
@@ -244,7 +244,7 @@ Images without `?responsive` remain normal Vite URL imports. Files in `public/` 
 
 There is no product test suite yet.
 
-Run `bun run check` for the full compliance gate: `fmt:check`, `lint:check`, `lint:tailwind`, `bunx tsc --noEmit`, and `db:check`, in that order and fail-fast. Run `bun run fmt` first to apply formatting.
+Run `bun run check` for the full compliance gate: `fmt:check`, `lint:check`, `lint:tailwind`, `bunx tsc --noEmit`, `check:cookies`, `check:token-pair`, and `db:check`, in that order and fail-fast. Run `check:cookies` or `check:token-pair` alone to run that check by itself. Run `bun run fmt` first to apply formatting.
 
 Linter rule tests run with `bun run test:lint`. Run them when you edit linter rules.
 
@@ -258,7 +258,7 @@ Three things update three ways:
     - Keep TanStack Form on the v2 prerelease line, since the interactive updater lists the older v1 stable as an update. Don't take it.
     - Keep Drizzle ORM and Drizzle Kit on the v1 release-candidate line (currently rc.5). The updater lists the older 0.x stable as an update. Don't take it. After a kit bump, run `db:up` then `db:generate` and expect no schema changes.
     - Keep the `solid-js` override at 1.9.17. The TanStack devtools are Solid-based, and without the override Bun installs nested copies that warn in the browser console about duplicate Solid instances and undisposed computations. The app itself is React. Remove the override only when a clean install resolves one copy.
-- **Skills.** `.agents/skills` holds managed skills. `npx skills check` shows what has drifted. `npx skills update` refreshes them.
+- **Skills.** `.agents/skills` holds repo-owned skills (`wunstart`, `wunshot`) plus managed skills listed in `skills-lock.json`. `npx skills check` shows what has drifted. `npx skills update` refreshes the managed entries only.
 - **Lint rules:**
   - _Anti-slop_ in `tools/linters/anti-slop/`. Paste this to an agent:
     ```
@@ -271,13 +271,13 @@ Three things update three ways:
 
 Before deploying:
 
-- **Rotate token secret sets when this release changes token derivation.** Any deploy that changes a token’s HKDF `info` string, payload shape, or a secret value under an existing `kid` must rotate the affected sets to a new `kid` and remove the old `kid` in the same deploy. Keeping the old `kid` charges stale access, refresh-entry, and Anon tokens as invalid credentials (an unreadable grace token is not charged), which can ban a shared NAT and block sign-in. Verify a pre-deploy token lands in the `unknown-kid` rotation path.
+- **Rotate token secret sets when this release changes token derivation.** Any deploy that changes a token’s HKDF `info` string, payload shape, or a secret value under an existing key id must rotate the affected sets to a new key id and remove the old key id in the same deploy. Keeping the old key id charges stale access, refresh-entry, and Anon tokens as invalid credentials (an unreadable grace token is not charged), which can ban a shared NAT and block sign-in. Verify a pre-deploy token lands in the `unknown-key-id` rotation path. The first `id:secret` entry signs new tokens, so keep the new key id first (or sole); the parser bounds each key id to `MAX_TOKEN_KEY_ID_BYTES` serialized JWT `kid` header bytes and rejects duplicate key ids within a set. Sets must be distinct per token purpose, environment, and database; `bun run check:token-pair` checks pair binding, per-purpose config, and grace-token round-trip with fixed in-process test secrets rather than deployment env values, and `bun run check:cookies` exercises the maximum key id against the cookie budget.
 - **Keep auth and Anon cookies host-only.** Production sets `__Host-Http-` cookies: `Secure`, `HttpOnly`, `Path=/`, and no `Domain`, so the browser sends them only to the exact host. A production build rejects `VITE_COOKIE_DOMAIN`: Vite loads `.env.local` in the build too, and the value would inline into the Worker and switch cookies to `__Http-` subdomain sharing. Production stays host-only until the access JWE binds the session; development does not need the setting.
 - **Trust the client IP.** The request boundary reads `cf-connecting-ip`, which Cloudflare overwrites, then the runtime socket address. The socket fallback assumes a directly exposed Node process: behind a local proxy it is the proxy’s address, so a proxied deployment must supply `cf-connecting-ip` until the per-platform source setting lands. Production rejects the request with 503 when neither yields a valid client IP rather than inventing one; development falls back to loopback so the app stays usable.
 
 Email needs two values in the deployed Worker environment:
 
-- `APP_URL` — the public origin, for example `https://your-domain.com`. The stack derives it from the deployed Worker URL; in development the forwarder passes the public port. It resolves the wordmark and the sign-up address in account email.
+- `APP_URL` — the public origin, for example `https://your-domain.com`. It builds the wordmark, footer URL text, sign-up address, and account recovery and reactivation addresses in email, and the email boundary rejects any rendered `href`/`src` outside that origin. Trailing slashes are trimmed from the built account addresses. The stack derives it from the deployed Worker URL; in development the forwarder passes the public port.
 - `EMAIL_FROM` — a sender address verified for that domain. Production exports it in the deploy shell and rejects the template sender; development defaults to `noreply@wunstart.com` and can be overridden in `.env.local`.
 
 The email transport slots (`EMAIL_TRANSPORT_PRIMARY`, `_SECONDARY`, `_TERTIARY`) select the fallback chain; the default is `sendemail` on production and Mailpit in development. See the deploy guide.
@@ -328,7 +328,7 @@ If a worktree already has its own Postgres container, `branch-env` reuses or res
 
 `branch-env` writes per-worktree overrides to the gitignored `.env.local`. The dev server, `db:*` scripts, and `validate-setup` read that file.
 
-`branch-env` manages `DATABASE_URL`, `DEV_PORT`, `AGENT_DEV_PORT`, `MAILPIT_URL`, `VITE_COOKIE_SUFFIX`, and `ALCHEMY_STAGE`. Other keys you add — including `EMAIL_FROM` — survive re-runs. Delete `.env.local` and re-run `branch-env` to regenerate the managed keys. The dev server uses `DEV_PORT`, `3000` by default. Agents use `AGENT_DEV_PORT`. A worktree created before agent-dev existed needs one `bun run branch-env` run to add `AGENT_DEV_PORT` and keep a valid `DEV_PORT` (invalid or agent-range values are repaired to `3000`). `validate-setup` reports the missing key.
+`branch-env` manages `DATABASE_URL`, `DEV_PORT`, `AGENT_DEV_PORT`, `MAILPIT_URL`, `VITE_COOKIE_SUFFIX`, and `ALCHEMY_STAGE`. Other keys you add — including `EMAIL_FROM` — survive re-runs. Delete `.env.local` and re-run `branch-env` to regenerate the managed keys. The dev server uses `DEV_PORT`, `3000` by default. Agents use `AGENT_DEV_PORT`. A worktree created before agent-dev existed needs one `bun run branch-env` run to add `AGENT_DEV_PORT` and keep a valid `DEV_PORT` (invalid or agent-range values are repaired to `3000`); one created before dev cookie namespacing gets `VITE_COOKIE_SUFFIX` on the next run. `validate-setup` reports the missing key.
 
 When you finish the branch, follow Teardown below: stop this worktree’s agent servers, drop the database, then run `docker compose down`. Never pass `-v` when storage is shared. Then from `trunk`, remove the worktree with `git worktree remove <path>`. Find the path with `git worktree list`.
 
@@ -368,12 +368,18 @@ When you finish the branch, follow Teardown below: stop this worktree’s agent 
 .agents/skills/                # Agent guidance (contents never listed)
 crates/
 └── argon2-do-hasher/          # Rust/Wasm Argon2id kernel for AuthHasher DO
+public/
+├── email/                     # Served email wordmark asset
+├── fonts/                     # Committed webfonts
+├── favicon.svg                # Site icon
+├── llms.txt                   # Stable public agent-facing summary
+└── theme-init.js              # Pre-paint theme initializer
 src/
 ├── assets/
 │   └── images/                # Shared committed images, optimized to AVIF at build time
 ├── components/
 │   ├── architecture/          # Framework/route diagrams shared by docs + landing preview
-│   ├── auth/                  # Sign-in, sign-up, password-change forms
+│   ├── auth/                  # Auth forms, recovery/resend UI, drawers, identity cache
 │   ├── form-fields/           # Shared form field components
 │   ├── global/                # App shell + domain-agnostic components (incl. static-image.tsx)
 │   └── ui/                    # shadcn components
@@ -400,7 +406,7 @@ src/
 │   └── static-images.ts       # ?responsive ladder, overrides, placeholder, import type
 ├── middleware/                # Request/function middleware (auth, rate-limit, CSRF)
 ├── routes/                    # File-based routing; <segment>/route.tsx, (<page>)/index.tsx, private -components/ -hooks/ -utils/ -content/ -images/
-├── scripts/                   # One-off scripts (archive-old-activities)
+├── scripts/                   # Runnable task scripts (retention crons, cookie/token checks)
 ├── server-fns/                # TanStack Start server functions
 ├── app-info.ts                # Committed app identity (name/description; managed by app-identity)
 ├── routeTree.gen.ts           # Generated dev route tree (don’t hand-edit); production tree in .tanstack/
@@ -414,6 +420,7 @@ tools/
 ├── helpers/                   # Neutral TS libraries shared by phases and checks
 ├── linters/
 │   ├── anti-slop/             # Type-assertion + slop-pattern rules
+│   ├── shared/                # Shared ESTree/source helpers for custom rules
 │   ├── tailwind/              # Tailwind IntelliSense diagnostics
 │   ├── wunshot/               # DB conformity rules
 │   └── wunstart/              # App-wiring conformity rules

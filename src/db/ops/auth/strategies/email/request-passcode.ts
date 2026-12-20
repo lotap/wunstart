@@ -2,6 +2,7 @@ import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
 import {Effect, Schema} from 'effect'
 import type {SchemaError} from 'effect/Schema'
 
+import {DB} from '#/db/index.ts'
 import * as anonsQueries from '#/db/models/anons/queries.ts'
 import * as emailVerificationsCascades from '#/db/models/email-verifications/cascades.ts'
 import {PASSCODE_EXPIRATION} from '#/db/models/email-verifications/consts.ts'
@@ -11,10 +12,20 @@ import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {extractPgCode, extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
+import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
+import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
-import {ANON_SESSION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {generateNumericCode} from '#/db/ops/auth/_numeric-code.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
+import {
+	ANON_SESSION_EXPIRED_MESSAGE,
+	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+} from '#/db/ops/auth/messages.ts'
 import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {
 	extractErrorProps,
 	allowRatePerWindow,
@@ -69,12 +80,16 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 	refreshToken?: string
 	ipAddress: string
 }) {
-	const hasherId = userId ?? anonTokenPayload?.id
-
-	if (!hasherId)
+	if (!userId && !anonTokenPayload)
 		return yield* opsFailure({
 			failureCause: 'INVALID_PARAMS',
 			message: 'must provide either anonTokenPayload or userId',
+		})
+
+	if (userId && anonTokenPayload)
+		return yield* opsFailure({
+			failureCause: 'INVALID_PARAMS',
+			message: 'must provide either anonTokenPayload or userId, not both',
 		})
 
 	/** Only registered anons have a database row, so only their id may populate the FK column */
@@ -92,14 +107,41 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 	 * session, not just a still-valid access token. These paths send account
 	 * mail, so a device revoked elsewhere must not be able to trigger them until
 	 * the 15-minute access token and 5-minute sudo lease expire.
+	 *
+	 * Capture the auth generation before liveness so the locked write below
+	 * serializes against a concurrent password/email change or sign-out-all.
 	 */
+	let sessionGuard: {userId: string; authGeneration: number} | undefined
+
 	if (userId) {
+		const [entryIdentity] = yield* usersQueries.selectAuthGeneration({id: userId})
+
 		/** A missing refresh token is a wiring error, not a dead session; fail as a defect. */
 		if (!refreshToken)
 			return yield* Effect.die(new Error('emailRequestPasscode: userId requires a refreshToken'))
 
 		yield* verifyLiveSession({refreshToken, userId})
+
+		if (!entryIdentity)
+			return yield* opsFailure({
+				failureCause: 'USER_NOT_FOUND',
+				/** meta, not the userId column: the referenced user may no longer exist, which would violate the FK */
+				meta: {userId},
+				rateAllowance: 6,
+				message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
+			})
+
+		sessionGuard = {userId, authGeneration: entryIdentity.authGeneration}
 	}
+
+	/**
+	 * Accepted residual: the unauthenticated request path (no `userId`, tied to
+	 * an existing user’s email) is outside the user-row lock below. An in-flight
+	 * request can still mint an anon-keyed row for the old email after an email
+	 * change or recovery revert; inbox control already permits a fresh sign-up,
+	 * so that is not an authorization bypass. Only signed-in issuance is
+	 * generation-locked; this comment does not claim the anonymous path is.
+	 */
 
 	/**
 	 * The registered claim is a cached assertion, not a guarantee: a token can
@@ -119,17 +161,16 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 			})
 	}
 
-	/** Rate-limit check against ip address & id */
+	/** Rate-limit check against IP, Anon, and credential churn; USER bans never gate auth sends. */
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
 		ipAddress,
 		anonId: registeredAnonId,
 		failedCredential: email,
-		userId,
 	})
 
 	if (currentBansAndExcessiveActivities.length)
 		return yield* rateLimitFailure({
-			message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */
 			meta: {credential: email},
 			anonId: registeredAnonId,
@@ -161,28 +202,32 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		})
 
 	/**
-	 * Generate a uniform 6-digit verification code. Rejection sampling keeps
-	 * the draw unbiased: 2^32 is not divisible by 10^6, so samples from the
-	 * trailing partial cycle are redrawn instead of folded into the leading digits.
+	 * Signed-in sends use the account attempt allowance (before hashing/sending)
+	 * instead of USER ban weight; unauthenticated sends keep the IP/Anon/credential
+	 * ban path and per-code resend cooldown unchanged.
 	 */
-	const CODE_LIMIT = 1_000_000
-	const unbiasedBound = 2 ** 32 - (2 ** 32 % CODE_LIMIT)
-	const buffer = new Uint32Array(1)
+	if (userId) {
+		const accountAttempt = yield* enforceAccountAuthAttemptAllowance({userId})
 
-	const nextDraw = () => {
-		crypto.getRandomValues(buffer)
-
-		return buffer[0]
+		if (!accountAttempt.allowed)
+			return yield* authAttemptAllowanceFailure({
+				message: AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
+				meta: {scope: 'ACCOUNT'},
+				userId,
+			})
 	}
 
-	let draw = nextDraw()
-
-	while (draw === undefined || draw >= unbiasedBound) draw = nextDraw()
-	const code = (draw % CODE_LIMIT).toString().padStart(6, '0')
+	/** Generate a uniform 6-digit verification code. */
+	const code = generateNumericCode(6)
 
 	return yield* Effect.gen(function* () {
 		/** Hash the passcode using Argon2id */
-		const passcodeHash = yield* hashTarget(code)
+		const passcodeHash = yield* userId
+			? hashTarget(code).pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide
+					Effect.provide(HashingStub.layer(userHasherKey(userId))),
+				)
+			: hashTarget(code).pipe(withPreAuthHashing(ipAddress))
 
 		const verificationInput: Parameters<typeof emailVerificationsQueries.insert>[0] | undefined =
 			registeredAnonId
@@ -253,44 +298,70 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		})
 
 		/**
-		 * Upsert the verification row.
-		 * Try insert first; on unique violation (23505), update the existing unverified row.
+		 * Upsert the verification row inside the authoritative transaction.
+		 * Hashing and render stay outside; signed-in writes lock the user row and
+		 * assert the captured generation first, so a concurrent credential change,
+		 * removal, or sign-out-all sweep cannot miss a row inserted afterwards.
+		 * The insert runs in a savepoint so a unique violation (23505) can fall
+		 * through to the guarded rotation on the same outer transaction instead of
+		 * aborting it; the anon foreign-key backstop asks whether the anon row
+		 * vanished after the savepoint rollback.
 		 */
-		const [data] = yield* emailVerificationsQueries.insert(verificationInput).pipe(
-			Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
-				if (extractPgError(drizzleError) === 'UniqueViolation')
-					return emailVerificationsQueries.resetFromExpiringByEmail(verificationInput)
+		const db = yield* DB
 
-				return Effect.fail(drizzleError)
-			}),
-			/**
-			 * Race backstop for the pre-check above: the anon row can disappear
-			 * between the read and this insert. On a foreign-key violation, ask
-			 * whether that row is gone; a missing User is a data bug, not a
-			 * recoverable anon state.
-			 */
-			Effect.catchIf(isForeignKeyViolation, (drizzleError) =>
+		const [data] = yield* retryTransientDb(
+			db.transaction((tx) =>
 				Effect.gen(function* () {
-					if (!registeredAnonId) return yield* drizzleError
+					if (sessionGuard)
+						yield* assertAuthGeneration({
+							userId: sessionGuard.userId,
+							expectedAuthGeneration: sessionGuard.authGeneration,
+							tx,
+						})
 
-					const [anon] = yield* anonsQueries.select({id: registeredAnonId})
+					return yield* tx
+						.transaction((savepointTx) =>
+							emailVerificationsQueries.insert(verificationInput, savepointTx),
+						)
+						.pipe(
+							Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
+								if (extractPgError(drizzleError) === 'UniqueViolation')
+									return emailVerificationsQueries.rotateExpiringCodeByEmail(verificationInput, tx)
 
-					/** The row is still there, so another constraint failed; keep it internal */
-					if (anon) return yield* drizzleError
+								if (!registeredAnonId || !isForeignKeyViolation(drizzleError))
+									return Effect.fail(drizzleError)
 
-					return yield* anonNotFoundFailure({
-						failureCause: 'ANON_NOT_FOUND',
-						rateAllowance: Infinity,
-						meta: {anonId: registeredAnonId},
-						message: ANON_SESSION_EXPIRED_MESSAGE,
-					})
+								return Effect.gen(function* () {
+									const [anon] = yield* anonsQueries.select({id: registeredAnonId}, tx)
+
+									/** The row is still there, so another constraint failed; keep it internal */
+									if (anon) return yield* drizzleError
+
+									return yield* anonNotFoundFailure({
+										failureCause: 'ANON_NOT_FOUND',
+										rateAllowance: Infinity,
+										meta: {anonId: registeredAnonId},
+										message: ANON_SESSION_EXPIRED_MESSAGE,
+									})
+								})
+							}),
+						)
+				}),
+			),
+		).pipe(
+			Effect.catchTag('AuthGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'AUTH_GENERATION_CHANGED',
+					userId,
+					rateAllowance: Infinity,
+					message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
 				}),
 			),
 		)
 
 		/**
 		 * A refused resend is a self-throttle, not a failed credential: the row is
-		 * younger than the reset window, nothing was mailed, and the message tells
+		 * younger than the resend floor, nothing was mailed, and the message tells
 		 * the caller to wait. Charge no ban weight — a burst of clicks in a stale
 		 * tab must not ban the account — and leave request-rate limiting to the
 		 * per-network middleware. The insert above is the authoritative throttle, so a
@@ -301,7 +372,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 				anonId: registeredAnonId,
 				userId,
 				failedCredential: derivedEmail,
-				failureCause: 'TOO_SOON_SINCE_LAST_RESET',
+				failureCause: 'TOO_SOON_SINCE_LAST_SEND',
 				rateAllowance: Infinity,
 				message: PASSCODE_TOO_SOON_MESSAGE,
 			})
@@ -313,10 +384,10 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		 * waiting for one that will never arrive.
 		 *
 		 * The retirement is guarded by the passcode hash just minted, so a
-		 * concurrent reset that replaced the row is left alone. It is itself
+		 * concurrent rotation that replaced the row is left alone. It is itself
 		 * best-effort: an infrastructure failure here must not mask the
 		 * EMAIL_SEND error the user needs to see. A row that survives the
-		 * attempt can delay an immediate retry behind TOO_SOON_SINCE_LAST_RESET,
+		 * attempt can delay an immediate retry behind TOO_SOON_SINCE_LAST_SEND,
 		 * which is acceptable relative to hiding the real failure.
 		 */
 		yield* send({to: derivedEmail, subject, html, text}).pipe(
@@ -349,20 +420,14 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		return {
 			...data,
 			/**
-			 * `PASSCODE_SENDS_PER_WINDOW` sends per activity window per network and
-			 * identity, enforced by the ban pipeline: the next pre-check denies and
-			 * creates the bans. An Anon send weighs on IP + Anon; a session send
-			 * weighs on IP + User, so a shared NAT can lose sign-in and refresh, and
-			 * the account can lose refresh until the ban lifts. The per-network middleware
-			 * is burst defense; this durable cap is the only per-account email-send
-			 * bound.
+			 * `PASSCODE_SENDS_PER_WINDOW` sends per activity window per network/identity
+			 * still feed IP/Anon ban weight. Auth logging excludes USER scope, so a
+			 * signed-in send weighs on IP only; the ACCOUNT attempt allowance above is
+			 * the per-account email-send bound and is checked before hashing/sending.
 			 */
 			logging: {anonId: registeredAnonId, weight: allowRatePerWindow(PASSCODE_SENDS_PER_WINDOW)},
 		}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(hasherId)),
-	)
+	})
 })
 
 export const emailRequestPasscode = createOpsFn({

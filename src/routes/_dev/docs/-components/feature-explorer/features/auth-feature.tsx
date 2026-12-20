@@ -1,3 +1,5 @@
+import {RESTORE_CODE_LENGTH, RESTORE_WINDOW} from '#/db/models/user-restore-grants/consts.ts'
+
 import {CodeBlock, PromptBlock} from '../../code-block.tsx'
 import {PanelLink} from '../../doc-links.tsx'
 import {InlineCode, PanelList, PanelRow, PanelSection, Prose} from '../../doc-ui.tsx'
@@ -8,8 +10,7 @@ const routeGroups = `src/routes/
   _auth-dynamic/(home)/index.tsx      // renders for everyone
   _auth-anon/about/route.tsx          // public`
 
-const protectedServerFn = `export const handleGetUserProfile = createServerFn({method: 'GET'})
-	.middleware([requireAuth])
+const protectedServerFn = `export const handleGetUserProfile = createAuthenticatedServerFn({method: 'GET'})
 	.handler(async ({context: {auth: {userId}, ipAddress}}) => {
 		return await runOp({
 			op: getUserProfile,
@@ -25,6 +26,12 @@ const actions = [
 		href: '/sign-up',
 	},
 	{label: 'Sign in', description: 'Use your email and password.', href: '/sign-in'},
+	{
+		label: 'Recover email',
+		description:
+			'Changed your email by mistake? Undo it with the code we sent to your old address.',
+		href: '/recover-email',
+	},
 	{
 		label: 'Settings',
 		description: 'Change email or password, review sessions, or remove your account.',
@@ -47,8 +54,9 @@ export function AuthFeature() {
 		<FeatureShell title="Auth" summary="Create accounts, verify emails, and keep sessions secure.">
 			<PanelSection id="auth-pages" title="Built-in pages">
 				<Prose>
-					The app ships with sign-up, sign-in, and account settings. Open one to see the flow, or
-					start with the pages and change the copy.
+					The app ships with sign-up, sign-in, account settings, and the signed-out recover-email
+					and account-reactivation pages. Open one to see the flow, or start with the pages and
+					change the copy.
 				</Prose>
 				<FeatureActions actions={actions} />
 			</PanelSection>
@@ -62,8 +70,8 @@ export function AuthFeature() {
 				<CodeBlock code={routeGroups} label="Route groups" language="text" />
 				<Prose>
 					The folder guards the screen, not the data. Every server function that reads private data
-					also adds <InlineCode>requireAuth</InlineCode> and reads the verified User from the
-					context.
+					uses <InlineCode>createAuthenticatedServerFn</InlineCode> (which bakes in{' '}
+					<InlineCode>requireAuth</InlineCode>) and reads the verified User from the context.
 				</Prose>
 				<CodeBlock
 					code={protectedServerFn}
@@ -81,24 +89,45 @@ export function AuthFeature() {
 			<PanelSection id="auth-account" title="Manage the account">
 				<Prose>
 					Settings covers credentials and sessions. Changes that could lock someone out require
-					sudo: a short lease minted by re-entering a password or verifying an emailed code.
+					sudo: a short lease granted when a session is created (password/passcode sign-in, sign-up,
+					reactivation, or credential-change reissue) or minted again by re-entering a password or
+					verifying an emailed code.
 				</Prose>
 				<PanelList>
 					<PanelRow label="Password">
-						Change it in Settings → Access & security. The drawer can sign out all sessions,
-						including this device, and sends a confirmation email.
+						Change it in Settings → Access & security. In Settings, setting or changing a password
+						signs out other sessions and reissues this device by default; clear the checkbox to keep
+						them. The welcome setup drawer omits the checkbox and sends{' '}
+						<InlineCode>false</InlineCode>, so it keeps other sessions. It sends a confirmation
+						email.
 					</PanelRow>
 					<PanelRow label="Email">
 						Change it in Settings → Profile. Verify a code sent to the new address; the old address
-						stops working once the change lands.
+						stops working once the change lands. Other sessions are signed out by default; clear the
+						checkbox to keep them, and this device stays signed in either way.
+					</PanelRow>
+					<PanelRow label="Email recovery">
+						The first time you change your email, we send a recovery code to the address you’re
+						leaving. If someone changes your email without your permission, open Recover email,
+						enter that old address and the code, and sign in again. You can request a new code there
+						if you need one. Details in the Auth reference.
 					</PanelRow>
 					<PanelRow label="Sessions">
 						Settings → Access & security lists active sessions with device and location. Sign out
-						one device or all devices.
+						this device or all devices.
 					</PanelRow>
 					<PanelRow label="Removal">
-						Settings → Access & security archives the account and everything attached to it. There
-						is no undelete.
+						Settings → Access & security removes the account immediately and signs out every device.
+						The current address and, when it is live, the recovery anchor get a restore grant; the
+						account can be reactivated for {RESTORE_WINDOW} after removal with the reactivation
+						code. The notice carries the code and a full typed{' '}
+						<InlineCode>APP_URL/reactivate-account/&lt;grant-id&gt;</InlineCode> address.
+					</PanelRow>
+					<PanelRow label="Account reactivation">
+						Open the removal notice’s address and enter the {RESTORE_CODE_LENGTH}-digit code. The
+						page never asks for or shows the email. The account is passwordless and reactivation
+						signs you in; only a rare auth-generation race leaves it restored without a session.
+						Details in the Auth reference.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

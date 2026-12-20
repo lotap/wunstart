@@ -1,7 +1,7 @@
-import {createServerFn} from '@tanstack/react-start'
-import {DateTime, Schema} from 'effect'
+import {Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
+import {isSudoLeaseExpired} from '#/db/ops/auth/_assert-sudo-lease.ts'
 import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
 import {VERIFICATION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {emailRequestPasscode} from '#/db/ops/auth/strategies/email/request-passcode.ts'
@@ -10,7 +10,8 @@ import {EmailCredentials} from '#/isomorphic/validations/auth.ts'
 import {runOpClearingDeadSession} from '#/middleware/_run-op.server.ts'
 import {throwKnownServerError} from '#/middleware/known-server-error.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
-import {requireAuth} from '#/middleware/require-auth.ts'
+
+import {createAuthenticatedServerFn} from './_create-server-fn.ts'
 
 /**
  * Request a verification code for a new email address
@@ -19,8 +20,10 @@ import {requireAuth} from '#/middleware/require-auth.ts'
  * - reuses the `reverify` intent (recipient checks skipped, sign-in copy)
  * - A taken address fails generically at confirm time, so nothing here leaks registration
  */
-export const handleEmailRequestPasscodeForEmailChange = createServerFn({method: 'POST'})
-	.middleware([rateLimit, requireAuth])
+export const handleEmailRequestPasscodeForEmailChange = createAuthenticatedServerFn({
+	method: 'POST',
+})
+	.middleware([rateLimit])
 	.validator(Schema.toStandardSchemaV1(EmailCredentials))
 	.handler(async ({data: {email}, context: {ipAddress, auth}}) => {
 		const {sudoExpiresAt, userId, refreshToken} = auth
@@ -31,8 +34,7 @@ export const handleEmailRequestPasscodeForEmailChange = createServerFn({method: 
 		 * lapsed lease stops here; the reverify path then fails its live-session
 		 * check and clears the pair. The confirm op re-checks sudo.
 		 */
-		if (!sudoExpiresAt || DateTime.isPastUnsafe(sudoExpiresAt))
-			throwKnownServerError(422, VERIFICATION_EXPIRED_MESSAGE)
+		if (isSudoLeaseExpired(sudoExpiresAt)) throwKnownServerError(422, VERIFICATION_EXPIRED_MESSAGE)
 
 		const {expiresAt, resendAvailableAt} = await runOpClearingDeadSession({
 			op: emailRequestPasscode,

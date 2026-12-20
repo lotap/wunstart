@@ -1,7 +1,8 @@
 import {sql} from 'drizzle-orm'
-import {bigint, check, cidr, index, timestamp, unique, uuid, varchar} from 'drizzle-orm/pg-core'
+import {bigint, check, cidr, index, text, timestamp, unique, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
+import {rawSqlNowPlusInterval} from '#/db/helpers/raw-sql.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
 import {banScopes} from '#/db/models/activities---bans/schemas.ts'
 import {activeTable as anons, archiveTable as anonsArchive} from '#/db/models/anons/schemas.ts'
@@ -19,8 +20,9 @@ const baseCols = {
 	 * triggered the ban lives on the linked activities, not here
 	 */
 	ipNetwork: cidr(),
-	failedCredential: varchar({length: 255}),
-	// Arrays over join tables for query efficiency (ANY() joins). No FK constraints, because Postgres doesn't support FKs on array types.
+	failedCredential: text(),
+	// Arrays over join tables for query efficiency (containment joins and ANY()
+	// filters). No FK constraints, because Postgres doesn't support FKs on array types.
 	activityIds: uuid().notNull().array(),
 	activitiesArchiveIds: bigint(ARCHIVE_ID_CONFIG).notNull().array(),
 	anonId: uuid().references(() => anons.id),
@@ -28,9 +30,10 @@ const baseCols = {
 	userId: uuid().references(() => users.id),
 	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
 	/**
-	 * Total accumulated weight of every activity appended to this ban (starting
-	 * with the excessive window that created it). Drives penalty-extension math
-	 * without joining activities
+	 * Stored scope weight: the creating window’s total plus later extensions.
+	 * Only a denial refusal (`RateLimitError` or `AuthAttemptAllowanceError`)
+	 * that creates the ban excludes its own triggering weight; other logged
+	 * activities include theirs.
 	 */
 	totalWeight: bigint(ARCHIVE_ID_CONFIG).notNull().default(BigInt(0)),
 }
@@ -39,25 +42,27 @@ export const activeTable = createActiveTable(
 	tableName,
 	{
 		...baseCols,
-		/**
-		 * A default cannot bind a param, so the interval is spliced. Safe because
-		 * `PENALTY_INTERVAL_INITIAL` is a module constant, never request data
-		 */
 		expiresAt: timestamp(TIMESTAMPTZ_CONFIG).default(
-			sql.raw(`now() + '${PENALTY_INTERVAL_INITIAL}'::interval`),
+			rawSqlNowPlusInterval(PENALTY_INTERVAL_INITIAL),
 		),
 	},
 	(table) => [
 		index().on(table.expiresAt),
-		/** Containment joins (@> ARRAY[id]) scan this array. See updateBansForArchivedActivities */
+		/**
+		 * Containment joins (@> ARRAY[id]) scan this array on both twins. See
+		 * updateBansForArchivedActivities and archiveUpdateBansForArchivedActivities
+		 */
 		index().using('gin', table.activityIds),
 		/**
 		 * One partial index per target column, mirroring the ban pre-check's
 		 * active-ban arms (`WHERE col = $x AND expires_at >= now()`). Partial on
 		 * the non-null guard so NULL-heavy rows skip maintenance entirely, and
-		 * single-column on purpose: the single-target CHECK plus
-		 * bans_scope_target_unique guarantee any target lookup matches at
-		 * most one row, so expiry filtering comes free from that one heap fetch.
+		 * single-column on purpose: the composite unique key includes scope, so
+		 * it guarantees one row per (scope, target), not per target alone. A
+		 * target-only arm can return multiple rows across scopes (for example a
+		 * repointed `USER` ban and an `ARCHIVED_USER` ban both carry `usersArchiveId`),
+		 * so consumers key results by scope; each matched row still takes one heap
+		 * fetch for expiry filtering.
 		 *
 		 * Bans are usually a handful of rows (sequential scans win), but a
 		 * distributed attack can create tens of thousands of distinct-target bans
@@ -83,11 +88,12 @@ export const activeTable = createActiveTable(
 			.on(table.anonsArchiveId)
 			.where(sql`${table.anonsArchiveId} is not null`),
 		/**
-		 * One active ban per (scope, target). NULLS NOT DISTINCT makes the
-		 * always-null target columns compare equal. Without it a composite UNIQUE
-		 * never fires (NULLs are distinct by default and every ban row has exactly
-		 * one non-null target). This constraint is the ON CONFLICT arbiter for
-		 * concurrent inserts: see insertOrMergeMany in ./queries.ts
+		 * One ban row per (scope, target), expired rows included. NULLS NOT
+		 * DISTINCT makes the always-null target columns compare equal. Without it
+		 * a composite UNIQUE never fires (NULLs are distinct by default and every
+		 * ban row has exactly one non-null target). This constraint is the ON
+		 * CONFLICT arbiter for concurrent inserts and expired-row reuse: see
+		 * insertOrMergeMany in ./queries.ts
 		 */
 		unique(`${tableName}_scope_target_unique`)
 			.on(
@@ -108,7 +114,16 @@ export const activeTable = createActiveTable(
 	],
 )
 
-export const archiveTable = createArchiveTable(`${tableName}_archive`, {
-	...baseCols,
-	expiresAt: timestamp(TIMESTAMPTZ_CONFIG),
-})
+export const archiveTable = createArchiveTable(
+	`${tableName}_archive`,
+	{
+		...baseCols,
+		expiresAt: timestamp(TIMESTAMPTZ_CONFIG),
+	},
+	/**
+	 * Primes the same containment join as the active twin’s GIN index: retention
+	 * re-points archived bans too (a merged-away ban keeps its own evidence), so
+	 * both twins scan activityIds.
+	 */
+	(table) => [index().using('gin', table.activityIds)],
+)

@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 
@@ -39,7 +40,7 @@ export const verifyRefreshNonce = Effect.fn('verifyRefreshNonce')(function* ({
 	if (generation === session.refreshGeneration) {
 		const isMatch = yield* verifyTarget(session.nonceHash, nonce).pipe(
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(HashingStub.layer(session.userId)),
+			Effect.provide(HashingStub.layer(userHasherKey(session.userId))),
 		)
 
 		return isMatch ? 'match' : 'mismatch'

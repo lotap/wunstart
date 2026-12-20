@@ -11,8 +11,7 @@ import {
 } from '../../doc-ui.tsx'
 
 /** Server function shape shown in the page recipe. */
-const serverFunctionExample = `export const handleGetUserProfile = createServerFn({method: 'GET'})
-	.middleware([requireAuth])
+const serverFunctionExample = `export const handleGetUserProfile = createAuthenticatedServerFn({method: 'GET'})
 	.handler(async ({context: {auth: {userId}, ipAddress}}) => {
 		return await runOp({
 			op: getUserProfile,
@@ -109,11 +108,12 @@ export function PageRecipePanel() {
 				</PanelList>
 				<Prose>
 					Choose by who can reach the page: <InlineCode>_auth-protected</InlineCode> requires
-					sign-in, <InlineCode>_auth-gateway</InlineCode> is sign-in and sign-up only,{' '}
-					<InlineCode>_auth-dynamic</InlineCode> adapts to the current identity,{' '}
-					<InlineCode>_auth-anon</InlineCode> is public, and <InlineCode>_dev</InlineCode> is
-					available only during development. The folder is the guard; moving a route across groups
-					is a security change.
+					sign-in, <InlineCode>_auth-gateway</InlineCode> hosts signed-out auth flows only (sign-in,
+					sign-up, recover-email, and reactivation) and bounces signed-in visitors to{' '}
+					<InlineCode>/</InlineCode>, <InlineCode>_auth-dynamic</InlineCode> adapts to the current
+					identity, <InlineCode>_auth-anon</InlineCode> is public, and <InlineCode>_dev</InlineCode>{' '}
+					is available only during development. The folder is the guard; moving a route across
+					groups is a security change.
 				</Prose>
 				<Prose>
 					Use <InlineCode>-components/</InlineCode> for route-private files and{' '}
@@ -154,15 +154,19 @@ export function PageRecipePanel() {
 
 				<DocBulletList>
 					<li>
-						Mutations use <InlineCode>{"createServerFn({method: 'POST'})"}</InlineCode>; reads use{' '}
-						<InlineCode>{"createServerFn({method: 'GET'})"}</InlineCode>. Reads that need parameters
-						are POST-shaped.
+						Use the builder matching the guard from{' '}
+						<InlineCode>src/server-fns/_create-server-fn.ts</InlineCode>:{' '}
+						<InlineCode>createAuthenticatedServerFn</InlineCode> for signed-in endpoints, with{' '}
+						<InlineCode>createAnonServerFn</InlineCode> or{' '}
+						<InlineCode>createAnonRegisteredServerFn</InlineCode> for Anon flows (the guard is baked
+						in). Mutations pass <InlineCode>{"{method: 'POST'}"}</InlineCode>; reads pass{' '}
+						<InlineCode>{"{method: 'GET'}"}</InlineCode>. Reads that need parameters are
+						POST-shaped.
 					</li>
 					<li>
-						Chain <InlineCode>.middleware([...])</InlineCode> and{' '}
-						<InlineCode>.validator(...)</InlineCode> before <InlineCode>.handler(...)</InlineCode>.
-						Use <InlineCode>rateLimit</InlineCode> on auth functions, then the narrowest guard that
-						fits.
+						Chain <InlineCode>.middleware([...])</InlineCode>,{' '}
+						<InlineCode>.validator(...)</InlineCode>, and <InlineCode>.handler(...)</InlineCode>.
+						Use <InlineCode>rateLimit</InlineCode> on auth functions alongside the guard builder.
 					</li>
 					<li>
 						Validate with <InlineCode>Schema.toStandardSchemaV1(...)</InlineCode>. Schemas live in{' '}

@@ -14,11 +14,14 @@ Full-stack TypeScript starter: TanStack Start (React) + Router + Query, Effect-w
 - `wunstart` owns: `src/server-fns/` (compose ops via `runOp`), `src/routes/` (+ `_auth-*` placement), `src/middleware/`, `src/server.ts`, `src/start.ts`, `src/router.tsx`, `src/email/` transport wiring, `src/durable-objects/`, `alchemy.run.ts`, `src/infra/`, `src/env.d.ts`, `drizzle.config.ts` path.
 - Principle: `wunshot` modules state the data layer's guarantees; your app satisfies them through this wiring. Extend data logic in `db/` per the wunshot contracts, build product in routes/server fns, and heed the lints — they guard the seams.
 
-Client never sends or receives db ids; server fns unwrap cookie identity (convention if a `ById` fn becomes necessary: see `references/middleware.md`).
+Client never sends or receives internal db ids; server fns unwrap cookie identity. The one capability-handle exception is owned by `references/middleware.md` § Server-fn shape.
+
+Host verification runs `bun run check` (format check, oxlint, Tailwind lint, `tsc`, `check:cookies`, `check:token-pair`, and `db:check`); the auth/anon references own what the cookie-budget and token-pair gates protect.
 
 ## Branch chooser
 
 - Auth wiring (sudo gate, sessions UI; strategy/invariants owned by `wunshot/references/auth.md`): `references/auth.md`
+- Product-action USER bans (app-facing `getBanStates` / `assertNotBanned` state checks and `getBanScopeWeights` raw active-ledger weight with an explicit `scopes` list, `countTowardUserBan: true`; portable scope-attribution contract owned by `wunshot/references/bans.md`): `references/app.md` § Product-action bans
 - Anon token lifecycle + conversion cascade: `references/anon.md`
 - Argon2 DO + wasm kernel: `references/hashing.md`
 - Email verification, transports, deliverable vs notification: `references/email.md`

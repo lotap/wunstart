@@ -1,4 +1,3 @@
-import {createServerFn} from '@tanstack/react-start'
 import {deleteCookie} from '@tanstack/react-start/server'
 import {Schema} from 'effect'
 
@@ -22,10 +21,11 @@ import {
 } from '#/middleware/_set-anon-cookie.ts'
 import {throwKnownServerError} from '#/middleware/known-server-error.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
-import {requireAnon} from '#/middleware/require-anon.ts'
 
-export const handleEmailRequestPasscode = createServerFn({method: 'POST'})
-	.middleware([rateLimit, requireAnon])
+import {createAnonServerFn} from './_create-server-fn.ts'
+
+export const handleEmailRequestPasscode = createAnonServerFn({method: 'POST'})
+	.middleware([rateLimit])
 	.validator(Schema.toStandardSchemaV1(EmailPasscodeIntentCredentials))
 	.handler(async ({data, context: {ipAddress, userAgent, country, city, region, anon}}) => {
 		const requestPasscode = (payload: AnonTokenPayloadCustomClaims) =>

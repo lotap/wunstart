@@ -3,6 +3,7 @@ import {eslintCompatPlugin} from '@oxlint/plugins'
 import {emailLayerAllowlistRule} from './rules/email-layer-allowlist.ts'
 import {noSingleSessionRevokeRule} from './rules/no-single-session-revoke.ts'
 import {noStaticWorkersImportInMiddlewareRule} from './rules/no-static-workers-import-in-middleware.ts'
+import {serverFnBuildersRule} from './rules/server-fn-builders.ts'
 
 /**
  * Wunstart app-wiring conformity rules (routes, middleware, cookies, runtime).
@@ -17,6 +18,7 @@ const wunstartPlugin = eslintCompatPlugin({
 		'no-static-workers-import-in-middleware': noStaticWorkersImportInMiddlewareRule,
 		'no-single-session-revoke': noSingleSessionRevokeRule,
 		'email-layer-allowlist': emailLayerAllowlistRule,
+		'server-fn-builders': serverFnBuildersRule,
 	},
 })
 

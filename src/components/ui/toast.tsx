@@ -189,12 +189,23 @@ function ToastList() {
 	))
 }
 
-function Toaster({children, toastManager = toast, ...props}: ToastPrimitive.Provider.Props) {
+/**
+ * Local extension for the root layout: forward `viewportClassName` to the
+ * internal viewport (which already accepts `className`) so root can raise
+ * toasts to `z-100` above the `z-50` drawers sharing the portal. Preserve this
+ * prop when updating the generated component.
+ */
+function Toaster({
+	children,
+	toastManager = toast,
+	viewportClassName,
+	...props
+}: ToastPrimitive.Provider.Props & {viewportClassName?: string}) {
 	return (
 		<ToastProvider toastManager={toastManager} {...props}>
 			{children}
 			<ToastPortal>
-				<ToastViewport>
+				<ToastViewport className={viewportClassName}>
 					<ToastList />
 				</ToastViewport>
 			</ToastPortal>

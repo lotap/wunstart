@@ -22,7 +22,9 @@ import {
 	useLocalStorageEmail,
 } from './_hooks.ts'
 import {PasscodeForm} from './_passcode-form.tsx'
+import {SIGN_UP_FORM_STATE_KEY} from './auth-form-storage.ts'
 import {clearIdentityCache} from './identity-cache.ts'
+import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
 const LinkToSignIn = () => (
 	<Link to="/sign-in" className="mt-10 font-bold text-muted-foreground hover:underline">
@@ -48,7 +50,7 @@ export function SignUpForm() {
 		isPending: localStorageSignUpStateIsPending,
 		remove: removeLocalStorageSignUpState,
 	} = useLocalStorageAuthFormState({
-		key: 'sign-up-state',
+		key: SIGN_UP_FORM_STATE_KEY,
 	})
 
 	const [branch, setBranch] = useState<'default' | 'skip'>('default')
@@ -147,6 +149,7 @@ export function SignUpForm() {
 									label="Continue"
 									changeLabelWhileSubmitting={branch === 'default'}
 									labelWhileSubmitting="Sending code"
+									submittingNotice={branch === 'default' ? SLOW_AUTH_REQUEST_NOTICE : undefined}
 								/>
 
 								<step0Form.SubmitButton

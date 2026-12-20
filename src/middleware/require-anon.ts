@@ -10,10 +10,10 @@ export const ALREADY_SIGNED_IN_MESSAGE = 'You’re already signed in. Refresh th
 export const requireAnon = createMiddleware({type: 'function'}).server(async ({next, context}) => {
 	const ctx: unknown = context
 	// SAFETY: standalone `function` middlewares can't declare their context type,
-	// only chained `.middleware([...])` can. The global registry in start.ts provides
-	// the verified context, where `verifyAnon` verified the anon and degraded requests
-	// were already rejected. The framework types the standalone context as `undefined`,
-	// so it is widened to `unknown` before the single assertion.
+	// only chained `.middleware([...])` can. The global chain provides the verified
+	// context; the verification middlewares throw 503 on an outage before this guard
+	// runs. The framework types the standalone context as `undefined`, so it is
+	// widened to `unknown` before the single assertion.
 	const {anon} = ctx as GlobalServerFnContext
 
 	if (!anon) throwKnownServerError(400, ALREADY_SIGNED_IN_MESSAGE)

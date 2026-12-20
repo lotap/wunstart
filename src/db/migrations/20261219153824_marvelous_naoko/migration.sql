@@ -1,0 +1,2 @@
+CREATE INDEX "email_change_recoveries_window_expires_at_index" ON "email_change_recoveries" ("window_expires_at");--> statement-breakpoint
+CREATE INDEX "email_change_recoveries_archive_window_expires_at_index" ON "email_change_recoveries_archive" ("window_expires_at");

@@ -1,7 +1,18 @@
 import {Schema, SchemaTransformation} from 'effect'
 
-// From: https://github.com/open-circle/valibot/blob/main/library/src/regex.ts
-const EMAIL_REGEX = /^[\w+-]+(?:\.[\w+-]+)*@[\da-z]+(?:[.-][\da-z]+)*\.[a-z]{2,}$/iu
+import {RECOVERY_CODE_LENGTH} from '#/db/models/email-change-recoveries/consts.ts'
+import {RESTORE_CODE_LENGTH} from '#/db/models/user-restore-grants/consts.ts'
+
+/**
+ * ASCII-only on purpose: under the `u` flag, `\w` Unicode-folds U+017F (long s)
+ * to `s`, so an NFKC-normalizing mail provider could deliver one account string
+ * to the same inbox as its ASCII spelling. Input is trimmed and lowercased
+ * first, so Kelvin sign (U+212A) arrives here as ASCII `k`; everything still
+ * non-ASCII is rejected.
+ *
+ * From: https://github.com/open-circle/valibot/blob/main/library/src/regex.ts
+ */
+const EMAIL_REGEX = /^[\w+-]+(?:\.[\w+-]+)*@[\da-z]+(?:[.-][\da-z]+)*\.[a-z]{2,}$/i
 
 export const Email = Schema.String.pipe(
 	// trim() to handle common input quirks with leading/trailing whitespace
@@ -29,12 +40,16 @@ export const Password = Schema.String.pipe(
 	 */
 	Schema.check(Schema.isMinLength(8, {message: 'Passwords need at least 8 characters.'})),
 	/**
-	 * The `normalize` transformation is used to ensure consistent unicode support.
-	 * Read more about unicode normalization [here](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/String/normalize#description)
+	 * NFC is required by RFC 8265’s OpaqueString profile and recommended by
+	 * [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html).
+	 * This schema and the Rust hasher both apply it: the layers must agree or
+	 * every non-ASCII password stops verifying.
+	 *
+	 * [RFC 8265](https://www.rfc-editor.org/rfc/rfc8265)
 	 */
 	Schema.decode(
 		SchemaTransformation.transform({
-			decode: (s: string) => s.normalize('NFKC'),
+			decode: (s: string) => s.normalize('NFC'),
 			encode: (s) => s,
 		}),
 	),
@@ -56,6 +71,24 @@ export const Passcode = Schema.String.pipe(
 	Schema.check(
 		Schema.isPattern(/^\d{6}$/, {
 			message: 'Passcodes are 6 digits — check the code we sent.',
+		}),
+	),
+)
+
+/** The emailed email-change recovery code. Distinct from a six-digit passcode. */
+export const RecoveryCode = Schema.String.pipe(
+	Schema.check(
+		Schema.isPattern(new RegExp(`^\\d{${RECOVERY_CODE_LENGTH}}$`), {
+			message: `That code should be ${RECOVERY_CODE_LENGTH} digits. Check the email we sent.`,
+		}),
+	),
+)
+
+/** The emailed account-reactivation code. Distinct from `RecoveryCode` and the six-digit passcode. */
+export const RestoreCode = Schema.String.pipe(
+	Schema.check(
+		Schema.isPattern(new RegExp(`^\\d{${RESTORE_CODE_LENGTH}}$`), {
+			message: `That code should be ${RESTORE_CODE_LENGTH} digits. Check the email we sent.`,
 		}),
 	),
 )

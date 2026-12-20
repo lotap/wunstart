@@ -1,9 +1,9 @@
 import {createInsertSchema, createSelectSchema} from 'drizzle-orm/effect-schema'
 import {Effect, Schema, Struct} from 'effect'
 
-import {PGVerboseInterval, UUID, withNullDefault} from '#/db/helpers/validators.ts'
+import {PositiveInt, UUID, withNullDefault} from '#/db/helpers/validators.ts'
 
-import {PENALTY_INTERVAL_INITIAL} from './consts.ts'
+import {PENALTY_INTERVAL_INITIAL_SECONDS} from './consts.ts'
 import {activeTable} from './schemas.ts'
 
 /// PRIMITIVES ///
@@ -12,8 +12,8 @@ const insertPrimitive = createInsertSchema(activeTable)
 
 const selectPrimitive = createSelectSchema(activeTable)
 
-const PenaltyInterval = Schema.optional(PGVerboseInterval).pipe(
-	Schema.withDecodingDefault(Effect.succeed(PENALTY_INTERVAL_INITIAL)),
+const PenaltySeconds = Schema.optional(PositiveInt).pipe(
+	Schema.withDecodingDefault(Effect.succeed(PENALTY_INTERVAL_INITIAL_SECONDS)),
 )
 
 /// INSERT ///
@@ -35,7 +35,7 @@ const insertBaseVariant = insertPrimitive
 			totalWeight: (field) => field.pipe(Schema.withDecodingDefault(Effect.succeed(BigInt(0)))),
 		}),
 	)
-	.mapFields(Struct.assign({penaltyInterval: PenaltyInterval}))
+	.mapFields(Struct.assign({penaltySeconds: PenaltySeconds}))
 
 export const Insert = Schema.Union([
 	insertBaseVariant.mapFields(

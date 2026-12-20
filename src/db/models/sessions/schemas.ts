@@ -1,7 +1,7 @@
-import {sql} from 'drizzle-orm'
 import {bigint, inet, smallint, text, timestamp, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
+import {rawSqlNowPlusInterval} from '#/db/helpers/raw-sql.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
 import {activeTable as users, archiveTable as usersArchive} from '#/db/models/users/schemas.ts'
 
@@ -27,12 +27,12 @@ export const activeTable = createActiveTable(tableName, {
 		.references(() => users.id),
 	nonceHash: text().notNull(),
 	/**
-	 * A default cannot bind a param, so the interval is spliced. Safe because
-	 * `SESSION_EXPIRATION_DAYS` is a module constant, never request data
+	 * This is the sliding expiry; the absolute cap is derived from `createdAt`
+	 * in the session queries, not stored here.
 	 */
 	expiresAt: timestamp(TIMESTAMPTZ_CONFIG)
 		.notNull()
-		.default(sql.raw(`now() + '${SESSION_EXPIRATION_DAYS} days'::interval`)),
+		.default(rawSqlNowPlusInterval(`${SESSION_EXPIRATION_DAYS} days`)),
 	graceExpiresAt: timestamp(TIMESTAMPTZ_CONFIG),
 	graceToken: text(),
 	revokedAt: timestamp(TIMESTAMPTZ_CONFIG),

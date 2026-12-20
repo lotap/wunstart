@@ -53,7 +53,10 @@ const environmentGroups: Array<{
 				description: (
 					<>
 						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for access tokens. New
-						tokens use the first pair.
+						tokens use the first pair; a distinct set is required per token purpose, environment,
+						and database. Operator key ids are unique and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes.
 					</>
 				),
 			},
@@ -62,7 +65,9 @@ const environmentGroups: Array<{
 				description: (
 					<>
 						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for anonymous identity
-						tokens.
+						tokens. Operator key ids are unique and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes.
 					</>
 				),
 			},
@@ -71,13 +76,21 @@ const environmentGroups: Array<{
 				description: (
 					<>
 						Required. Rotatable <InlineCode>id:secret</InlineCode> pairs for refresh tokens.
+						Operator key ids are unique and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes.
 					</>
 				),
 			},
 			{
 				name: 'REFRESH_GRACE_TOKEN_SECRETS',
 				description: (
-					<>Required. Separate pairs for the short-lived refresh grace token used during retries.</>
+					<>
+						Required. Separate pairs for the short-lived refresh grace token used during retries.
+						Operator key ids are unique and capped at{' '}
+						<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> serialized JWT{' '}
+						<InlineCode>kid</InlineCode> header bytes.
+					</>
 				),
 			},
 		],
@@ -132,8 +145,12 @@ const environmentGroups: Array<{
 				name: 'APP_URL',
 				description: (
 					<>
-						Public app URL used by email for the wordmark and sign-up address. The forwarder passes
-						the dev port; production reads the deployed Worker URL.
+						Public origin that builds the wordmark, footer URL text, account recovery and
+						reactivation addresses, and sign-up address, and gates every rendered email{' '}
+						<InlineCode>href</InlineCode>/<InlineCode>src</InlineCode> to its origin (rejecting
+						relative/foreign URLs and a <InlineCode>&lt;base&gt;</InlineCode> tag). Trailing slashes
+						are trimmed from the built account addresses. The forwarder passes the dev port;
+						production reads the deployed Worker URL.
 					</>
 				),
 			},

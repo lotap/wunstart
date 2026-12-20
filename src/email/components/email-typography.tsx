@@ -1,7 +1,6 @@
+import {cn} from 'cn'
 import type {ReactNode} from 'react'
 import {Heading, Text} from 'react-email'
-
-import {cn} from '#/lib/utils.ts'
 
 /** Page title for every transactional email. One h1 per message. */
 export function EmailHeading({children, className}: {children: ReactNode; className?: string}) {

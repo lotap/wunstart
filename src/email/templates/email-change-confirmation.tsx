@@ -25,13 +25,20 @@ export default function EmailChangeConfirmation({
 		<SecurityNotificationLayout
 			appUrl={appUrl}
 			preview={`Your ${appInfo.name} email was changed`}
-			heading="You’ve changed your email"
+			heading="Your account email was changed"
 		>
 			<SecurityDetailRows occurredAt={occurredAt} {...context} />
 
-			<EmailText className="mb-4">If this was you, there’s nothing else you need to do.</EmailText>
+			<EmailText className="mb-4">
+				This email address is no longer on your {appInfo.name} account.
+			</EmailText>
 
-			<EmailText>Otherwise, sign in with a passcode to recover your account.</EmailText>
+			<EmailText className="mb-4">If you made this change, you can ignore this email.</EmailText>
+
+			<EmailText>
+				If you didn’t make this change, someone else may have access to your {appInfo.name} account.
+				This address is no longer on the account, so it can’t be used to undo the change.
+			</EmailText>
 		</SecurityNotificationLayout>
 	)
 }

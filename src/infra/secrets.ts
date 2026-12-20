@@ -114,12 +114,12 @@ export const assertDistinctTokenSecrets = Effect.gen(function* () {
 
 		for (const pair of pairs) {
 			if (committedSecrets.has(pair.secret)) {
-				return yield* fail(`${name} pair ${pair.kid} reuses a committed dev secret`)
+				return yield* fail(`${name} pair ${pair.keyId} reuses a committed dev secret`)
 			}
 
 			if (Buffer.byteLength(pair.secret, 'utf8') < MIN_SECRET_BYTES) {
 				return yield* fail(
-					`${name} pair ${pair.kid} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local`,
+					`${name} pair ${pair.keyId} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local`,
 				)
 			}
 

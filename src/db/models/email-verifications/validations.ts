@@ -51,6 +51,8 @@ export const ByUser = selectPrimitive
 	.mapFields(Struct.pick(['userId']))
 	.mapFields(Struct.evolve({userId: () => UUID}))
 
+export const ByEmail = selectPrimitive.mapFields(Struct.pick(['email']))
+
 export const WithPasscode = selectPrimitive.mapFields(Struct.pick(['id', 'passcodeHash']))
 
 const byEmailAndEntityIdBase = selectPrimitive.mapFields(Struct.pick(['anonId', 'email', 'userId']))

@@ -3,6 +3,7 @@ import {RuleTester} from 'oxlint/plugins-dev'
 import {emailLayerAllowlistRule} from './email-layer-allowlist.ts'
 import {noSingleSessionRevokeRule} from './no-single-session-revoke.ts'
 import {noStaticWorkersImportInMiddlewareRule} from './no-static-workers-import-in-middleware.ts'
+import {serverFnBuildersRule} from './server-fn-builders.ts'
 
 const tester = new RuleTester({languageOptions: {parserOptions: {lang: 'ts'}}})
 
@@ -67,6 +68,11 @@ tester.run(
 			{
 				code: "import {verifyAnon} from '#/db/ops/auth/verify-anon.ts';",
 				filename: 'src/middleware/verify-anon.ts',
+				errors: [{messageId: 'staticWorkersImport'}],
+			},
+			{
+				code: "import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts';",
+				filename: 'src/middleware/_run-op.server.ts',
 				errors: [{messageId: 'staticWorkersImport'}],
 			},
 			{
@@ -230,6 +236,112 @@ tester.run('wunstart/email-layer-allowlist', emailLayerAllowlistRule, {
 			code: "const m = await import('#/email/layer.ts');",
 			filename: 'src/routes/settings.tsx',
 			errors: [{messageId: 'emailLayerOutsideAllowlist'}],
+		},
+	],
+})
+
+tester.run('wunstart/server-fn-builders', serverFnBuildersRule, {
+	valid: [
+		{
+			code: "import {createServerFn} from '@tanstack/react-start'\nexport const createAuthenticatedServerFn = createServerFn().middleware([requireAuth])",
+			filename: '/repo/src/server-fns/_create-server-fn.ts',
+		},
+		{
+			code: "import {createAuthenticatedServerFn} from './_create-server-fn.ts'\nexport const handleExample = createAuthenticatedServerFn({method: 'GET'}).handler(async () => null)",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "import {useServerFn} from '@tanstack/react-start'",
+			filename: 'src/components/auth/email-change.tsx',
+		},
+		{
+			code: "import type {createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "import {type createServerFn, useServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "import {useServerFn, type createServerFn as RawFactory} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "import {type useServerFn as createServerFn, useServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "export {type createServerFn, useServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "export {type useServerFn as createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "export type {createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+		{
+			code: "const m = await import('./helper.ts')",
+			filename: 'src/server-fns/handle-example.ts',
+		},
+	],
+	invalid: [
+		{
+			code: "import {createServerFn} from '@tanstack/react-start'\nexport const handleLeak = createServerFn({method: 'POST'}).handler(async () => null)",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}, {messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "import {createServerFn as rawServerFn} from '@tanstack/react-start'\nexport const handleLeak = rawServerFn({method: 'POST'}).handler(async () => null)",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "import * as start from '@tanstack/react-start'\nexport const handleLeak = start.createServerFn({method: 'POST'}).handler(async () => null)",
+			filename: 'src/routes/settings/-components/leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}, {messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "export {createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "export * from '@tanstack/start-client-core'",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "const start = await import('@tanstack/react-start')",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "export const handleLeak = createServerFn({method: 'POST'}).handler(async () => null)",
+			filename: 'src/routes/settings/-components/leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "export const handleLeak = start.createServerFn({method: 'POST'}).handler(async () => null)",
+			filename: 'src/routes/settings/-components/leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "import {type useServerFn, createServerFn} from '@tanstack/react-start'\nexport const handleLeak = createServerFn({method: 'POST'}).handler(async () => null)",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}, {messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "export {type useServerFn, createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
+		},
+		{
+			code: "export {type createServerFn as RawFactory, createServerFn} from '@tanstack/react-start'",
+			filename: 'src/server-fns/handle-leak.ts',
+			errors: [{messageId: 'serverFnBuilder'}],
 		},
 	],
 })

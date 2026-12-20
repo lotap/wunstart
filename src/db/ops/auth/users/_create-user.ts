@@ -95,21 +95,38 @@ export const createUser = Effect.fn('createUser')(function* ({
 
 	const now = yield* DateTime.now
 
-	/** Concurrently create a session, archive the anon token if it exists, and generate an access token */
-	const [session, anonsArchive, access] = yield* Effect.all(
+	/**
+	 * Create the session and archive the Anon token concurrently; the access
+	 * token needs the transaction-returned session id.
+	 */
+	const [session, anonsArchive] = yield* Effect.all(
 		[
-			createSession({userId, ipAddress, userAgent, country, city, region, ...sessionNonce}, tx),
+			createSession(
+				{
+					userId,
+					ipAddress,
+					userAgent,
+					country,
+					city,
+					region,
+					expectedAuthGeneration: user.authGeneration,
+					...sessionNonce,
+				},
+				tx,
+			),
 			retireAnon(
 				{tokenData: anonTokenPayload, userId, ipAddress, userAgent, country, city, region},
 				tx,
 			),
-			generateAccessToken({
-				userId,
-				sudoExpiresAt: DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW}),
-			}),
 		],
 		{concurrency: 'unbounded'},
 	)
+
+	const access = yield* generateAccessToken({
+		userId,
+		sessionId: session.id,
+		sudoExpiresAt: DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW}),
+	})
 
 	return {
 		user,

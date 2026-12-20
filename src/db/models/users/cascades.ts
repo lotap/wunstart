@@ -1,13 +1,17 @@
-import {eq} from 'drizzle-orm'
+import {and, eq, inArray, sql} from 'drizzle-orm'
 import {Effect} from 'effect'
 
 import {createArchiveFn} from '#/db/helpers/archive-fns.ts'
+import {createRestoreFn} from '#/db/helpers/restore-fns.ts'
 import {
 	activeTable as activities,
 	archiveTable as activitiesArchive,
 } from '#/db/models/activities/schemas.ts'
 import {archiveTable as anonsArchive} from '#/db/models/anons/schemas.ts'
+import * as bansCascades from '#/db/models/bans/cascades.ts'
 import {activeTable as bans, archiveTable as bansArchive} from '#/db/models/bans/schemas.ts'
+import * as emailChangeRecoveriesCascades from '#/db/models/email-change-recoveries/cascades.ts'
+import {archiveTable as emailChangeRecoveriesArchive} from '#/db/models/email-change-recoveries/schemas.ts'
 import * as emailVerificationsCascades from '#/db/models/email-verifications/cascades.ts'
 import {archiveTable as emailVerificationsArchive} from '#/db/models/email-verifications/schemas.ts'
 import * as sessionsCascades from '#/db/models/sessions/cascades.ts'
@@ -48,6 +52,16 @@ export const archive = createArchiveFn({
 					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
 				),
 
+			emailChangeRecoveriesCascades
+				.archiveByUser(
+					{userId: id},
+					{tx, extraData: {usersArchiveId: archiveId, archivedByRemoval: true}},
+				)
+				.pipe(
+					// A User without an active recovery anchor has nothing to cascade
+					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
+				),
+
 			// The archived twins still reference users.id (rows may have been
 			// written before their user's deletion or by the child archivals
 			// above). Runs last so it sweeps everything, and pairs each row's
@@ -76,6 +90,145 @@ export const archive = createArchiveFn({
 				.update(emailVerificationsArchive)
 				.set({usersArchiveId: archiveId, userId: null})
 				.where(eq(emailVerificationsArchive.userId, id)),
+
+			/**
+			 * The anchor archived by this removal is already linked; earlier
+			 * archived anchors keep their state but join the same removal record.
+			 */
+			tx
+				.update(emailChangeRecoveriesArchive)
+				.set({usersArchiveId: archiveId, userId: null})
+				.where(eq(emailChangeRecoveriesArchive.userId, id)),
 		]
 	},
+})
+
+/// RESTORE ///
+
+/** The restored identity and the anchor code hashed before the transaction */
+type RestoreInput = {
+	archiveId: bigint
+	email: string
+	/** `null` when the restore did not use the CURRENT grant or no anchor was live */
+	anchorCodeHash: string | null
+}
+
+/**
+ * Restores the archived User and re-points its active rows. Bans earned while
+ * removed become USER-scope and merge with any pre-removal ban. The CURRENT
+ * grant re-arms a live anchor; the caller closes the grant group afterward.
+ */
+export const restore = createRestoreFn<
+	RestoreInput,
+	(typeof archiveTable)['$inferSelect'],
+	typeof activeTable
+>({
+	selectFn: queries.archiveSelectByArchiveId,
+	activeTable,
+	archiveTable,
+	toActiveRow: (archived, input) => ({
+		id: archived.id,
+		createdAt: archived.createdAt,
+		updatedAt: sql`now()`,
+		email: input.email,
+		passwordHash: null,
+		/** Advance past pre-removal credential proofs; restore’s own session uses this value. */
+		authGeneration: archived.authGeneration + 1,
+	}),
+	cascades: (tx, [archived], input) => [
+		tx
+			.update(activities)
+			.set({usersArchiveId: null, userId: archived.id})
+			.where(eq(activities.usersArchiveId, input.archiveId)),
+
+		/**
+		 * A restored User must end up with at most one USER-scope ban. A pre-removal
+		 * ban keeps USER scope, while a ban earned during removal is ARCHIVED_USER;
+		 * both can exist, and the unique constraint would reject converting both to
+		 * the same live user target.
+		 */
+		Effect.gen(function* () {
+			const removedUserBans = yield* tx
+				.select()
+				.from(bans)
+				.where(
+					and(
+						eq(bans.usersArchiveId, input.archiveId),
+						inArray(bans.scope, ['USER', 'ARCHIVED_USER']),
+					),
+				)
+				.for('update')
+
+			const existingUserBan = removedUserBans.find((ban) => ban.scope === 'USER')
+			const archivedUserBan = removedUserBans.find((ban) => ban.scope === 'ARCHIVED_USER')
+
+			if (existingUserBan && archivedUserBan) {
+				/** Merge the two rows: keep the later expiry, combine evidence and weight. */
+				const expiresAt = [existingUserBan.expiresAt, archivedUserBan.expiresAt]
+					.filter((value): value is Date => value !== null)
+					.reduce<Date | null>(
+						(latest, value) => (latest === null || value > latest ? value : latest),
+						null,
+					)
+
+				yield* tx
+					.update(bans)
+					.set({
+						userId: archived.id,
+						usersArchiveId: null,
+						activityIds: [
+							...new Set([...existingUserBan.activityIds, ...archivedUserBan.activityIds]),
+						],
+						activitiesArchiveIds: [
+							...new Set([
+								...existingUserBan.activitiesArchiveIds,
+								...archivedUserBan.activitiesArchiveIds,
+							]),
+						],
+						totalWeight: existingUserBan.totalWeight + archivedUserBan.totalWeight,
+						expiresAt,
+					})
+					.where(eq(bans.id, existingUserBan.id))
+
+				/**
+				 * Archive the merged-away row in its own pre-merge state: the survivor
+				 * above carries the union, and the twin row is the provenance of the ban
+				 * earned while removed. The archive call deletes the active row itself.
+				 */
+				yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
+			} else if (archivedUserBan) {
+				/** Convert the ban earned while the account was removed to the live USER scope. */
+				yield* tx
+					.update(bans)
+					.set({
+						scope: 'USER',
+						userId: archived.id,
+						usersArchiveId: null,
+					})
+					.where(eq(bans.id, archivedUserBan.id))
+			} else if (existingUserBan) {
+				/** Restore the pre-removal ban to the live user. */
+				yield* tx
+					.update(bans)
+					.set({userId: archived.id, usersArchiveId: null})
+					.where(eq(bans.id, existingUserBan.id))
+			}
+		}),
+
+		/** Only CURRENT restores with a live anchor supply a code hash. */
+		input.anchorCodeHash === null
+			? Effect.void
+			: emailChangeRecoveriesCascades
+					.restoreByUsersArchiveId(
+						{
+							usersArchiveId: input.archiveId,
+							userId: archived.id,
+							codeHash: input.anchorCodeHash,
+						},
+						{tx},
+					)
+					// The anchor's window can close between the notice and the restore;
+					// a restore without a live anchor is still a complete restore.
+					.pipe(Effect.catchTag('RestoreNotFoundError', () => Effect.void)),
+	],
 })

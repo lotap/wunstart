@@ -149,7 +149,7 @@ export const frameworks: Array<Framework> = [
 		docs: 'https://developers.cloudflare.com/durable-objects/',
 		role: 'Stateful runtime',
 		description:
-			'Cloudflare Durable Objects run the Argon2 auth hasher. A user or Anon id addresses each hasher instance, so hashing runs at the edge without keeping secrets in the Worker.',
+			'Cloudflare Durable Objects run the Argon2 auth hasher. Authenticated work addresses a User instance; pre-auth hashing addresses the client network, so hashing runs at the edge without keeping secrets in the Worker.',
 		where: 'src/durable-objects · src/infra/website.ts',
 		areas: ['src/durable-objects', 'src/infra/website.ts'],
 		skills: ['wunstart', 'workers-best-practices', 'cloudflare'],

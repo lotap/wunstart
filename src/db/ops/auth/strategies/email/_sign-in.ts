@@ -2,17 +2,20 @@ import {DateTime, Effect} from 'effect'
 
 import {DB} from '#/db/index.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {createSession} from '#/db/ops/auth/sessions/_create-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
+import {opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
 import {renderSignInNotification} from '#/email/templates/sign-in-notification.tsx'
 
 import {burnPasscode} from './_burn-passcode.ts'
+import {EMAIL_VERIFY_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
 import type {VerifyPasscodeContext} from './_verify-passcode-context.ts'
 import {verify} from './_verify.ts'
 
@@ -25,10 +28,11 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 	user: {
 		id: string
 		email: string
+		authGeneration: number
 	}
 	ctx: VerifyPasscodeContext
 }) {
-	const {id: userId, email: userEmail} = user
+	const {id: userId, email: userEmail, authGeneration} = user
 
 	return yield* Effect.gen(function* () {
 		/**
@@ -46,7 +50,7 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 				Effect.gen(function* () {
 					/**
 					 * Burn the passcode so it cannot be reused. Fails if a concurrent
-					 * submission or reset got there first. Must run before retireAnon so
+					 * submission or rotation got there first. Must run before retireAnon so
 					 * the anon cascade finds the archive row
 					 */
 					yield* burnPasscode({
@@ -57,19 +61,26 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 						tx,
 					})
 
-					/** Concurrently create a session, generate an access token, and archive the anon token if it exists. */
-					const [_session, _access, _retiredAnon] = yield* Effect.all(
+					/**
+					 * Create the session and archive the Anon token concurrently; the
+					 * access token needs the transaction-returned session id.
+					 */
+					const [createdSession, anonArchive] = yield* Effect.all(
 						[
 							createSession(
-								{userId, ipAddress, userAgent, country, city, region, nonce, nonceHash},
+								{
+									userId,
+									ipAddress,
+									userAgent,
+									country,
+									city,
+									region,
+									nonce,
+									nonceHash,
+									expectedAuthGeneration: authGeneration,
+								},
 								tx,
 							),
-							generateAccessToken({
-								userId,
-								sudoExpiresAt: DateTime.add(now, {
-									milliseconds: SUDO_EXPIRATION_WINDOW,
-								}),
-							}),
 							retireAnon(
 								{tokenData: anonTokenPayload, userId, ipAddress, userAgent, country, city, region},
 								tx,
@@ -78,7 +89,26 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 						{concurrency: 'unbounded'},
 					)
 
-					return {session: _session, access: _access, retiredAnon: _retiredAnon}
+					const accessToken = yield* generateAccessToken({
+						userId,
+						sessionId: createdSession.id,
+						sudoExpiresAt: DateTime.add(now, {
+							milliseconds: SUDO_EXPIRATION_WINDOW,
+						}),
+					})
+
+					return {session: createdSession, access: accessToken, retiredAnon: anonArchive}
+				}),
+			),
+		).pipe(
+			Effect.catchTag('AuthGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'SESSION_REVOKED_DURING_SIGN_IN',
+					/** The passcode was valid; the identity changed before the insert. Audit only, no ban weight */
+					meta: {credential: email},
+					anonId: anonTokenPayload.registered ? anonTokenPayload.id : undefined,
+					rateAllowance: Infinity,
+					message: EMAIL_VERIFY_GENERIC_FAILURE_MESSAGE,
 				}),
 			),
 		)
@@ -119,6 +149,6 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 		}
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId)),
+		Effect.provide(HashingStub.layer(userHasherKey(userId))),
 	)
 })

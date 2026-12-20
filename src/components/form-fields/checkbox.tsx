@@ -8,19 +8,22 @@ export function CheckboxField({
 	label,
 	description,
 }: {
-	field: FieldWithValue<boolean | undefined>
+	field: FieldWithValue<boolean>
 	label: string
 	description?: string
 }) {
 	return (
 		<Field orientation="horizontal">
 			<Checkbox
+				className="cursor-pointer"
 				id={field.name}
-				checked={field.value ?? false}
+				checked={field.value}
 				onCheckedChange={(checked) => field.handleChange(checked)}
 			/>
 			<FieldContent>
-				<FieldLabel htmlFor={field.name}>{label}</FieldLabel>
+				<FieldLabel className="cursor-pointer" htmlFor={field.name}>
+					{label}
+				</FieldLabel>
 				{description && <FieldDescription>{description}</FieldDescription>}
 			</FieldContent>
 		</Field>

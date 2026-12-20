@@ -1,6 +1,8 @@
-import type {ComponentProps} from 'react'
-
-import {Button} from '#/components/ui/button.tsx'
+import {
+	PendingActionButton,
+	type PendingNoticeConfig,
+} from '#/components/global/pending-action-button.tsx'
+import type {ButtonProps} from '#/components/ui/button.tsx'
 import {Field} from '#/components/ui/field.tsx'
 import {Spinner} from '#/components/ui/spinner.tsx'
 import {useFormContext} from '#/hooks/use-app-form.ts'
@@ -10,28 +12,33 @@ export function SubmitButton({
 	changeLabelWhileSubmitting = true,
 	labelWhileSubmitting = 'Submitting',
 	buttonProps = {},
+	submittingNotice,
 }: {
 	label?: string
 	changeLabelWhileSubmitting?: boolean
 	labelWhileSubmitting?: string
-	buttonProps?: ComponentProps<typeof Button>
+	buttonProps?: ButtonProps
+	submittingNotice?: PendingNoticeConfig
 }) {
 	const form = useFormContext()
+	const {disabled, ...restButtonProps} = buttonProps
 
 	return (
 		<form.Subscribe selector={(state) => state.isSubmitting}>
 			{(isSubmitting) => (
 				<Field>
-					<Button
+					<PendingActionButton
 						size="lg"
 						className="w-full font-bold"
-						{...buttonProps}
+						{...restButtonProps}
 						type="submit"
-						disabled={buttonProps.disabled || isSubmitting}
+						pending={isSubmitting}
+						disabled={disabled}
+						pendingNotice={submittingNotice}
 					>
 						{changeLabelWhileSubmitting && isSubmitting ? labelWhileSubmitting : label}
 						{changeLabelWhileSubmitting && isSubmitting && <Spinner data-icon="inline-end" />}
-					</Button>
+					</PendingActionButton>
 				</Field>
 			)}
 		</form.Subscribe>

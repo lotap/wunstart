@@ -1,10 +1,13 @@
 import {DateTime, Effect, Option, Schema} from 'effect'
 
+import {DB} from '#/db/index.ts'
 import {SESSION_EXPIRATION_DAYS} from '#/db/models/sessions/consts.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {retryTransientDb} from '#/db/ops/_retry.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
@@ -21,11 +24,12 @@ import {
 import {GRACE_REPLAY_FAILURES} from '#/db/ops/auth/tokens/grace-token-policies.ts'
 import {REFRESH_TOKEN_FAILURES} from '#/db/ops/auth/tokens/refresh-token-policies.ts'
 import {authTokenFailure} from '#/db/ops/auth/tokens/token-error.ts'
+import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
 import {renderSessionEndedNotification} from '#/email/templates/session-ended-notification.tsx'
-import {SESSION_EXPIRED_MESSAGE, SESSION_REFUSED_MESSAGE} from '#/isomorphic/auth-messages.ts'
+import {SESSION_EXPIRED_MESSAGE} from '#/isomorphic/auth-messages.ts'
 
 import {decodeRefreshSession} from './_refresh-session.ts'
 import {REFRESH_GRACE_SECONDS} from './consts.ts'
@@ -42,7 +46,7 @@ type SessionRow = Effect.Success<
 	ReturnType<typeof sessionsQueries.selectFromUnexpiredUnrevoked>
 >[number]
 
-/** Loads an unexpired, unrevoked session by id; fails with SESSION_NOT_FOUND if it's missing */
+/** Loads a session that is unexpired, unrevoked, and inside its absolute cap; fails with SESSION_NOT_FOUND if it's missing */
 const getSessionRow = Effect.fn('getSessionRow')(function* (sessionId: string) {
 	/** Find the session by id */
 	const [rowData] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: sessionId})
@@ -98,7 +102,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 		})
 
 	const now = yield* DateTime.now
-	const newExpiresAt = DateTime.add(now, {days: SESSION_EXPIRATION_DAYS})
+	const slidingExpiresAt = DateTime.add(now, {days: SESSION_EXPIRATION_DAYS})
 	const graceExpiresAt = DateTime.add(now, {seconds: REFRESH_GRACE_SECONDS})
 
 	const {
@@ -116,7 +120,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 		refreshGeneration: rowData.refreshGeneration,
 		nextNonceHash,
 		graceExpiresAt,
-		expiresAt: newExpiresAt,
+		expiresAt: slidingExpiresAt,
 		graceToken,
 		ipAddress,
 		userAgent,
@@ -131,12 +135,14 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 	 */
 	if (!updatedSession) return Option.none()
 
-	/** Sign new tokens with the committed generation and expiry */
+	/** Sign new tokens with the committed generation and clamped expiry */
+	const sessionExpiresAt = DateTime.fromDateUnsafe(updatedSession.expiresAt)
+
 	const [access, newRefreshToken] = yield* Effect.all(
 		[
-			generateAccessToken({userId: rowData.userId}),
+			generateAccessToken({userId: rowData.userId, sessionId: rowData.id}),
 			generateRefreshToken({
-				exp: newExpiresAt,
+				exp: sessionExpiresAt,
 				sessionId: rowData.id,
 				generation: updatedSession.refreshGeneration,
 				nonce: nextNonce,
@@ -150,7 +156,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 		newAccessToken: access.token,
 		accessTokenExpiresAt: access.exp,
 		newRefreshToken,
-		sessionExpiresAt: newExpiresAt,
+		sessionExpiresAt,
 	})
 })
 
@@ -209,6 +215,48 @@ const notifyReuseReplay = Effect.fn('notifyReuseReplay')(function* ({
 	yield* send({to: user.email, subject, html, text})
 })
 
+/** Notifies the owner after a family revocation, then fails with the reuse verdict. */
+const failReuseReplay = Effect.fn('failReuseReplay')(function* ({
+	userId,
+	ipAddress,
+	userAgent,
+	country,
+	city,
+	region,
+	timezone,
+}: {
+	userId: string
+	ipAddress: string
+	userAgent: string
+	country: string
+	city: string | null
+	region: string | null
+	timezone: string | null
+}) {
+	/**
+	 * Not a Fork to ensure that a worker isolate does not eject without attempting
+	 * the notification. Instead use ignore with logging
+	 */
+	yield* notifyReuseReplay({
+		userId,
+		ipAddress,
+		userAgent,
+		country,
+		city,
+		region,
+		timezone,
+	}).pipe(
+		Effect.ignore({log: true, message: 'Failed to notify the account owner of session reuse'}),
+	)
+
+	return yield* authTokenFailure({
+		failureCause: 'REFRESH_TOKEN_REUSE',
+		userId,
+		/** Probably a token theft victim, don't penalize */
+		message: SESSION_EXPIRED_MESSAGE,
+	})
+})
+
 /**
  * Revokes session, used when a token more than 1 generation behind is presented
  *
@@ -234,11 +282,7 @@ const revokeForReuse = Effect.fn('revokeForReuse')(function* ({
 	/** Revoke first. The email is a best-effort notification, never a blocker */
 	yield* sessionsQueries.revoke({id: session.id})
 
-	/**
-	 * Not a Fork to ensure that a worker isolate does not eject without attempting
-	 * the notification. Instead use ignore with logging
-	 */
-	yield* notifyReuseReplay({
+	return yield* failReuseReplay({
 		userId: session.userId,
 		ipAddress,
 		userAgent,
@@ -246,15 +290,6 @@ const revokeForReuse = Effect.fn('revokeForReuse')(function* ({
 		city,
 		region,
 		timezone,
-	}).pipe(
-		Effect.ignore({log: true, message: 'Failed to notify the account owner of session reuse'}),
-	)
-
-	return yield* authTokenFailure({
-		failureCause: 'REFRESH_TOKEN_REUSE',
-		userId: session.userId,
-		/** Probably a token theft victim, don't penalize */
-		message: SESSION_EXPIRED_MESSAGE,
 	})
 })
 
@@ -281,7 +316,7 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 	region: string | null
 	timezone: string | null
 }) {
-	const {id, userId, graceToken, graceExpiresAt, refreshGeneration, expiresAt} = session
+	const {id, userId, graceToken, graceExpiresAt, refreshGeneration} = session
 
 	/** Should be impossible - generations past the initial session should always have grace data */
 	if (graceToken === null || graceExpiresAt === null)
@@ -292,13 +327,12 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 	const graceTokenData = yield* extractRefreshGraceToken(graceToken).pipe(
 		/**
 		 * An HKDF failure is infrastructure, not a token verdict: fail it so the
-		 * request degrades instead of clearing a live cookie pair. An unknown
-		 * grace `kid` is treated as a rotated-out secret; an unreadable token is
+		 * request degrades instead of clearing a live cookie pair. A grace key id
+		 * missing from the map (`kid` header) is treated as a rotated-out secret; an unreadable token is
 		 * config/corruption. Both are weight 0 and are treated as an invalid token
 		 * (cookies clear, user can sign in again) instead of an infrastructure
-		 * failure: an INTERNAL_ERROR here becomes a degraded 503 that blocks every
-		 * server fn, including sign-in, on every retry. A nonce mismatch stays
-		 * charged.
+		 * failure: an INTERNAL_ERROR here becomes a 503 that blocks every server fn,
+		 * including sign-in, on every retry. A nonce mismatch stays charged.
 		 */
 		Effect.catchTag('JwtHandlerError', (error) => {
 			const verdict = jwtFailureVerdict(error)
@@ -328,32 +362,111 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 			message: SESSION_EXPIRED_MESSAGE,
 		})
 
-	/** An authentic gen-1 token after the grace window is reuse: revoke the family. */
-	if (graceExpiresAt.getTime() <= DateTime.nowUnsafe().epochMilliseconds)
-		return yield* revokeForReuse({session, ipAddress, userAgent, country, city, region, timezone})
+	const db = yield* DB
 
-	const sessionExpiresAt = DateTime.fromDateUnsafe(expiresAt)
+	const outcome = yield* retryTransientDb(
+		db.transaction((tx) =>
+			Effect.gen(function* () {
+				/**
+				 * Lock and revalidate the live row in the same transaction that signs.
+				 * A bare pre-read left a TOCTOU window where a concurrent sign-out-all,
+				 * password/email change, or reuse revocation could commit before signing
+				 * and still receive fresh tokens for a dead session.
+				 */
+				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate({id}, tx)
 
-	const [access, newRefreshToken] = yield* Effect.all(
-		[
-			generateAccessToken({userId}),
-			generateRefreshToken({
-				exp: sessionExpiresAt,
-				sessionId: id,
-				generation: refreshGeneration,
-				nonce: graceTokenData.nonce,
+				if (!locked)
+					return yield* authTokenFailure({
+						failureCause: 'SESSION_NOT_FOUND',
+						meta: {sessionId: id},
+						rateAllowance: Infinity,
+						message: SESSION_EXPIRED_MESSAGE,
+					})
+
+				/** A rotation advanced the row; reload and let resolveSession reclassify this generation. */
+				if (locked.refreshGeneration !== refreshGeneration) return {status: 'stale'} as const
+
+				/**
+				 * The locked row must belong to the same user and still hold the exact
+				 * grace slot validated above; otherwise fail as a dead session instead of signing.
+				 */
+				if (locked.userId !== userId || locked.graceToken !== graceToken)
+					return yield* authTokenFailure({
+						failureCause: 'SESSION_NOT_FOUND',
+						meta: {sessionId: id},
+						rateAllowance: Infinity,
+						message: SESSION_EXPIRED_MESSAGE,
+					})
+
+				const lockedGraceExpiresAt = locked.graceExpiresAt
+
+				if (lockedGraceExpiresAt === null)
+					return yield* authTokenFailure({
+						failureCause: 'SESSION_NOT_FOUND',
+						meta: {sessionId: id},
+						rateAllowance: Infinity,
+						message: SESSION_EXPIRED_MESSAGE,
+					})
+
+				/**
+				 * An authentic gen-1 token after the grace window is reuse: revoke the
+				 * family under the same row lock and classify it after commit.
+				 */
+				if (lockedGraceExpiresAt.getTime() <= DateTime.nowUnsafe().epochMilliseconds) {
+					const [revoked] = yield* sessionsQueries.revoke({id}, tx)
+
+					if (!revoked) return {status: 'stale'} as const
+
+					return {status: 'reuse', userId: locked.userId} as const
+				}
+
+				const sessionExpiresAt = DateTime.fromDateUnsafe(locked.expiresAt)
+
+				/**
+				 * Sign while the lock is still held: a revocation or identity change
+				 * either committed before the lock (caught above) or waits for this commit.
+				 */
+				const [access, newRefreshToken] = yield* Effect.all(
+					[
+						generateAccessToken({userId: locked.userId, sessionId: locked.id}),
+						generateRefreshToken({
+							exp: sessionExpiresAt,
+							sessionId: locked.id,
+							generation: locked.refreshGeneration,
+							nonce: graceTokenData.nonce,
+						}),
+					],
+					{concurrency: 'unbounded'},
+				)
+
+				return {
+					status: 'replayed',
+					value: Option.some({
+						userId: locked.userId,
+						newAccessToken: access.token,
+						accessTokenExpiresAt: access.exp,
+						newRefreshToken,
+						sessionExpiresAt,
+					}),
+				} as const
 			}),
-		],
-		{concurrency: 'unbounded'},
+		),
 	)
 
-	return Option.some({
-		userId,
-		newAccessToken: access.token,
-		accessTokenExpiresAt: access.exp,
-		newRefreshToken,
-		sessionExpiresAt,
-	})
+	if (outcome.status === 'stale') return Option.none()
+
+	if (outcome.status === 'reuse')
+		return yield* failReuseReplay({
+			userId: outcome.userId,
+			ipAddress,
+			userAgent,
+			country,
+			city,
+			region,
+			timezone,
+		})
+
+	return outcome.value
 })
 
 /**
@@ -483,7 +596,7 @@ const _refresh = Effect.fn('refresh')(function* ({
 	const resolved = yield* decodeRefreshSession({token})
 
 	/**
-	 * Expired and unknown-kid refresh JWS log at weight 0; a known-kid
+	 * Expired and unknown-key-id refresh JWS log at weight 0; a known-key-id
 	 * verification failure is charged as a failed credential presentation.
 	 */
 	if (resolved.status === 'invalid')
@@ -508,10 +621,9 @@ const _refresh = Effect.fn('refresh')(function* ({
 	const {generation, nonce, session} = resolved
 	const tokenData: RefreshTokenPayloadCustomClaims = {generation, nonce, sessionId: session.id}
 
-	/** Before processing, check if the ip address should be ratelimited */
+	/** Before processing, check the request network only; USER bans are product-action restrictions. */
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
 		ipAddress,
-		userId: session.userId,
 	})
 
 	/**
@@ -521,7 +633,10 @@ const _refresh = Effect.fn('refresh')(function* ({
 	 * would let a recovery hook evict a session that may still be live
 	 */
 	if (currentBansAndExcessiveActivities.length)
-		return yield* rateLimitFailure({message: SESSION_REFUSED_MESSAGE, userId: session.userId})
+		return yield* rateLimitFailure({
+			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
+			userId: session.userId,
+		})
 
 	return yield* resolveSession({
 		tokenData,
@@ -535,7 +650,7 @@ const _refresh = Effect.fn('refresh')(function* ({
 		timezone,
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(session.userId)),
+		Effect.provide(HashingStub.layer(userHasherKey(session.userId))),
 	)
 })
 

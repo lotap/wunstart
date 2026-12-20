@@ -1,0 +1,551 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "0c298979-09fd-4a14-8f78-75f758cb08b9",
+  "prevIds": [
+    "68ac6406-1fc2-4f8b-a7cc-36fa108ad914"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "attributed_ban_scopes"
+      ],
+      "writes": [
+        "s|enum|public.attributed_ban_scopes",
+        "n|enum|public.attributed_ban_scopes",
+        "e|enum|public.attributed_ban_scopes",
+        "n|type|public.attributed_ban_scopes"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_enum",
+      "statementTarget": [
+        "enum",
+        "public",
+        "attempt_scopes"
+      ],
+      "writes": [
+        "s|enum|public.attempt_scopes"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "activity_ban_scopes"
+      ],
+      "writes": [
+        "s|tbl|public.activity_ban_scopes",
+        "n|tbl|public.activity_ban_scopes",
+        "e|tbl|public.activity_ban_scopes",
+        "n|rel|public.activity_ban_scopes",
+        "n|type|public.activity_ban_scopes",
+        "n|rel|public.activity_ban_scopes_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.attributed_ban_scopes"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "activity_ban_scopes_archive"
+      ],
+      "writes": [
+        "s|tbl|public.activity_ban_scopes_archive",
+        "n|tbl|public.activity_ban_scopes_archive",
+        "e|tbl|public.activity_ban_scopes_archive",
+        "n|rel|public.activity_ban_scopes_archive",
+        "n|type|public.activity_ban_scopes_archive",
+        "n|rel|public.activity_ban_scopes_archive_pkey"
+      ],
+      "reads": [
+        "n|sch|public",
+        "n|enum|public.attributed_ban_scopes"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "activity_ban_scopes",
+        "activity_ban_scopes_activity_scope_unique"
+      ],
+      "writes": [
+        "s|idx|public.activity_ban_scopes_activity_scope_unique",
+        "n|idx|public.activity_ban_scopes_activity_scope_unique",
+        "e|idx|public.activity_ban_scopes_activity_scope_unique",
+        "n|rel|public.activity_ban_scopes_activity_scope_unique"
+      ],
+      "reads": [
+        "n|tbl|public.activity_ban_scopes",
+        "n|sch|public",
+        "n|col|public.activity_ban_scopes.activity_id",
+        "n|col|public.activity_ban_scopes.scope"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "activity_ban_scopes"
+      ],
+      "writes": [
+        "s|fk|public.activity_ban_scopes.activity_ban_scopes_activity_id_activities_id_fkey",
+        "n|fk|public.activity_ban_scopes.activity_ban_scopes_activity_id_activities_id_fkey",
+        "e|fk|public.activity_ban_scopes.activity_ban_scopes_activity_id_activities_id_fkey",
+        "n|con|public.activity_ban_scopes.activity_ban_scopes_activity_id_activities_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.activity_ban_scopes",
+        "n|sch|public",
+        "n|tbl|public.activities",
+        "n|sch|public",
+        "n|col|public.activity_ban_scopes.activity_id",
+        "n|col|public.activities.id",
+        "e|uniqueness|public.activities.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "activity_ban_scopes_archive"
+      ],
+      "writes": [
+        "s|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_activity_id_activities_id_fkey",
+        "n|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_activity_id_activities_id_fkey",
+        "e|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_activity_id_activities_id_fkey",
+        "n|con|public.activity_ban_scopes_archive.activity_ban_scopes_archive_activity_id_activities_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.activity_ban_scopes_archive",
+        "n|sch|public",
+        "n|tbl|public.activities",
+        "n|sch|public",
+        "n|col|public.activity_ban_scopes_archive.activity_id",
+        "n|col|public.activities.id",
+        "e|uniqueness|public.activities.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "activity_ban_scopes_archive"
+      ],
+      "writes": [
+        "s|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_PukyQYRBPlAX_fkey",
+        "n|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_PukyQYRBPlAX_fkey",
+        "e|fk|public.activity_ban_scopes_archive.activity_ban_scopes_archive_PukyQYRBPlAX_fkey",
+        "n|con|public.activity_ban_scopes_archive.activity_ban_scopes_archive_PukyQYRBPlAX_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.activity_ban_scopes_archive",
+        "n|sch|public",
+        "n|tbl|public.activities_archive",
+        "n|sch|public",
+        "n|col|public.activity_ban_scopes_archive.activities_archive_id",
+        "n|col|public.activities_archive.archive_id",
+        "e|uniqueness|public.activities_archive.archive_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "activity_ban_scopes",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "activity_ban_scopes_archive",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "attributed_ban_scopes",
+        "values": [
+          "IP_ADDRESS",
+          "USER",
+          "ANON",
+          "FAILED_CREDENTIAL"
+        ],
+        "entityType": "enums"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "gen_random_uuid()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes",
+        "name": "activity_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes",
+        "name": "scope",
+        "type": "attributed_ban_scopes",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "archive_id",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": {
+          "type": "byDefault",
+          "name": "activity_ban_scopes_archive_archive_id_seq",
+          "increment": "1",
+          "startWith": "1",
+          "minValue": "1",
+          "maxValue": "9223372036854775807",
+          "cache": 1,
+          "cycle": false
+        },
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "archived_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "activity_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "activities_archive_id",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "scope",
+        "type": "attributed_ban_scopes",
+        "typeSchema": "public",
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes",
+        "name": "activity_ban_scopes_activity_scope_unique",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "activity_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "scope",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes",
+        "name": "activity_ban_scopes_activity_id_activities_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "activity_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "activities",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "activity_ban_scopes_archive_activity_id_activities_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "activity_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "activities",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "activity_ban_scopes_archive_PukyQYRBPlAX_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "activities_archive_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "activities_archive",
+        "columnsTo": [
+          "archive_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "NO ACTION",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes",
+        "name": "activity_ban_scopes_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "activity_ban_scopes_archive",
+        "name": "activity_ban_scopes_archive_pkey",
+        "columns": [
+          "archive_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "enums\u0000[\"public\",\"attempt_scopes\"]",
+      "set": {
+        "values": [
+          "CREDENTIAL",
+          "NETWORK",
+          "ACCOUNT"
+        ]
+      }
+    }
+  ]
+}

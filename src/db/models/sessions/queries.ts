@@ -2,6 +2,7 @@ import {and, desc, eq, getColumns, isNull, sql} from 'drizzle-orm'
 
 import {appendUniqueBoundedSql, createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
+import {SESSION_ABSOLUTE_EXPIRATION_DAYS} from './consts.ts'
 import {activeTable, tableName} from './schemas.ts'
 import * as V from './validations.ts'
 
@@ -23,6 +24,17 @@ const {
 	refreshGeneration,
 	revokedAt,
 } = getColumns(activeTable)
+
+const withinAbsoluteLifetime =
+	SESSION_ABSOLUTE_EXPIRATION_DAYS === null
+		? sql`true`
+		: sql`${createdAt} + make_interval(days => ${SESSION_ABSOLUTE_EXPIRATION_DAYS}) > now()`
+
+/** The rotation expiry, clamped to the absolute cap when configured. */
+const clampedExpiresAt =
+	SESSION_ABSOLUTE_EXPIRATION_DAYS === null
+		? sql`${sql.placeholder('expiresAt')}`
+		: sql`LEAST(${sql.placeholder('expiresAt')}, ${createdAt} + make_interval(days => ${SESSION_ABSOLUTE_EXPIRATION_DAYS}))`
 
 /// INSERT ///
 
@@ -73,9 +85,36 @@ export const selectFromUnexpiredUnrevoked = createPreparedQuery({
 		qx
 			.select()
 			.from(activeTable)
-			.where(and(eq(id, sql.placeholder('id')), sql`${expiresAt} > now()`, isNull(revokedAt)))
+			.where(
+				and(
+					eq(id, sql.placeholder('id')),
+					sql`${expiresAt} > now()`,
+					isNull(revokedAt),
+					withinAbsoluteLifetime,
+				),
+			)
 			.limit(1)
 			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked`),
+})
+
+/** Same liveness predicate as {@link selectFromUnexpiredUnrevoked}, locking the row through the caller’s transaction. */
+export const selectFromUnexpiredUnrevokedForUpdate = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select()
+			.from(activeTable)
+			.where(
+				and(
+					eq(id, sql.placeholder('id')),
+					sql`${expiresAt} > now()`,
+					isNull(revokedAt),
+					withinAbsoluteLifetime,
+				),
+			)
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked_for_update`),
 })
 
 export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({
@@ -93,7 +132,12 @@ export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({
 			})
 			.from(activeTable)
 			.where(
-				and(eq(userId, sql.placeholder('userId')), sql`${expiresAt} > now()`, isNull(revokedAt)),
+				and(
+					eq(userId, sql.placeholder('userId')),
+					sql`${expiresAt} > now()`,
+					isNull(revokedAt),
+					withinAbsoluteLifetime,
+				),
 			)
 			.orderBy(desc(createdAt))
 			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked_by_user`),
@@ -101,7 +145,7 @@ export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({
 
 /// UPDATE ///
 
-/** Compare-and-swap rotation: only succeeds if the session is still on the expected generation/hash and not revoked or expired */
+/** Compare-and-swap rotation: only succeeds if the session is still on the expected generation/hash and not revoked, expired, or past its absolute cap; clamps the new expiry to the cap */
 export const rotate = createPreparedQuery({
 	vSchema: V.Rotate,
 	stmtFn: (qx) =>
@@ -124,7 +168,7 @@ export const rotate = createPreparedQuery({
 				regions: appendUniqueBoundedSql(regions, sql`${sql.placeholder('newRegions')}::text[]`),
 				nonceHash: sql`${sql.placeholder('nextNonceHash')}`,
 				refreshGeneration: sql`${sql.placeholder('refreshGeneration')} + 1`,
-				expiresAt: sql`${sql.placeholder('expiresAt')}`,
+				expiresAt: clampedExpiresAt,
 				graceExpiresAt: sql`${sql.placeholder('graceExpiresAt')}`,
 				graceToken: sql`${sql.placeholder('graceToken')}`,
 			})
@@ -135,6 +179,7 @@ export const rotate = createPreparedQuery({
 					eq(refreshGeneration, sql.placeholder('refreshGeneration')),
 					isNull(revokedAt),
 					sql`${expiresAt} > now()`,
+					withinAbsoluteLifetime,
 				),
 			)
 			.returning({userId, expiresAt, refreshGeneration})

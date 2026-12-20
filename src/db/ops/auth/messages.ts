@@ -3,8 +3,8 @@
  *
  * This is the supported import surface for server fns and subfolders. A
  * message emitted only by one subfolder lives in that subfolder’s
- * `_messages.ts` (`strategies/email/`, `strategies/password/`, `tokens/`),
- * which is not an external import surface. This file holds copy emitted by
+ * `_messages.ts` (`strategies/email/`, `strategies/password/`, `tokens/`,
+ * `users/`), which is not an external import surface. This file holds copy emitted by
  * domain-root modules or shared across sub-scopes; promote a message here when
  * a second scope needs it. Audit causes, parameter guards, internal state-error
  * text, and log text are diagnostics and stay at the branch.
@@ -17,7 +17,7 @@
  */
 export const GENERIC_AUTH_FAILURE_MESSAGE = 'Something went wrong. Please try again.'
 
-/** The durable auth attempt allowance denied an unauthenticated credential presentation. */
+/** The durable auth attempt allowance denied a credential presentation or account send. */
 export const AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE =
 	'Too many attempts. Give it a few minutes and try again.'
 

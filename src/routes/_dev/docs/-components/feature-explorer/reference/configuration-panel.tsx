@@ -7,29 +7,39 @@ const setupCommands = [
 	{
 		name: 'bun run app-identity',
 		description:
-			'Sets the app name and description across committed files. Run it once per project.',
+			'Without --name, keeps the current identity and validates env; with --name, synchronizes the app name and description across committed files.',
 	},
 	{
 		name: 'bun run install-deps',
-		description: 'One-time per checkout: dependencies and git hooks.',
+		description: 'One-time per checkout: dependencies, package-manager toolchain, and git hooks.',
 	},
 	{
 		name: 'bun run branch-env',
 		description:
-			'Provisions the branch database, ports, and .env.local. Re-run after a branch switch or a dropped database.',
+			'Provisions the branch database, ports, and .env.local, then migrates and validates. Re-run after a branch switch or a dropped database.',
 	},
 	{
 		name: 'bun run validate-setup',
-		description: 'Checks env, ports, and database. It reports what is wrong and how to fix it.',
+		description:
+			'Standalone health check for env shape, wasm kernel, route tree, dependencies, Docker, identity, ports, Postgres, Mailpit, and first-run migrations/users; warnings are not failures.',
+	},
+	{
+		name: 'bun run validate-required-env',
+		description: 'Env-shape check alone for .env.development overlaid by .env.local.',
 	},
 ]
 
 /** Gates that must pass before a change is done. */
 const checks = [
 	{
+		name: 'bun run check',
+		description:
+			'The full fail-fast gate: fmt:check → lint:check → lint:tailwind → tsc --noEmit → check:cookies → check:token-pair → db:check.',
+	},
+	{
 		name: 'bun run fmt',
 		description:
-			'Formats alchemy.run.ts, src/, and tools/ with oxfmt. Import and Tailwind order are automatic.',
+			'Formats alchemy.run.ts, src/, and tools/ with oxfmt. Import and Tailwind order are automatic. Root and .agents/ Markdown are formatted by hand.',
 	},
 	{
 		name: 'bun run lint:check',
@@ -37,14 +47,33 @@ const checks = [
 			'Runs oxlint with --deny-warnings: wunstart, wunshot, anti-slop, and React Doctor rules.',
 	},
 	{
+		name: 'bun run lint:tailwind',
+		description:
+			'Tailwind IntelliSense diagnostics for src/ (skips generated ui/** unless --include-generated); included in check.',
+	},
+	{
 		name: 'bunx tsc --noEmit',
 		description:
 			'Type gate. noUnusedLocals and noUnusedParameters make dead bindings fail the check.',
 	},
 	{
+		name: 'bun run check:cookies',
+		description:
+			'Cookie-budget gate for access, refresh, and Anon cookies at maximum metadata caps and key id header bytes; included in check.',
+	},
+	{
+		name: 'bun run check:token-pair',
+		description:
+			'Access/refresh pair-binding, per-purpose token-secret, and grace-token round-trip gate; included in check.',
+	},
+	{
+		name: 'bun run db:check',
+		description: 'Drizzle migration and snapshot consistency; included in check.',
+	},
+	{
 		name: 'bun run test:lint',
 		description:
-			'Runs the custom linter rule tests with Node. bun --bun breaks the RuleTester. Run it when you edit a rule.',
+			'Runs the custom linter rule tests with Node. bun --bun breaks the RuleTester. Run it when you edit a rule; not part of check.',
 	},
 ]
 
@@ -83,8 +112,10 @@ export function ConfigurationPanel() {
 			<PanelSection id="environment-files" title="Environment files">
 				<Prose>
 					For the dev server and db scripts, file values win over exported shell variables. The
-					exceptions are the VPS cron jobs — <InlineCode>archive-old-activities</InlineCode> and{' '}
-					<InlineCode>purge-auth-attempts</InlineCode> — which read an exported{' '}
+					exceptions are the VPS cron jobs — <InlineCode>archive-old-activities</InlineCode>,{' '}
+					<InlineCode>purge-auth-attempts</InlineCode>,{' '}
+					<InlineCode>purge-restore-grants</InlineCode>, and{' '}
+					<InlineCode>scrub-expired-recovery-anchors</InlineCode> — which read an exported{' '}
 					<InlineCode>DATABASE_URL</InlineCode> first because production has no files.
 				</Prose>
 				<dl className="grid gap-4 md:grid-cols-2">
@@ -144,8 +175,9 @@ export function ConfigurationPanel() {
 
 			<PanelSection id="checks" title="Checks">
 				<Prose>
-					There is no product test suite yet. These gates are the check. Run them before you call a
-					change done.
+					There is no product test suite yet. <InlineCode>bun run check</InlineCode> is the gate;
+					the individual checks below are the same steps, and a few extra verification commands run
+					separately. Run the gate before you call a code change done.
 				</Prose>
 				<PanelList>
 					{checks.map((check) => (
@@ -156,8 +188,8 @@ export function ConfigurationPanel() {
 				</PanelList>
 
 				<Prose>
-					<InlineCode>bun run validate-setup</InlineCode> is the health check for env, ports, and
-					the database. Warnings are not failures.
+					<InlineCode>bun run validate-setup</InlineCode> is the standalone health check; warnings
+					are not failures.
 				</Prose>
 			</PanelSection>
 

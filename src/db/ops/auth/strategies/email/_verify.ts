@@ -4,7 +4,9 @@ import * as emailVerificationsCascades from '#/db/models/email-verifications/cas
 import * as emailVerificationsQueries from '#/db/models/email-verifications/queries.ts'
 import {isTransientPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryRollbackSafeDb, retryTransientDb} from '#/db/ops/_retry.ts'
+import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 
@@ -13,9 +15,9 @@ import {
 	TOO_MANY_PASSCODE_ATTEMPTS_MESSAGE,
 	WRONG_PASSCODE_MESSAGE,
 } from './_messages.ts'
-import {PASSCODE_MAX_ATTEMPTS} from './consts.ts'
+import {PASSCODE_MAX_ATTEMPTS_PER_CODE} from './consts.ts'
 
-const archiveWithPasscode = (input: {id: string; passcodeHash: string}) =>
+const retireWithPasscode = (input: {id: string; passcodeHash: string}) =>
 	emailVerificationsCascades.archiveWithPasscode(input).pipe(
 		retryTransientDb,
 		Effect.catchTags({
@@ -40,12 +42,12 @@ const archiveWithPasscode = (input: {id: string; passcodeHash: string}) =>
  * data is returned for the caller to burn
  */
 export const verify = Effect.fn('emailVerify')(function* (
-	input: {email: string; passcode: string} & (
+	input: {email: string; passcode: string; ipAddress: string} & (
 		| {anonId: string; userId?: null; anonRegistered: boolean}
 		| {anonId?: null; userId: string}
 	),
 ) {
-	const {email, passcode, anonId, userId} = input
+	const {email, passcode, anonId, userId, ipAddress} = input
 
 	/**
 	 * The activities `anonId` column is a FK to anons.id, and only registered anons
@@ -73,13 +75,17 @@ export const verify = Effect.fn('emailVerify')(function* (
 	const {id, attempts, passcodeHash} = verification
 
 	/** Check if already at max attempts */
-	if (attempts >= PASSCODE_MAX_ATTEMPTS) {
+	if (attempts >= PASSCODE_MAX_ATTEMPTS_PER_CODE) {
 		/**
-		 * Retire the dead row, guarded by its passcode hash so a concurrent new-code
-		 * reset cannot be clobbered. This runs in its own transaction and no caller
-		 * transaction is open at this point. Absence is not an error
+		 * Retire the exhausted row so a resend can mint a new code, guarded by its
+		 * passcode hash so a concurrent rotation cannot be clobbered. The new code
+		 * gets a fresh per-code counter, not a fresh cross-code budget: this failure
+		 * carries ban weight and, for an unauthenticated presentation, the attempt
+		 * already counted against the auth attempt allowance before the hash. Runs
+		 * in its own transaction; no caller transaction is open here, and absence is
+		 * not an error.
 		 */
-		yield* archiveWithPasscode({id, passcodeHash})
+		yield* retireWithPasscode({id, passcodeHash})
 
 		return yield* opsFailure({
 			...entityIds,
@@ -96,7 +102,7 @@ export const verify = Effect.fn('emailVerify')(function* (
 	 * evaluates its `attempts < maxAttempts` guard against the current row, so concurrent
 	 * guesses each consume a slot instead of all reading the same count and reaching the
 	 * hash. The remaining guards restrict it to the same, still-unexpired code generation
-	 * and entity, so a concurrent new-code reset or burn cannot be overwritten. A crash
+	 * and entity, so a concurrent new-code rotation or burn cannot be overwritten. A crash
 	 * between this statement and the hash consumes the reserved attempt (fail-closed)
 	 */
 	const [incrementedRow] = yield* emailVerificationsQueries
@@ -104,13 +110,13 @@ export const verify = Effect.fn('emailVerify')(function* (
 			...input,
 			id,
 			passcodeHash,
-			maxAttempts: PASSCODE_MAX_ATTEMPTS,
+			maxAttempts: PASSCODE_MAX_ATTEMPTS_PER_CODE,
 		})
 		.pipe(retryRollbackSafeDb)
 
 	if (!incrementedRow)
 		/**
-		 * The reservation was refused: the row was exhausted, burned, reset, or expired
+		 * The reservation was refused: the row was exhausted, burned, rotated, or expired
 		 * between the select and the update. No attempt was reserved, so nothing is hashed
 		 */
 		return yield* opsFailure({
@@ -124,20 +130,26 @@ export const verify = Effect.fn('emailVerify')(function* (
 
 	return yield* Effect.gen(function* () {
 		/** Compare the passcode with the hash read by the select; the reservation above already counts this attempt */
-		const isValid = yield* verifyTarget(passcodeHash, passcode)
+		const isValid = yield* userId
+			? verifyTarget(passcodeHash, passcode).pipe(
+					// oxlint-disable-next-line effecttsgo/strict-effect-provide
+					Effect.provide(HashingStub.layer(userHasherKey(userId))),
+				)
+			: verifyTarget(passcodeHash, passcode).pipe(withPreAuthHashing(ipAddress))
 
 		if (!isValid) {
 			/**
 			 * The cap applies only to a mismatch: a correct submission succeeds even
 			 * when its reservation consumed the last allowed attempt
 			 */
-			if (incrementedRow.attempts >= PASSCODE_MAX_ATTEMPTS) {
+			if (incrementedRow.attempts >= PASSCODE_MAX_ATTEMPTS_PER_CODE) {
 				/**
 				 * Last allowed attempt used. Retire the dead row, guarded by its passcode hash
-				 * so a concurrent reset cannot be clobbered. A concurrent correct submission
-				 * may have burned it first, so its absence is not an error
+				 * so a concurrent rotation cannot be clobbered; a concurrent correct submission
+				 * may have burned it first, so absence is not an error. The retirement and
+				 * per-code budget rationale are in the pre-check above.
 				 */
-				yield* archiveWithPasscode({id, passcodeHash})
+				yield* retireWithPasscode({id, passcodeHash})
 
 				return yield* opsFailure({
 					...entityIds,
@@ -160,8 +172,5 @@ export const verify = Effect.fn('emailVerify')(function* (
 		}
 
 		return {id, passcodeHash}
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userId ?? anonId)),
-	)
+	})
 })

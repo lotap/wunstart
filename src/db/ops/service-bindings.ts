@@ -22,16 +22,18 @@ export class HashingStub extends Context.Service<
 	ReturnType<NonNullable<typeof env.AUTH_HASHER>['get']>
 >()('HashingStub') {
 	/**
-	 * Layer scoped to a single hasher instance so the Wasm kernel is loaded once per identity.
+	 * Layer scoped to a single hasher instance so the Wasm kernel is loaded once per shard.
 	 *
 	 * The `cloudflare:workers` import must stay lazy. The module only exists inside the
 	 * Workers runtime, so this module stays importable (and type-only) everywhere else.
 	 *
-	 * Pass the authenticated `userId` where available, falling back to the anon id.
-	 * `strict-effect-provide` warns that a layer provided below an entry point can
-	 * outlive the scope that uses it. This layer is created and released inside the
-	 * op that needs it, so it cannot outlive that scope; call sites disable the
-	 * warning locally.
+	 * Authenticated call sites pass `userHasherKey(userId)`; pre-auth call sites wrap
+	 * the hash with `withPreAuthHashing(ipAddress)` (`_pre-auth-hasher.ts`), which
+	 * resolves the network key and provides its stub. The post-verification sign-up
+	 * nonce keeps the raw Anon id. `strict-effect-provide` warns that a layer provided
+	 * below an entry point can outlive the scope that uses it. This layer is created
+	 * and released inside the op that needs it, so it cannot outlive that scope; call
+	 * sites disable the warning locally.
 	 */
 	static layer(name: string) {
 		return Layer.effect(

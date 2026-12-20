@@ -5,12 +5,11 @@ import type {Effect} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
 import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
-import {AuthTokenError} from '#/db/ops/auth/tokens/token-error.ts'
+import {AuthTokenError, DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
 import type {verifyAccess as verifyAccessOpType} from '#/db/ops/auth/tokens/verify-access'
-import {RateLimitError} from '#/db/ops/rate-limit-error.ts'
 import {emailLayer} from '#/email/layer.ts'
 
-import type {DegradedAuth} from './_degraded-auth.ts'
+import {SERVICE_UNAVAILABLE_MESSAGE} from './_messages.ts'
 import {runOp} from './_run-op.server.ts'
 import {
 	ACCESS_TOKEN_COOKIE_NAME,
@@ -19,28 +18,29 @@ import {
 	setAuthCookies,
 } from './_set-auth-cookies.ts'
 import {getRequestInfo} from './get-request-info.ts'
-import {KnownServerError} from './known-server-error.ts'
+import {KnownServerError, throwKnownServerError} from './known-server-error.ts'
 import {addRateLimitEvent, allowPerWindow} from './rate-limit.ts'
 
 /**
- * Status-discriminated: `'authenticated'` with tokens and user data, `'degraded'` when
- * verification could not run (infrastructure outage), `null` when no usable identity
- * was presented.
+ * `auth` is the authenticated identity or null. It carries the claims handlers
+ * use; `sessionId` is intentionally absent because the refresh fallback has no
+ * access-token payload to take it from. Verification failures that are not
+ * token verdicts throw 503, so a handler never sees an unknown identity.
  */
 export type AuthContext = {
 	auth:
 		| ({
-				readonly status: 'authenticated'
 				readonly refreshToken: string
-		  } & Effect.Success<ReturnType<typeof verifyAccessOpType>>)
-		| DegradedAuth
+		  } & Omit<Effect.Success<ReturnType<typeof verifyAccessOpType>>, 'sessionId'>)
 		| null
 }
 
+const toAuthContext = (auth: AuthContext['auth']): AuthContext => ({auth})
+
 /**
  * Fallback refresh attempts allowed per network per minute. A browser refreshes about
- * once per 15 minutes, so this leaves headroom for a shared NAT while rejecting
- * a dead-pair loop before it runs the refresh op and writes an activity.
+ * once per access-token lifetime, so this leaves headroom for a shared NAT while
+ * rejecting a dead-pair loop before it runs the refresh op and writes an activity.
  */
 const REFRESH_ATTEMPTS_PER_MINUTE = 30
 
@@ -57,29 +57,38 @@ export const verifyAuth = createMiddleware()
 			try {
 				const tokenData = await runOp({
 					op: verifyAccess,
-					data: {token: accessToken, ipAddress},
+					data: {token: accessToken, refreshToken, ipAddress},
 					layers: [authLayer, dbLayer],
 				})
 
-				// SAFETY: tokenData is the server-verified verifyAccess payload; the status
-				// discriminator composes it into the authenticated context.
-				return next({
-					context: {
-						auth: {status: 'authenticated', refreshToken, ...tokenData},
-					} as AuthContext,
-				})
+				const {userId, sudoExpiresAt} = tokenData
+
+				return next({context: toAuthContext({refreshToken, userId, sudoExpiresAt})})
 			} catch (error) {
-				/** 429 from the rate limiter. Propagate untouched */
+				/** Direct 429 from an op control failure. Propagate untouched */
 				if (error instanceof KnownServerError) throw error
 
-				/** Infrastructure failure. Never treat an outage as an invalid token */
-				if (!Schema.is(AuthTokenError)(error) && !Schema.is(RateLimitError)(error)) {
-					// SAFETY: an outage must not look like an invalid token. Degraded
-					// carries no identity data.
-					return next({context: {auth: {status: 'degraded'}} as AuthContext})
+				/**
+				 * The access token is valid but its refresh pair is unusable or
+				 * names a different session. Do not fall back to refresh: clear both
+				 * cookies and continue as an anonymous request.
+				 */
+				if (Schema.is(DeadSessionError)(error)) {
+					deleteCookie(ACCESS_TOKEN_COOKIE_NAME, authCookiesConfig)
+					deleteCookie(REFRESH_TOKEN_COOKIE_NAME, authCookiesConfig)
+
+					return next({context: toAuthContext(null)})
 				}
 
-				/** Invalid or rate-limited access token. Fall through and try the refresh token */
+				/**
+				 * Infrastructure failure. Never treat an outage as an invalid token:
+				 * throw 503 so the request stops and the cookies stay.
+				 */
+				if (!Schema.is(AuthTokenError)(error)) {
+					throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)
+				}
+
+				/** Invalid access token. Fall through and try the refresh token */
 			}
 		}
 
@@ -88,7 +97,7 @@ export const verifyAuth = createMiddleware()
 			 * A failed access check falls back to the refresh cookie. Count the
 			 * attempt in its own per-network bucket so a dead or forged pair cannot turn
 			 * a request stream into an unbounded run of refresh ops and activity
-			 * rows. The global 150/min function limit remains the outer bound. Both
+			 * rows. The global per-network request limiter remains the outer bound. Both
 			 * are in-memory per isolate; production still needs an edge rate limit.
 			 */
 			addRateLimitEvent({
@@ -115,16 +124,8 @@ export const verifyAuth = createMiddleware()
 					session: {refreshToken: newRefreshToken, expiresAt: sessionExpiresAt},
 				})
 
-				// SAFETY: refreshData is the server-verified refresh payload with the new
-				// tokens and the session's user id.
 				return next({
-					context: {
-						auth: {
-							status: 'authenticated',
-							refreshToken: newRefreshToken,
-							userId,
-						},
-					} as AuthContext,
+					context: toAuthContext({refreshToken: newRefreshToken, userId}),
 				})
 			} catch (error) {
 				if (error instanceof KnownServerError) throw error
@@ -134,23 +135,13 @@ export const verifyAuth = createMiddleware()
 					deleteCookie(ACCESS_TOKEN_COOKIE_NAME, authCookiesConfig)
 					deleteCookie(REFRESH_TOKEN_COOKIE_NAME, authCookiesConfig)
 
-					// SAFETY: definitive invalid token, so null is the cleared-identity context.
-					return next({context: {auth: null} as AuthContext})
+					return next({context: toAuthContext(null)})
 				}
 
-				/** Ban/rate-limit rejection. Keep the cookies and fall through to anon */
-				if (Schema.is(RateLimitError)(error)) {
-					// SAFETY: rate-limited request, so identity is null while the cookies are kept.
-					return next({context: {auth: null} as AuthContext})
-				}
-
-				/** Infrastructure failure. Keep the cookies and surface the degraded state */
-				// SAFETY: an outage must not look like an invalid token. Degraded carries
-				// no identity data.
-				return next({context: {auth: {status: 'degraded'}} as AuthContext})
+				/** Infrastructure failure. Keep the cookies and stop with 503. */
+				throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)
 			}
 		}
 
-		// SAFETY: no tokens presented, so null is the no-identity context.
-		return next({context: {auth: null} as AuthContext})
+		return next({context: toAuthContext(null)})
 	})

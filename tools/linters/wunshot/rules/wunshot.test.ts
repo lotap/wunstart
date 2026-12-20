@@ -1,8 +1,10 @@
 import {RuleTester} from 'oxlint/plugins-dev'
 
 import {noCatchArchiveCountMismatchInTxRule} from './no-catch-archive-count-mismatch-in-tx.ts'
+import {noConstsImportsRule} from './no-consts-imports.ts'
 import {noFailedCredentialInDenialRule} from './no-failed-credential-in-denial.ts'
 import {noPgTableDirectRule} from './no-pgtable-direct.ts'
+import {noRawSqlOutsideHelperRule} from './no-raw-sql-outside-helper.ts'
 import {noReexportRule} from './no-reexport.ts'
 import {noZodValibotRule} from './no-zod-valibot.ts'
 
@@ -230,6 +232,256 @@ tester.run('wunshot/no-reexport', noReexportRule, {
 		{
 			code: "import {value} from './value.ts'; export {value as renamed};",
 			errors: [{messageId: 'forwardingReexport'}],
+		},
+	],
+})
+
+const constsRequireMatrixValid: RuleTester.ValidTestCase[] = [
+	{
+		// Local shadowing wins over the node env global.
+		code: 'function require(x: string) { return x; } const v = require("./value.ts");',
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {env: {node: true}},
+	},
+	{
+		code: 'const require = (x: string) => x; const v = require("./value.ts");',
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {env: {node: true}},
+	},
+	{
+		code: 'function require(x: string) { return x; } const v = require("./value.ts");',
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {globals: {require: 'readonly'}},
+	},
+]
+
+const constsRequireMatrixInvalid: RuleTester.InvalidTestCase[] = [
+	{
+		// env: {node: true} resolves `require` to a global variable with empty defs.
+		code: "const value = require('./value.ts');",
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {env: {node: true}},
+		errors: [{messageId: 'constsImport'}],
+	},
+	{
+		code: "function load() { return require('./value.ts'); }",
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {env: {node: true}},
+		errors: [{messageId: 'constsImport'}],
+	},
+	{
+		// A configured global also has no local definition.
+		code: "const value = require('./value.ts');",
+		filename: 'src/db/models/users/consts.ts',
+		languageOptions: {globals: {require: 'readonly'}},
+		errors: [{messageId: 'constsImport'}],
+	},
+]
+
+tester.run('wunshot/no-consts-imports', noConstsImportsRule, {
+	valid: [
+		{
+			code: "import type {Shape} from './shape.ts';",
+			filename: 'src/db/models/users/consts.ts',
+		},
+		{
+			code: "import {type Shape} from './shape.ts';",
+			filename: 'src/db/models/users/consts.ts',
+		},
+		{
+			code: 'export const LIMIT = 10;',
+			filename: 'src/db/models/users/consts.ts',
+		},
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/users/schemas.ts',
+		},
+		{
+			code: "const value = require('./value.ts');",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			// A locally declared `require` is not the CJS global.
+			code: 'function require(x: string) { return x; } const v = require("./value.ts");',
+			filename: 'src/db/models/users/consts.ts',
+		},
+		{
+			code: 'const require = (x: string) => x; const v = require("./value.ts");',
+			filename: 'src/db/models/users/consts.ts',
+		},
+		...constsRequireMatrixValid,
+	],
+	invalid: [
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import value from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import * as values from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import './side-effect.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import {} from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import {type Shape, value} from './value.ts';",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "async function load() { return import('./value.ts'); }",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/activities---bans/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "import {value} from './value.ts';",
+			filename: 'src/db/models/users/nested/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		{
+			code: "const value = require('./value.ts');",
+			filename: 'src/db/models/users/consts.ts',
+			errors: [{messageId: 'constsImport'}],
+		},
+		...constsRequireMatrixInvalid,
+	],
+})
+
+tester.run('wunshot/no-raw-sql-outside-helper', noRawSqlOutsideHelperRule, {
+	valid: [
+		{
+			code: "import {sql} from 'drizzle-orm'\nexport const rawSqlNow = () => sql.raw('now()')",
+			filename: 'src/db/helpers/raw-sql.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nconst query = sql`select 1`",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "const helper = {raw: (value: string) => value}\nhelper.raw('now()')",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nfunction useLocal(sql: {raw(value: string): string}) { return sql.raw('now()') }",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import * as other from 'other-lib'\nother.sql.raw('now()')",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nconst raw = sql.raw",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql.mapWith(() => null)",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql['toQuery'](() => null)",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "const method = 'raw'\nconst helper = {[method]: (value: string) => value}\nhelper[method]('now()')",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nfunction shadow(sql: Record<string, (value: string) => string>) { return sql['ra' + 'w']('now()') }",
+			filename: 'src/db/models/users/queries.ts',
+		},
+		{
+			code: "import * as other from 'other-lib'\nother.sql['ra' + 'w']('now()')",
+			filename: 'src/db/models/users/queries.ts',
+		},
+	],
+	invalid: [
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql.raw('now() + ' + value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql as drizzleSql} from 'drizzle-orm'\ndrizzleSql.identifier(value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'\ndrizzle.sql.raw(value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql['identifier'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm/sql/sql'\n(sql as typeof sql).raw(value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'\ndrizzle['sql']['raw'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql[method]('now()')",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql['ra' + 'w'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql as drizzleSql} from 'drizzle-orm'\ndrizzleSql[method](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'\ndrizzle.sql[method](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import * as drizzle from 'drizzle-orm'\ndrizzle['sql']['ra' + 'w'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql[condition ? 'raw' : 'toQuery'](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
+		},
+		{
+			code: "import {sql} from 'drizzle-orm'\nsql[`ra${'w'}`](value)",
+			filename: 'src/db/models/users/queries.ts',
+			errors: [{messageId: 'rawSqlOutsideHelper'}],
 		},
 	],
 })

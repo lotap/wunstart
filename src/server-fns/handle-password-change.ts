@@ -1,5 +1,4 @@
-import {createServerFn} from '@tanstack/react-start'
-import {Schema} from 'effect'
+import {DateTime, Schema} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
 import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
@@ -9,14 +8,14 @@ import {emailLayer} from '#/email/layer.ts'
 import {checkPasswordStrength} from '#/isomorphic/password-strength.ts'
 import {PasswordChangeCredentials} from '#/isomorphic/validations/auth.ts'
 import {runOp, runOpClearingDeadSession} from '#/middleware/_run-op.server.ts'
-import {setAnonCookie} from '#/middleware/_set-anon-cookie.ts'
-import {clearAuthCookies} from '#/middleware/_set-auth-cookies.ts'
+import {setAuthCookies} from '#/middleware/_set-auth-cookies.ts'
 import {throwKnownServerError} from '#/middleware/known-server-error.ts'
 import {rateLimit} from '#/middleware/rate-limit.ts'
-import {requireAuth} from '#/middleware/require-auth.ts'
 
-export const handlePasswordChange = createServerFn({method: 'POST'})
-	.middleware([rateLimit, requireAuth])
+import {createAuthenticatedServerFn} from './_create-server-fn.ts'
+
+export const handlePasswordChange = createAuthenticatedServerFn({method: 'POST'})
+	.middleware([rateLimit])
 	.validator(Schema.toStandardSchemaV1(PasswordChangeCredentials))
 	.handler(
 		async ({
@@ -47,7 +46,7 @@ export const handlePasswordChange = createServerFn({method: 'POST'})
 
 			if (!isStrong) throwKnownServerError(422, message)
 
-			const {anonToken} = await runOpClearingDeadSession({
+			const {reissued, signOutOtherSessions} = await runOpClearingDeadSession({
 				op: passwordChange,
 				data: {
 					input: data,
@@ -65,14 +64,17 @@ export const handlePasswordChange = createServerFn({method: 'POST'})
 			})
 
 			/**
-			 * When requested, all of the user's sessions were archived, including
-			 * this request's, so end the local session and fall back to an anon
-			 * identity
+			 * Signing out other sessions archives every existing session, so the
+			 * current device gets a fresh pair. An unchecked sign-out keeps the
+			 * existing cookies.
 			 */
-			if (anonToken) {
-				clearAuthCookies()
+			if (reissued) {
+				setAuthCookies({access: reissued.access, session: reissued.session})
+			}
 
-				setAnonCookie(anonToken.token)
+			return {
+				signOutOtherSessions,
+				sudoExpiresAt: reissued ? DateTime.toDate(reissued.sudoExpiresAt) : undefined,
 			}
 		},
 	)

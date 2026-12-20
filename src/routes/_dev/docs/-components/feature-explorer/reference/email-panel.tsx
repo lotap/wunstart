@@ -1,3 +1,9 @@
+import {
+	RESTORE_CODE_EXPIRATION,
+	RESTORE_CODE_LENGTH,
+	RESTORE_WINDOW,
+} from '#/db/models/user-restore-grants/consts.ts'
+
 import {localServices} from '../../../-utils/local-services.ts'
 import {CommandBlock} from '../../code-block.tsx'
 import {PanelLink, PanelReferences} from '../../doc-links.tsx'
@@ -35,15 +41,25 @@ export function EmailPanel() {
 						the same.
 					</PanelRow>
 					<PanelRow label="Request paths" labelVariant="text">
-						Sign-up and sign-in requests require an Anon. Reverify and email-change requests require
-						a signed-in User and a live session; email change also requires sudo at request and
-						confirm time.
+						Sign-up and sign-in passcode requests require an Anon; passcode verify requires a
+						registered Anon. Reverify and email-change requests require a signed-in User and a live
+						session; email change also requires sudo at request and confirm time.
 					</PanelRow>
 					<PanelRow label="Resend" labelVariant="text">
 						A re-request replaces the active row once the current code is about a minute old (
-						<InlineCode>resetFromExpiringByEmail</InlineCode> in{' '}
-						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>). There is no
-						cross-identity per-email cap; the passcode send ceiling and ban scopes live in{' '}
+						<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
+						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>). The attempt
+						counter is per code and starts fresh with the new passcode by design. Signed-out
+						verification charges <InlineCode>enforceAuthAttemptAllowance</InlineCode> (the network
+						target always, the claimed email unless the known-network escape applies) and failure
+						weight. Signed-in credential operations — <InlineCode>passwordReverify</InlineCode>,{' '}
+						<InlineCode>emailReverify</InlineCode>, <InlineCode>emailChange</InlineCode>, and
+						signed-in passcode requests/sends — charge the <InlineCode>ACCOUNT</InlineCode> attempt
+						allowance before hashing or sending; the per-code attempt limit (
+						<InlineCode>PASSCODE_MAX_ATTEMPTS_PER_CODE</InlineCode>, distinct from the auth attempt
+						allowance) and failure weight also bound guesses. Auth logging excludes{' '}
+						<InlineCode>USER</InlineCode> scope, so signed-in failures and sends never weigh on a{' '}
+						<InlineCode>USER</InlineCode> ban. The targets, allowances, and ban scopes live in{' '}
 						<PanelLink panel="abuse">Rate limits & bans</PanelLink>.
 					</PanelRow>
 					<PanelRow label="Deliverable mail" labelVariant="text">
@@ -53,6 +69,28 @@ export function EmailPanel() {
 					<PanelRow label="Verify" labelVariant="text">
 						A valid code creates the User or signs in, then archives the burnt intent. Sign-in sends
 						the notification after commit.
+					</PanelRow>
+					<PanelRow label="Recovery mail" labelVariant="text">
+						The first forward email change arms the anchor and sends it a recovery code (
+						<InlineCode>generateNumericCode</InlineCode> in{' '}
+						<InlineCode>src/db/ops/auth/_numeric-code.ts</InlineCode>). A later forward change that
+						keeps the anchor sends it an informational notice. A forward change sends a confirmation
+						to the previous address when it is not the anchor; a revert sends it to the removed
+						address. It says the address is no longer on the account and does not offer passcode
+						recovery. Anchor mail is best-effort after commit: a failed recovery-code send leaves
+						the anchor resendable and never fails the change.
+					</PanelRow>
+					<PanelRow label="Removal mail" labelVariant="text">
+						Removal sends the current address a notice with a typed full{' '}
+						<InlineCode>APP_URL/reactivate-account/&lt;grant-id&gt;</InlineCode> address, a{' '}
+						{RESTORE_CODE_LENGTH}-digit reactivation code with {RESTORE_CODE_EXPIRATION} expiry
+						(restore also requires the stored window active; resend caps stored code expiry at the
+						window deadline), and a grace period of {RESTORE_WINDOW}; a live anchor gets its own
+						notice. Both are best-effort after commit. A resend rotates the code and sends a removal
+						notice again without extending the window; it reuses the grant’s removal time and the
+						request timezone, and omits requester evidence the grant does not store. A CURRENT
+						restore with a live anchor sends the anchor its email-change recovery code after the
+						restore commits.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>
@@ -69,23 +107,33 @@ export function EmailPanel() {
 				</Prose>
 				<PanelList>
 					<PanelRow label="Deliverable mail" labelVariant="text">
-						Passcode email for sign-up, sign-in, and reverify. Render before commit; a render
-						failure fails the op. A send failure retires the just-minted code so a retry mints a
-						fresh one.
+						Passcode email for sign-up, sign-in, email reverify, and email change. Render before
+						commit; a render failure fails the op. A send failure fails the op and best-effort
+						retires the just-minted code so a retry mints fresh; if retirement fails, an immediate
+						retry can still hit the resend floor.
 					</PanelRow>
 					<PanelRow label="Notifications" labelVariant="text">
-						Sign-in, password-change, email-change, and session-reuse notices. Send them best-effort
-						after commit; failures are logged and never fail the op.
+						Sign-in, password-change, email-change, email-change recovery, account removal, and
+						session-reuse notices. Send them best-effort after commit; failures are logged and never
+						fail the op. Codes are hashed at rest and never reach the activity log; the account
+						removal notice embeds the reactivation code in the same security-notification layout as
+						its detail rows, while the recovery code travels only in its recovery-code email.
 					</PanelRow>
 					<PanelRow label="No outbox" labelVariant="text">
-						Notifications are not persisted or retried. Codes are hashed, and bodies or tokens never
-						reach the activity log.
+						Notifications are not persisted or queued. Every send — including notifications — goes
+						through <InlineCode>EmailService</InlineCode>’s whole-chain retry (one retry after 250
+						ms) only when the aggregate failure is <InlineCode>transient</InlineCode>. Codes are
+						hashed, and bodies or tokens never reach the activity log.
 					</PanelRow>
 					<PanelRow label="Failure kinds" labelVariant="text">
 						<InlineCode>config</InlineCode>, <InlineCode>transient</InlineCode>,{' '}
-						<InlineCode>rejected</InlineCode>, and <InlineCode>ambiguous</InlineCode>. A rejected or
-						ambiguous send is never retried; the chain retries once only when every hop provably did
-						not accept the message.
+						<InlineCode>rejected</InlineCode>, and <InlineCode>ambiguous</InlineCode>. The chain
+						fails over on every kind except <InlineCode>rejected</InlineCode> (rejected stops
+						failover immediately); an <InlineCode>ambiguous</InlineCode> failure continues within
+						the attempt but prevents the whole-chain retry. Only an all-
+						<InlineCode>config</InlineCode> chain aggregates to <InlineCode>config</InlineCode> and
+						does not retry; a <InlineCode>[transient, config]</InlineCode> chain still aggregates to{' '}
+						<InlineCode>transient</InlineCode> and can retry.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>
@@ -98,6 +146,11 @@ export function EmailPanel() {
 					<InlineCode>renderX()</InlineCode> returns the subject, HTML, and text via a dual render.
 					The Tailwind config is hex-only because the email inliner cannot handle the app’s oklch
 					tokens. Inter is declared but not loaded; the system stack is the real fallback.
+				</Prose>
+				<Prose>
+					The removal notice is <InlineCode>account-removal-notice.tsx</InlineCode>, built on the
+					security-notification layout with current and anchor variants; a CURRENT restore with a
+					live anchor reuses the email-change recovery-code template for the fresh anchor code.
 				</Prose>
 				<Prose>
 					The wordmark URL is built from <InlineCode>APP_URL</InlineCode> plus the{' '}
@@ -120,8 +173,8 @@ export function EmailPanel() {
 				</Prose>
 				<PanelList>
 					<PanelRow label="No links" labelVariant="text">
-						Verification codes, security details, and the no-account sign-up address are plain
-						content. The address is shown as text, not a link.
+						Verification codes, security details, the no-account sign-up address, and the removal
+						reactivation address are plain content. Addresses are shown as text, not links.
 					</PanelRow>
 					<PanelRow label="Light-only" labelVariant="text">
 						<InlineCode>color-scheme</InlineCode> and{' '}

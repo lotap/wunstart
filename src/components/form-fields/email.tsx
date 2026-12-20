@@ -9,16 +9,20 @@ export function EmailField({
 	field,
 	formId,
 	autoComplete = 'email',
+	externalError,
 }: {
 	field: FieldWithValue<string>
 	/** Stable form slug; prefixes the DOM id, not the submitted field name */
 	formId: string
 	/** Sign-in uses `username`; new and changed addresses use `email` */
 	autoComplete?: 'email' | 'username'
+	/** Validation error from an action outside form submit; overrides field errors when set */
+	externalError?: string | null
 }) {
-	const isInvalid = field.meta.isTouched && !field.meta.isValid
+	const isInvalid = Boolean(externalError) || (field.meta.isTouched && !field.meta.isValid)
 	const id = `${formId}-${field.name}`
 	const errorId = `${id}-error`
+	const errors = externalError ? [{message: externalError}] : field.errors
 
 	return (
 		<Field data-invalid={isInvalid}>
@@ -44,7 +48,7 @@ export function EmailField({
 				maxLength={254}
 			/>
 
-			{isInvalid && <FormError id={errorId} errors={field.errors} />}
+			{isInvalid && <FormError id={errorId} errors={errors} />}
 		</Field>
 	)
 }

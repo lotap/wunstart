@@ -16,14 +16,6 @@
 export const SESSION_EXPIRED_MESSAGE = 'Your session has expired. Sign in and try again.'
 
 /**
- * Message for a refresh the ban pipeline refused. The cookie pair is kept so
- * the identity can return once the refusal lifts; never use
- * `SESSION_EXPIRED_MESSAGE` here, because the recovery hook would evict a pair
- * the server deliberately retained.
- */
-export const SESSION_REFUSED_MESSAGE = 'Too many attempts. Wait a moment, then try again.'
-
-/**
  * Display copy for the strict all-device sign-out. That handler keeps the cookie
  * pair when the refresh session cannot authorize it, so it must not use
  * `SESSION_EXPIRED_MESSAGE`; a recovery hook on the sign-out path would then

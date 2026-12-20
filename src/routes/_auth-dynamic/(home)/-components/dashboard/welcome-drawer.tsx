@@ -18,6 +18,11 @@ export function WelcomeDrawer() {
 	const router = useRouter()
 	const [open, setOpen] = useState(false)
 
+	const closeDrawer = () => {
+		setOpen(false)
+		void router.navigate({to: '/', state: {welcome: false}})
+	}
+
 	// oxlint-disable-next-line react-doctor/rendering-hydration-no-flicker
 	useEffect(() => {
 		/** setting false above then open here makes the animate-in of the drawer work when it loads in */
@@ -30,8 +35,8 @@ export function WelcomeDrawer() {
 			showSwipeHandle
 			open={open}
 			onOpenChange={(_open) => {
-				setOpen(_open)
-				void router.navigate({to: '/', state: {welcome: false}})
+				if (_open) setOpen(true)
+				else closeDrawer()
 			}}
 		>
 			<DrawerPrimitive.VirtualKeyboardProvider>
@@ -43,7 +48,7 @@ export function WelcomeDrawer() {
 						</DrawerDescription>
 					</DrawerHeader>
 					<div className="flex grow flex-col items-center justify-center p-4">
-						<ChangePasswordForm />
+						<ChangePasswordForm closePasswordChangeDrawer={closeDrawer} showSuccessToast={false} />
 					</div>
 					<DrawerFooter>
 						<p className="text-center text-muted-foreground">

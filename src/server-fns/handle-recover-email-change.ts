@@ -1,0 +1,41 @@
+import {Schema} from 'effect'
+
+import {dbLayer} from '#/db/index.ts'
+import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
+import {recoverEmailChange} from '#/db/ops/auth/users/recover-email-change.ts'
+import {emailLayer} from '#/email/layer.ts'
+import {EmailChangeRecoveryCredentials} from '#/isomorphic/validations/auth.ts'
+import {runOp} from '#/middleware/_run-op.server.ts'
+import {rateLimit} from '#/middleware/rate-limit.ts'
+
+import {createAnonServerFn} from './_create-server-fn.ts'
+
+/**
+ * Signed-out revert of an email change. The anchor and its recovery code prove
+ * inbox control of the address the account left; no session is issued, because
+ * every session is archived by the revert. Any password is cleared, so the
+ * owner returns through a passcode and sets a new one.
+ */
+export const handleRecoverEmailChange = createAnonServerFn({method: 'POST'})
+	.middleware([rateLimit])
+	.validator(Schema.toStandardSchemaV1(EmailChangeRecoveryCredentials))
+	.handler(async ({data, context}) => {
+		const {ipAddress, userAgent, country, city, region, timezone, anon} = context
+
+		const result = await runOp({
+			op: recoverEmailChange,
+			data: {
+				input: data,
+				ipAddress,
+				userAgent,
+				country,
+				city,
+				region,
+				timezone,
+				anonTokenPayload: anon,
+			},
+			layers: [authLayer, dbLayer, emailLayer],
+		})
+
+		return {ok: true, passwordRemoved: result.passwordRemoved}
+	})

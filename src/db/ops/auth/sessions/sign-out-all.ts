@@ -1,8 +1,12 @@
-import {Effect, Schema} from 'effect'
+import {Effect} from 'effect'
 
-import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
+import {DB} from '#/db/index.ts'
 import {archiveByUser} from '#/db/models/sessions/cascades.ts'
+import * as sessionsQueries from '#/db/models/sessions/queries.ts'
+import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
+import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {verifyRefreshNonce} from '#/db/ops/auth/tokens/_verify-refresh-nonce.ts'
 import {
@@ -21,7 +25,9 @@ import {decodeRefreshSession} from './_refresh-session.ts'
  * first, so an already-evicted session still holding an unexpired 15-minute access
  * token cannot repeatedly invoke `signOutAll` in a watcher loop as the account owner
  * signs back in. The user binding also fails closed on mixed cookies: the refresh
- * token must belong to the user the access token proved.
+ * token must belong to the user the access token proved. The transaction locks the
+ * User row and re-reads the caller’s live session before committing, so an eviction
+ * that lands after the pre-check fails instead of archiving the owner’s new sessions.
  */
 const _signOutAll = Effect.fn('signOutAll')(function* ({
 	token,
@@ -103,8 +109,7 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 			 * A nonce check failure cannot archive anything: the access token already
 			 * bound the caller to this user, and the stale generation is reachable
 			 * from ordinary rotation or theft. Keep the strict error, but charge no
-			 * ban weight — this action exists to recover from theft, and a USER ban
-			 * would refuse the refresh it needs.
+			 * ban weight — this action exists to recover from theft.
 			 */
 			rateAllowance: Infinity,
 			userId,
@@ -112,19 +117,51 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 		})
 
 	/**
-	 * Archive all of the user's sessions. A concurrent sign-out or sign-out-all may
-	 * have already archived some. A count mismatch means another sign-out raced us,
-	 * so retry to archive whatever is still active before treating the remainder as a no-op
+	 * Bump the auth generation, archive all of the user's sessions, and
+	 * retire every outstanding email passcode in one transaction. The bump
+	 * rejects a sign-in that verified before this point but has not inserted its
+	 * session yet; archiving handles every session that already existed, and the
+	 * passcode sweep kills user-keyed codes plus anon-keyed sign-in codes for the
+	 * user's email. A concurrent sign-out may have archived some rows, which is an
+	 * expected no-op here
 	 */
-	yield* archiveByUser({userId: sessionUserId}).pipe(
-		Effect.retry({
-			times: 3,
-			while: (error) => Schema.is(ArchiveCountMismatchError)(error),
-		}),
-		Effect.catchTags({
-			ArchiveNotFoundError: () => Effect.void,
-			ArchiveCountMismatchError: () => Effect.void,
-		}),
+	const db = yield* DB
+
+	yield* retryTransientOrArchiveRace(
+		db.transaction((tx) =>
+			Effect.gen(function* () {
+				/**
+				 * Lock the User row first, then revalidate the caller’s session under
+				 * the same lock. A revocation or eviction that committed after the
+				 * pre-checks fails here instead of archiving the owner’s new sessions,
+				 * and the locked User supplies the email sweep after any concurrent
+				 * address change has serialized.
+				 */
+				const [lockedUser] = yield* usersQueries.selectIdentityForUpdate({id: userId}, tx)
+
+				const [lockedSession] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate(
+					{id: session.id},
+					tx,
+				)
+
+				if (!lockedUser || !lockedSession || lockedSession.userId !== userId)
+					return yield* opsFailure({
+						failureCause: 'SESSION_NOT_FOUND',
+						userId,
+						meta: {sessionId: session.id},
+						rateAllowance: Infinity,
+						message: SIGN_OUT_ALL_FAILED_MESSAGE,
+					})
+
+				yield* usersQueries.incrementAuthGeneration({id: userId}, tx)
+
+				yield* archiveByUser({userId}, {tx}).pipe(
+					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
+				)
+
+				yield* retireUserPasscodes({userId, emails: [lockedUser.email]}, {tx})
+			}),
+		),
 	)
 
 	/** Create a new anon token */

@@ -4,7 +4,13 @@ import {Result, Schema} from 'effect'
 
 import {canonicalIp} from '#/db/helpers/ip-network.ts'
 import {isClientIpAddress} from '#/db/helpers/ip-sentinels.ts'
-import {IpAddress} from '#/db/helpers/validators.ts'
+import {
+	CITY_MAX_LENGTH,
+	COUNTRY_MAX_LENGTH,
+	IpAddress,
+	REGION_MAX_LENGTH,
+	USER_AGENT_MAX_LENGTH,
+} from '#/db/helpers/validators.ts'
 import {isValidTimeZone} from '#/lib/timezone.ts'
 
 import {SERVICE_UNAVAILABLE_MESSAGE} from './_messages.ts'
@@ -89,16 +95,18 @@ export const getRequestInfo = createMiddleware().server(({next}) => {
 
 	const ipAddress = canonicalIp(resolvedIp)
 
-	const userAgent = (getRequestHeader('user-agent') ?? 'unknown').trim().slice(0, 512)
+	const userAgent = (getRequestHeader('user-agent') ?? 'unknown')
+		.trim()
+		.slice(0, USER_AGENT_MAX_LENGTH)
 
 	/**
 	 * Geolocation varies by provider; defaults to Cloudflare's visitor-location headers.
 	 * Country falls back to `XX` (CF's own "unknown client country" sentinel), while
 	 * city/region/timezone stay null when absent — absence is not a place
 	 */
-	const country = (getRequestHeader('cf-ipcountry') || 'XX').trim().slice(0, 2)
-	const city = geoHeaderValue('cf-ipcity', 128)
-	const region = geoHeaderValue('cf-region-code', 64)
+	const country = (getRequestHeader('cf-ipcountry') || 'XX').trim().slice(0, COUNTRY_MAX_LENGTH)
+	const city = geoHeaderValue('cf-ipcity', CITY_MAX_LENGTH)
+	const region = geoHeaderValue('cf-region-code', REGION_MAX_LENGTH)
 	const timezone = timezoneHeaderValue()
 
 	return next({context: {ipAddress, userAgent, country, city, region, timezone}})
