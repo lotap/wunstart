@@ -55,7 +55,8 @@ HTTP request or file change (AGENT_DEV_IDLE_MS overrides the window).
 database stay shared. Use a temporary worktree for real isolation.
 
 Env: AGENT_DEV_MAX_SERVERS (default 4), AGENT_DEV_IDLE_MS (default 900000),
-AGENT_DEV_HEALTH_TRIES (default 60; startup wait per start or reuse).
+AGENT_DEV_HEALTH_TRIES (default 60; startup wait budget for the listener or
+health probe, per start or reuse).
 EOF
 }
 
