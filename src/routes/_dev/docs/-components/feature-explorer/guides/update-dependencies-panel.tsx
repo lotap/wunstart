@@ -59,14 +59,14 @@ export function UpdateDependenciesPanel() {
 		<>
 			<PanelHeader
 				title="Update dependencies"
-				description="Three things update on three clocks: npm packages, managed skills, and vendored lint rules. The prompt handles the whole pass; the sections below are the manual equivalent."
+				description="Three things update on three clocks: npm packages, managed skills, and vendored lint rules. The prompt handles the whole pass; the steps below are the manual equivalent."
 			/>
 
 			<div className="mt-10">
 				<AgentPrompt title="Update prompt" prompt={updatePrompt} />
 			</div>
 
-			<PanelSection id="update-packages" title="Update npm packages">
+			<PanelSection id="update-packages" title="1. Update npm packages">
 				<DocNote title="Package manager">
 					Commands use Bun, the repo’s default. If this checkout has switched managers, use its
 					equivalents for <InlineCode>bun</InlineCode> and <InlineCode>bunx</InlineCode>; the pins
@@ -117,7 +117,7 @@ export function UpdateDependenciesPanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="update-skills" title="Update managed skills">
+			<PanelSection id="update-skills" title="2. Update managed skills">
 				<Prose>
 					<InlineCode>.agents/skills</InlineCode> holds managed skills;{' '}
 					<InlineCode>skills-lock.json</InlineCode> records each source, path, and hash.{' '}
@@ -137,7 +137,7 @@ export function UpdateDependenciesPanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="update-anti-slop" title="Update anti-slop">
+			<PanelSection id="update-anti-slop" title="3. Update anti-slop">
 				<Prose>
 					Anti-slop is vendored source in <InlineCode>tools/linters/anti-slop</InlineCode>, not an
 					npm package. Update it through the <InlineCode>install-anti-slop</InlineCode> skill, which
@@ -157,13 +157,13 @@ export function UpdateDependenciesPanel() {
 				</Prose>
 			</PanelSection>
 
-			<div className="mt-10 border-t pt-6">
+			<PanelSection id="update-verify" title="4. Verify">
 				<Prose>
 					When the update is done, run <InlineCode>bun run check</InlineCode>. It typechecks against
 					the updated package types and reruns the updated lint rules; it does not build or exercise
 					the runtime, so click through the app too.
 				</Prose>
-			</div>
+			</PanelSection>
 
 			<PanelReferences
 				links={[

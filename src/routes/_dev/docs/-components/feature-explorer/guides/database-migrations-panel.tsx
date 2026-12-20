@@ -50,8 +50,8 @@ export function DatabaseMigrationsPanel() {
 			<div className="mt-10 grid gap-6 rounded-xl border p-6 md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
 				<ol className="flex flex-col gap-4">
 					{steps.map((step, index) => (
-						<li key={step.id} className="flex gap-3">
-							<span className="font-mono text-xs text-muted-foreground">
+						<li key={step.id} className="flex items-start gap-3">
+							<span className="w-5 shrink-0 font-mono text-xs leading-6.5 text-muted-foreground">
 								{String(index + 1).padStart(2, '0')}
 							</span>
 							<p className="text-base leading-relaxed text-muted-foreground">{step.description}</p>

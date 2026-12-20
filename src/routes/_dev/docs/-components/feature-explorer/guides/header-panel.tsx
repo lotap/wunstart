@@ -75,7 +75,7 @@ export function HeaderPanel() {
 				description="The header is a scaffold: keep the frame, replace the brand and the links."
 			/>
 
-			<PanelSection id="header-files" title="Where it lives">
+			<PanelSection id="header-files" title="1. Find the header">
 				<PanelList>
 					{headerFiles.map((file) => (
 						<PanelRow key={file.name} label={file.name} width="wide" labelSize="xs">
@@ -89,7 +89,7 @@ export function HeaderPanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="header-links" title="Set the links">
+			<PanelSection id="header-links" title="2. Set the links">
 				<Prose>
 					Add routes to <InlineCode>ANON_LINKS</InlineCode> or <InlineCode>USER_LINKS</InlineCode>{' '}
 					in <InlineCode>_links.ts</InlineCode>. The <InlineCode>to</InlineCode> type accepts any
@@ -105,7 +105,7 @@ export function HeaderPanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="header-brand" title="Replace the brand">
+			<PanelSection id="header-brand" title="3. Replace the brand">
 				<Prose>
 					Replace <InlineCode>src/assets/images/brand/wordmark.svg</InlineCode>;{' '}
 					<InlineCode>wordmark.tsx</InlineCode> imports it inline. The starter mark uses{' '}
@@ -124,7 +124,7 @@ export function HeaderPanel() {
 				</DocBulletList>
 			</PanelSection>
 
-			<PanelSection id="header-repo" title="Repository link">
+			<PanelSection id="header-repo" title="4. Set the repository link">
 				<Prose>
 					<InlineCode>PUBLIC_REPO_URL</InlineCode> in <InlineCode>src/repo.ts</InlineCode> drives
 					the signed-out header action, the drawer row, the external footer’s Connect column, and

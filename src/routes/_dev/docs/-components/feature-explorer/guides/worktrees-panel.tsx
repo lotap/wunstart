@@ -62,7 +62,7 @@ export function WorktreesPanel() {
 				description="Worktrees let one repository support several checkouts at once. They are optional for a single task and useful when two agents or two branches need to run in parallel."
 			/>
 
-			<PanelSection id="setting-up-worktrees" title="Setting up worktrees">
+			<PanelSection id="setting-up-worktrees" title="1. Set up worktrees">
 				<Prose>
 					Set this up once from a clean trunk checkout. The one-time bare-repo conversion and trunk
 					setup are covered in the{' '}
@@ -74,7 +74,7 @@ export function WorktreesPanel() {
 				<PromptBlock title="Setup prompt" prompt={setupWorktreesPrompt} />
 			</PanelSection>
 
-			<PanelSection id="using-worktrees" title="Using worktrees">
+			<PanelSection id="using-worktrees" title="2. Create a worktree">
 				<Prose>
 					Use one worktree per agent when tasks run in parallel. Each checkout gets its own branch,
 					Postgres database, and ports, so agents do not share state.
@@ -116,7 +116,7 @@ export function WorktreesPanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="cleaning-up-worktrees" title="Cleaning up">
+			<PanelSection id="cleaning-up-worktrees" title="3. Clean up">
 				<Prose>
 					When the branch is done, stop this worktree’s agent servers with{' '}
 					<InlineCode>bun run agent-dev stop-all</InlineCode>, drop the branch database named in{' '}

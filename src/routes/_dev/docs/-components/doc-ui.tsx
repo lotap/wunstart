@@ -179,6 +179,36 @@ export function PanelSection({
 	)
 }
 
+/** Subheading inside a panel section; groups blocks under one task. */
+export function PanelSubheading({children}: {children: React.ReactNode}) {
+	return <h6 className="mt-4 font-heading text-2xl font-medium">{children}</h6>
+}
+
+/** Ordered actions inside a panel subsection. */
+export function StepList({
+	steps,
+}: {
+	steps: ReadonlyArray<{readonly id: string; readonly content: React.ReactNode}>
+}) {
+	return (
+		<ol className="flex flex-col gap-3">
+			{steps.map((step, index) => (
+				<li key={step.id} className="flex items-start gap-3">
+					<span
+						aria-hidden="true"
+						className="w-5 shrink-0 font-mono text-xs leading-6.5 text-muted-foreground"
+					>
+						{String(index + 1).padStart(2, '0')}
+					</span>
+					<div className="min-w-0 flex-1 text-base leading-relaxed text-muted-foreground">
+						{step.content}
+					</div>
+				</li>
+			))}
+		</ol>
+	)
+}
+
 /** Bordered list used for reference rows. */
 export function PanelList({children, className}: {children: React.ReactNode; className?: string}) {
 	return <ul className={cn('overflow-hidden rounded-xl border', className)}>{children}</ul>

@@ -93,7 +93,7 @@ export function PageRecipePanel() {
 				description="The route → server function → query → UI path, with the conventions the app already uses."
 			/>
 
-			<PanelSection id="page-files" title="Where files go">
+			<PanelSection id="pick-route-group" title="1. Pick the route group and placement">
 				<Prose>
 					A page is a route file, a server function, and the components between them. Named pages
 					use <InlineCode>&lt;segment&gt;/route.tsx</InlineCode>; index pages use{' '}
@@ -107,9 +107,23 @@ export function PageRecipePanel() {
 						</PanelRow>
 					))}
 				</PanelList>
+				<Prose>
+					Choose by who can reach the page: <InlineCode>_auth-protected</InlineCode> requires
+					sign-in, <InlineCode>_auth-gateway</InlineCode> is sign-in and sign-up only,{' '}
+					<InlineCode>_auth-dynamic</InlineCode> adapts to the current identity,{' '}
+					<InlineCode>_auth-anon</InlineCode> is public, and <InlineCode>_dev</InlineCode> is
+					available only during development. The folder is the guard; moving a route across groups
+					is a security change.
+				</Prose>
+				<Prose>
+					Use <InlineCode>-components/</InlineCode> for route-private files and{' '}
+					<InlineCode>_</InlineCode>-prefixed folders for pathless layouts. Never edit{' '}
+					<InlineCode>routeTree.gen.ts</InlineCode>; restart the dev server and the Start plugin
+					regenerates it.
+				</Prose>
 			</PanelSection>
 
-			<PanelSection id="page-metadata" title="Title, description, and heading">
+			<PanelSection id="page-metadata" title="2. Add the metadata and heading">
 				<Prose>
 					Every page owns its <InlineCode>h1</InlineCode> and its metadata. The header wordmark is a{' '}
 					<InlineCode>div</InlineCode>, not a heading, so a new route must supply its own{' '}
@@ -127,24 +141,7 @@ export function PageRecipePanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="pick-route-group" title="1. Pick the route group">
-				<Prose>
-					Choose by who can reach the page: <InlineCode>_auth-protected</InlineCode> requires
-					sign-in, <InlineCode>_auth-gateway</InlineCode> is sign-in and sign-up only,{' '}
-					<InlineCode>_auth-dynamic</InlineCode> adapts to the current identity,{' '}
-					<InlineCode>_auth-anon</InlineCode> is public, and <InlineCode>_dev</InlineCode> is
-					available only during development. The folder is the guard; moving a route across groups
-					is a security change.
-				</Prose>
-				<Prose>
-					Use <InlineCode>-components/</InlineCode> for route-private files and{' '}
-					<InlineCode>_</InlineCode>-prefixed folders for pathless layouts. Never edit{' '}
-					<InlineCode>routeTree.gen.ts</InlineCode>; restart the dev server and the Start plugin
-					regenerates it.
-				</Prose>
-			</PanelSection>
-
-			<PanelSection id="add-server-function" title="2. Add the server function">
+			<PanelSection id="add-server-function" title="3. Add the server function">
 				<Prose>
 					Server functions are the only client-to-server boundary. They validate input, unwrap
 					identity from the context, and call one op through <InlineCode>runOp</InlineCode>.
@@ -182,7 +179,7 @@ export function PageRecipePanel() {
 				</DocBulletList>
 			</PanelSection>
 
-			<PanelSection id="add-query" title="3. Add the query">
+			<PanelSection id="add-query" title="4. Add the query">
 				<Prose>
 					Reads go through TanStack Query, not ad-hoc fetching in the component. Put shared query
 					options beside the feature. A query shared within its domain can live in that domain’s{' '}
@@ -209,7 +206,7 @@ export function PageRecipePanel() {
 				</DocBulletList>
 			</PanelSection>
 
-			<PanelSection id="build-screen" title="4. Build the screen">
+			<PanelSection id="build-screen" title="5. Build the screen">
 				<Prose>
 					The app has its own frontend conventions. Follow them instead of adding a parallel
 					pattern.
@@ -246,7 +243,7 @@ export function PageRecipePanel() {
 				</DocBulletList>
 			</PanelSection>
 
-			<PanelSection id="navigate-page" title="5. Navigate">
+			<PanelSection id="navigate-page" title="6. Navigate">
 				<Prose>
 					Internal navigation goes through the router so loaders, search params, and view
 					transitions keep working.
@@ -269,7 +266,7 @@ export function PageRecipePanel() {
 				</DocBulletList>
 			</PanelSection>
 
-			<PanelSection id="verify-page" title="6. Verify">
+			<PanelSection id="verify-page" title="7. Verify">
 				<Prose>
 					Restart the dev server after adding a route so the route tree regenerates. Then run the
 					checks and look at the page.

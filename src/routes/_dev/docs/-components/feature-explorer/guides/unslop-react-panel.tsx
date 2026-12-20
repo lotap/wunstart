@@ -60,14 +60,14 @@ export function UnslopReactPanel() {
 		<>
 			<PanelHeader
 				title="Unslop React"
-				description="Check React changes with the repo’s lint stack and React Doctor. The prompt handles the pass; the sections below are the manual equivalent."
+				description="Check React changes with the repo’s lint stack and React Doctor. The prompt handles the pass; the steps below are the manual equivalent."
 			/>
 
 			<div className="mt-10">
 				<AgentPrompt title="React check prompt" prompt={checkPrompt} />
 			</div>
 
-			<PanelSection id="unslop-when" title="When to run this">
+			<PanelSection id="unslop-when" title="1. Choose the check">
 				<PanelList>
 					<PanelRow label="While editing" labelVariant="text">
 						<InlineCode>bun run lint</InlineCode> is the fast per-file loop. Warnings do not fail.
@@ -86,7 +86,7 @@ export function UnslopReactPanel() {
 				</PanelList>
 			</PanelSection>
 
-			<PanelSection id="unslop-check" title="Check the change">
+			<PanelSection id="unslop-check" title="2. Check the change">
 				<Prose>The manual flow is three commands:</Prose>
 				<CodeBlock code={checkCommands} label="Check the change" language="bash" />
 				<Prose>
@@ -101,7 +101,7 @@ export function UnslopReactPanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="unslop-fix" title="Fix a finding">
+			<PanelSection id="unslop-fix" title="3. Fix a finding">
 				<Prose>
 					Each React Doctor finding names a rule and a location. Read the rule before editing; its
 					fix recipe is authoritative.
@@ -118,7 +118,7 @@ export function UnslopReactPanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="unslop-exception" title="Keep an exception narrow">
+			<PanelSection id="unslop-exception" title="4. Keep an exception narrow">
 				<Prose>
 					When the pattern is deliberate, suppress the narrowest line and leave the reason after{' '}
 					<InlineCode>--</InlineCode>. A fixed list can use its index as a key:
@@ -146,7 +146,7 @@ export function UnslopReactPanel() {
 				</DocNote>
 			</PanelSection>
 
-			<PanelSection id="unslop-audit" title="Full scan and audit">
+			<PanelSection id="unslop-audit" title="5. Audit the full tree">
 				<Prose>
 					Use the full scan when the branch check is not enough and you need evidence for the whole
 					tree:
