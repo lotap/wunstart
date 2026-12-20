@@ -116,9 +116,24 @@ export function ConfigurationPanel() {
 					<InlineCode>purge-auth-attempts</InlineCode>,{' '}
 					<InlineCode>purge-restore-grants</InlineCode>, and{' '}
 					<InlineCode>scrub-expired-recovery-anchors</InlineCode> — which read an exported{' '}
-					<InlineCode>DATABASE_URL</InlineCode> first because production has no files.
+					<InlineCode>DATABASE_URL</InlineCode> first because production has no files. Alchemy{' '}
+					<InlineCode>plan</InlineCode> and <InlineCode>deploy</InlineCode> instead resolve the
+					exported shell environment through Varlock against <InlineCode>.env.schema</InlineCode>;
+					it loads only that schema file, never <InlineCode>.env.local</InlineCode> or{' '}
+					<InlineCode>.env.development</InlineCode>.
 				</Prose>
-				<dl className="grid gap-4 md:grid-cols-2">
+				<dl className="grid gap-4 md:grid-cols-3">
+					<div className="flex flex-col gap-2 rounded-xl border p-5">
+						<dt>
+							<code className="font-mono text-sm text-foreground">.env.schema</code>
+						</dt>
+						<dd className="text-base leading-relaxed text-muted-foreground">
+							Committed Varlock declaration for Alchemy <InlineCode>plan</InlineCode>/
+							<InlineCode>deploy</InlineCode>: names, requiredness, simple types, sensitivity, and
+							descriptions. Loads only itself, so production values come from the exported shell
+							environment.
+						</dd>
+					</div>
 					<div className="flex flex-col gap-2 rounded-xl border p-5">
 						<dt>
 							<code className="font-mono text-sm text-foreground">.env.development</code>

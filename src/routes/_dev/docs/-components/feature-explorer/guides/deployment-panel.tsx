@@ -375,6 +375,15 @@ function SetupSteps() {
 					moves each current key id into <InlineCode>previous</InlineCode> and adds a fresh current;
 					retire old key ids only after their tokens expire (see “Rotate a token secret” below).
 				</Prose>
+				<Prose>
+					<InlineCode>bun run alchemy plan</InlineCode> and <InlineCode>deploy</InlineCode> validate
+					exported values through Varlock against <InlineCode>.env.schema</InlineCode> before
+					Alchemy starts. The schema declares each variable’s name, presence, simple type, and
+					sensitivity and loads only itself: <InlineCode>.env.local</InlineCode> and{' '}
+					<InlineCode>.env.development</InlineCode> are not read, so production values must be
+					exported and required ones fail fast. Token-ring, email-selection, and secret-distinctness
+					checks still run in the app.
+				</Prose>
 			</PanelSection>
 		</>
 	)
@@ -416,9 +425,11 @@ function DeploySteps() {
 					]}
 				/>
 				<DocNote variant="warning" title="Deploy through the wrapper">
-					Always run the deploy through <InlineCode>bun run alchemy</InlineCode>. Running the bin
-					directly can load <InlineCode>.env.production</InlineCode> or{' '}
-					<InlineCode>.env.local</InlineCode> and hide a missing export.
+					Always run <InlineCode>plan</InlineCode> and <InlineCode>deploy</InlineCode> through{' '}
+					<InlineCode>bun run alchemy</InlineCode>. The wrapper validates exported values through
+					Varlock against <InlineCode>.env.schema</InlineCode> (which loads only itself, never{' '}
+					<InlineCode>.env.local</InlineCode>) and starts Alchemy under{' '}
+					<InlineCode>--no-env-file</InlineCode>, so an env file cannot hide a missing export.
 				</DocNote>
 				<Prose>
 					If <InlineCode>APP_URL</InlineCode> is empty after the deploy, deploy once more before
@@ -774,6 +785,11 @@ export function DeploymentPanel() {
 					</PanelRow>
 					<PanelRow label="provider secret missing">
 						Export the secret declared by the selected transport or clear its slot.
+					</PanelRow>
+					<PanelRow label="deploy env rejected">
+						Export every required variable (the four token rings and{' '}
+						<InlineCode>EMAIL_FROM</InlineCode>) and set <InlineCode>BREVO_API_KEY</InlineCode> when
+						a slot selects Brevo; Varlock validates before Alchemy runs.
 					</PanelRow>
 					<PanelRow label="cookie build guard">
 						Remove <InlineCode>VITE_COOKIE_DOMAIN</InlineCode> from every env file. Host-only

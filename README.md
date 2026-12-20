@@ -284,7 +284,7 @@ The email transport slots (`EMAIL_TRANSPORT_PRIMARY`, `_SECONDARY`, `_TERTIARY`)
 
 _By default, the auth module deploys a hashing method ([Argon2](https://en.wikipedia.org/wiki/Argon2)) using [Cloudflare Durable Objects](https://developers.cloudflare.com/durable-objects/). To use a different architecture, use a different hashing algorithm._
 
-Alchemy owns deployment from code: `alchemy.run.ts` and `src/infra/` declare the Worker, managed Postgres, secrets, bindings, the custom domain, cron, and migrations. The deployed entry is `bun run alchemy deploy --stage prod`; the package script is the isolated CLI wrapper, so a deploy shell must export every production value. Wrangler is not part of the deploy path.
+Alchemy owns deployment from code: `alchemy.run.ts` and `src/infra/` declare the Worker, managed Postgres, secrets, bindings, the custom domain, cron, and migrations. The deployed entry is `bun run alchemy deploy --stage prod`; the package script is the isolated CLI wrapper, so a deploy shell must export every production value. For `plan` and `deploy`, the wrapper validates the exported environment through Varlock against `.env.schema` before Alchemy starts: the committed schema declares names, presence, simple types, and sensitivity, loads only itself (never `.env.local` or `.env.development`), and leaves token-ring validation, email-selection, and secret-distinctness checks to the app. Wrangler is not part of the deploy path.
 
 The production path — profiles, the account state store, PlanetScale and Hyperdrive, secrets, the domain, email slots, and the guarded migration fallback — is documented end to end in [/docs?panel=guide.deployment](/docs?panel=guide.deployment).
 

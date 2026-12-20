@@ -4,6 +4,11 @@
 # under `bun --no-env-file` instead. Node never auto-loads env files, so the
 # fallback holds the same isolation. Every deployed command goes through
 # `bun run alchemy <command>`.
+#
+# `plan` and `deploy` resolve and validate exported deploy env through Varlock
+# first. `--path .env.schema` loads only the schema file (never `.env.local` or
+# `.env.development`); `--inject vars` omits the serialized config blob and
+# `--no-env-file` keeps Bun from loading env files in the child.
 set -eu
 
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -12,6 +17,40 @@ cd "$ROOT"
 PATH="$ROOT/node_modules/.bin:$PATH"
 export PATH
 unset npm_execpath
+
+run_wrapped() {
+	# Opt out of Varlock telemetry for the deploy command only; dev keeps its env.
+	VARLOCK_TELEMETRY_DISABLED=1
+	DO_NOT_TRACK=1
+	export VARLOCK_TELEMETRY_DISABLED DO_NOT_TRACK
+
+	if [ ! -f "$ROOT/node_modules/varlock/bin/cli.js" ]; then
+		echo "FAIL varlock CLI is missing (node_modules/varlock/bin/cli.js)" >&2
+		echo "hint: run this checkout’s install-deps script with the package manager you use" >&2
+		exit 1
+	fi
+
+	if command -v bun >/dev/null 2>&1; then
+		exec bun --no-env-file "$ROOT/node_modules/varlock/bin/cli.js" run \
+			--inject vars --path .env.schema -- \
+			bun --no-env-file "$ROOT/node_modules/.bin/alchemy" "$@"
+	fi
+
+	if command -v node >/dev/null 2>&1; then
+		exec node "$ROOT/node_modules/varlock/bin/cli.js" run \
+			--inject vars --path .env.schema -- \
+			node "$ROOT/node_modules/.bin/alchemy" "$@"
+	fi
+
+	echo "FAIL no JS runtime found for the Varlock and Alchemy CLIs (need bun or node)" >&2
+	exit 1
+}
+
+case "${1:-}" in
+	plan|deploy)
+		run_wrapped "$@"
+		;;
+esac
 
 if command -v bun >/dev/null 2>&1; then
 	exec bun --no-env-file "$ROOT/node_modules/.bin/alchemy" "$@"

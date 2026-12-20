@@ -10,6 +10,8 @@ declares resources. Wrangler is not in the path, and there is no
 | File | Owns |
 | --- | --- |
 | `alchemy.run.ts` | stage, providers, state, secrets option, Website |
+| `.env.schema` | deploy-time Varlock env declaration, sensitivity, requiredness |
+| `tools/pkg-scripts/alchemy.sh` | isolated Alchemy entry; Varlock wraps `plan`/`deploy` |
 | `src/infra/db.ts` | `databaseProviders` and `ProdDb` (`{database, appRole}`) |
 | `src/infra/hyperdrive.ts` | `ProdGraph`: managed DB + optional Hyperdrive |
 | `src/infra/email.ts` | `EMAIL`, slots, `EMAIL_FROM`, transport secrets; `EmailEnv` / `EmailRuntimeEnv` |
@@ -47,11 +49,13 @@ Only `dev_*` and `prod` exist. The selector fails closed:
 Profiles (`~/.alchemy`) authenticate Cloudflare and PlanetScale; they hold no
 app secrets. The `secrets` option is `Alchemy.Secrets.ProcessEnv()`: dev uses
 the `dev`/`agent-dev` dotenv overlay, and prod exports values in the deploy
-shell. Infisical replaces that one expression later. Deploy through
-`bun run alchemy`; the wrapper unsets `npm_execpath` and runs the bin under
-`bun --no-env-file`, so `.env.production`/`.env.local` cannot fill a missing
-export. A package script that runs the bin directly lets its Bun child load
-those files.
+shell. A future resolver plugin can feed the same schema entries without
+changing app code. Deploy through `bun run alchemy`: for `plan` and `deploy`,
+`tools/pkg-scripts/alchemy.sh` runs `varlock run --inject vars --path
+.env.schema -- bun --no-env-file …` (node fallback analogous); other commands
+run the bin under `bun --no-env-file` directly. The wrapper unsets
+`npm_execpath`. A package script that runs the bin directly lets its Bun child
+load `.env.production`/`.env.local` and bypasses Varlock validation.
 
 ## Dev path
 
@@ -126,6 +130,28 @@ parse/serialize/rotate/retire helpers live in
 `tools/helpers/token-secrets.ts`; file writing stays in
 `tools/pkg-scripts/generate-secrets.ts`. Dev is exempt because `.env.development`
 intentionally shares dummy key rings.
+
+## Deploy env validation (Varlock)
+
+`.env.schema` at the repo root is the deploy-time env contract and
+`package.json` sets `varlock.loadPath` to it. Only `plan` and `deploy` go
+through `varlock run --inject vars --path .env.schema -- …`; `profile`, `state`,
+`destroy`, `dev`, agent dev, migrations, and cron scripts keep their existing
+loaders. `--path .env.schema` treats the schema as a single file, so Varlock
+never loads `.env.local` or `.env.development`; process env has the highest
+precedence (ambient provider credentials pass through unchanged), so production
+values must be exported into the deploy shell. `--inject vars` omits the
+`__VARLOCK_ENV` config blob, and `--no-env-file` keeps the child Bun process
+from loading env files. The wrapper exports `VARLOCK_TELEMETRY_DISABLED=1` and
+`DO_NOT_TRACK=1`; piped output is redacted for `@sensitive` items by default
+(interactive TTY output passes through). Varlock owns names, requiredness,
+simple types, sensitivity, and future resolution; token key-ring parsing and
+distinctness, email selection, and other domain checks stay in app code. A new
+env binding adds a schema item (with `@sensitive` when appropriate); a future
+secret-manager plugin belongs in `.env.schema`, while ring rotation stays
+ring-aware through `generate-secrets` rather than a provider’s generic random
+rotation. No `@varlock/cloudflare-integration`, Vite integration, generated
+types, or runtime injection are used.
 
 ## Website and guards
 
