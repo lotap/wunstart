@@ -2,10 +2,11 @@
  * Cookie name and scope for the current environment.
  *
  * Production host-only uses `__Host-Http-` (Secure, HttpOnly, Path=/, no
- * Domain). Setting `VITE_COOKIE_DOMAIN` switches to `__Http-` (Secure,
- * HttpOnly; the cookie carries that Domain). Development uses no prefix
- * because both require Secure; the per-branch suffix keeps worktrees on
- * `localhost` apart.
+ * Domain). A production build rejects `VITE_COOKIE_DOMAIN` until the access JWE
+ * binds the session; when subdomain sharing returns, setting it switches to
+ * `__Http-` (Secure, HttpOnly; the cookie carries that Domain). Development
+ * uses no prefix because both require Secure; the per-branch suffix keeps
+ * worktrees on `localhost` apart.
  */
 
 /** Domain attribute for auth and Anon cookies; undefined keeps them host-only. */

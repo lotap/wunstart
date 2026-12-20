@@ -24,10 +24,11 @@ const environmentGroups: Array<{
 				name: 'VITE_COOKIE_DOMAIN',
 				description: (
 					<>
-						Production only; development does not need it. Setting it in a production build is the
-						subdomain-sharing opt-in; cookies switch to <InlineCode>__Http-</InlineCode> and carry
-						that <InlineCode>Domain</InlineCode>. Otherwise production uses host-only{' '}
-						<InlineCode>__Host-Http-</InlineCode> cookies with no <InlineCode>Domain</InlineCode>.
+						Deferred subdomain sharing. A production build fails if it is set: Vite would inline the
+						value into the Worker and switch cookies to <InlineCode>__Http-</InlineCode> with that{' '}
+						<InlineCode>Domain</InlineCode>. Production stays host-only (
+						<InlineCode>__Host-Http-</InlineCode>) until the access JWE binds the session;
+						development does not need it.
 					</>
 				),
 			},

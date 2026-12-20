@@ -237,12 +237,12 @@ export function MiddlewarePanel() {
 					signing out deletes the auth cookies and issues a fresh Anon.
 				</Prose>
 				<Prose>
-					Set <InlineCode>VITE_COOKIE_DOMAIN</InlineCode> in a production build only to share auth
-					across subdomains. Names switch to <InlineCode>__Http-</InlineCode> and the cookie carries
-					that <InlineCode>Domain</InlineCode>; every subdomain under it can then set the cookie, so
-					keep untrusted content on a different registrable domain. A dedicated auth host with a
-					short-lived exchange token avoids the shared cookie. In development, plain names carry a
-					per-branch suffix because cookies ignore ports; no domain is needed.
+					Production stays host-only (<InlineCode>__Host-Http-</InlineCode>) until the access JWE
+					binds the session: a production build rejects <InlineCode>VITE_COOKIE_DOMAIN</InlineCode>,
+					because Vite would inline the value into the Worker and switch to{' '}
+					<InlineCode>__Http-</InlineCode> cookies shared across that{' '}
+					<InlineCode>Domain</InlineCode>. In development, plain names carry a per-branch suffix
+					because cookies ignore ports; no domain is needed.
 				</Prose>
 			</PanelSection>
 
