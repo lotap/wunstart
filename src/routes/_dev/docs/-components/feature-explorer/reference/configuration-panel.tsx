@@ -114,10 +114,13 @@ export function ConfigurationPanel() {
 			<PanelSection id="environment-variables" title="Environment variables">
 				<Prose>
 					The variables whose meaning is not obvious; the committed env files are the source of
-					truth. Workers bindings are declared with the resource that owns them:{' '}
-					<InlineCode>HYPERDRIVE</InlineCode> in <InlineCode>src/infra/hyperdrive.ts</InlineCode>,{' '}
-					<InlineCode>EMAIL</InlineCode> in <InlineCode>src/infra/email.ts</InlineCode>, and{' '}
-					<InlineCode>AUTH_HASHER</InlineCode> in <InlineCode>src/infra/website.ts</InlineCode>.
+					truth. Workers bindings follow the resource that owns them:{' '}
+					<InlineCode>src/infra/hyperdrive.ts</InlineCode> creates the{' '}
+					<InlineCode>HYPERDRIVE</InlineCode> connection that{' '}
+					<InlineCode>src/infra/website.ts</InlineCode> passes to the Worker;{' '}
+					<InlineCode>src/infra/email.ts</InlineCode> returns the <InlineCode>EMAIL</InlineCode>{' '}
+					binding and provider env; <InlineCode>AUTH_HASHER</InlineCode> is bound in{' '}
+					<InlineCode>src/infra/website.ts</InlineCode>.
 				</Prose>
 				<EnvironmentTable />
 			</PanelSection>
