@@ -1,260 +1,733 @@
+import {ExternalDocLink} from '#/components/global/external-doc-link.tsx'
+import {Tabs, TabsContent, TabsList, TabsTrigger} from '#/components/ui/tabs.tsx'
+
 import {CodeBlock} from '../../code-block.tsx'
 import {PanelLink, PanelReferences} from '../../doc-links.tsx'
 import {
-	DocBulletList,
 	DocNote,
 	InlineCode,
 	PanelHeader,
 	PanelList,
 	PanelRow,
 	PanelSection,
+	PanelSubheading,
 	Prose,
+	StepList,
 } from '../../doc-ui.tsx'
 
 const profileCommands = `bun run alchemy profile edit --add Cloudflare
 bun run alchemy profile edit --add Planetscale`
 
-const deployCommands = `bun run alchemy state bootstrap --backend cloudflare
-bun run alchemy plan --stage prod
-PROD_DOMAIN_LIVE=false bun run alchemy deploy --stage prod`
+const checkoutCommands = `bun run app-identity <name>
+bun run install-deps
+bun run branch-env --yes`
+
+const cloudflareEmailEnv = `export EMAIL_TRANSPORT_PRIMARY='sendemail'
+export EMAIL_FROM='noreply@example.com'`
+
+const brevoEmailEnv = `export EMAIL_TRANSPORT_PRIMARY='brevo'
+export BREVO_API_KEY='…'
+export EMAIL_FROM='noreply@example.com'`
+
+const bootstrapCommand = 'bun run alchemy state bootstrap --backend cloudflare'
+
+const secretSetupCommands = `bun run generate-secrets --out .env.production.local
+set -a; . .env.production.local; set +a`
+
+const planCommand = 'bun run alchemy plan --stage prod'
+
+const firstDeployCommand = 'PROD_DOMAIN_LIVE=false bun run alchemy deploy --stage prod'
 
 const domainCommands = `export PROD_DOMAIN='app.example.com'
 export PROD_DOMAIN_LIVE=true
 bun run alchemy deploy --stage prod`
 
-const secretCommands = `bun run generate-secrets --out .env.production.local
-set -a; . .env.production.local; set +a
-bun run alchemy deploy --stage prod`
-
 const breakGlassCommand = `PROD_MIGRATE_CONFIRM=1 DATABASE_URL='postgres://…' bun run db:migrate:prod`
+
+function EmailProviderTabs() {
+	return (
+		<Tabs defaultValue="cloudflare" className="gap-3">
+			<TabsList aria-label="Built-in email transports">
+				<TabsTrigger value="cloudflare">Cloudflare</TabsTrigger>
+				<TabsTrigger value="brevo">Brevo</TabsTrigger>
+			</TabsList>
+			<TabsContent value="cloudflare" className="flex flex-col gap-3">
+				<StepList
+					steps={[
+						{
+							id: 'onboard',
+							content: (
+								<>
+									Add the production domain to{' '}
+									<ExternalDocLink href="https://developers.cloudflare.com/email-service/configuration/domains/">
+										Cloudflare Email Sending
+									</ExternalDocLink>{' '}
+									and complete SPF, DKIM, and DMARC.
+								</>
+							),
+						},
+						{
+							id: 'env',
+							content: (
+								<>
+									Export the provider and a verified sender:
+									<div className="mt-3">
+										<CodeBlock code={cloudflareEmailEnv} label="Cloudflare Email Sending" />
+									</div>
+								</>
+							),
+						},
+					]}
+				/>
+			</TabsContent>
+			<TabsContent value="brevo" className="flex flex-col gap-3">
+				<StepList
+					steps={[
+						{
+							id: 'account',
+							content: (
+								<>
+									Create a{' '}
+									<ExternalDocLink href="https://app.brevo.com/account/register">
+										Brevo
+									</ExternalDocLink>{' '}
+									account.
+								</>
+							),
+						},
+						{
+							id: 'verify',
+							content: (
+								<>
+									Verify the{' '}
+									<ExternalDocLink href="https://help.brevo.com/hc/en-us/articles/208836149-Create-a-new-sender-From-name-and-From-email">
+										sender address
+									</ExternalDocLink>{' '}
+									or{' '}
+									<ExternalDocLink href="https://help.brevo.com/hc/en-us/articles/12163873383186-Authenticate-your-domain-with-Brevo-Brevo-code-DKIM-DMARC">
+										authenticate the sending domain
+									</ExternalDocLink>
+									.
+								</>
+							),
+						},
+						{
+							id: 'env',
+							content: (
+								<>
+									Create an{' '}
+									<ExternalDocLink href="https://app.brevo.com/settings/keys/api">
+										API key
+									</ExternalDocLink>{' '}
+									and export the provider, key, and sender:
+									<div className="mt-3">
+										<CodeBlock code={brevoEmailEnv} label="Brevo" />
+									</div>
+								</>
+							),
+						},
+					]}
+				/>
+			</TabsContent>
+		</Tabs>
+	)
+}
+
+function DomainProviderTabs() {
+	return (
+		<Tabs defaultValue="cloudflare" className="gap-3">
+			<TabsList aria-label="Domain registrar">
+				<TabsTrigger value="cloudflare">Cloudflare</TabsTrigger>
+				<TabsTrigger value="external">External registrar</TabsTrigger>
+			</TabsList>
+			<TabsContent value="cloudflare" className="flex flex-col gap-3">
+				<StepList
+					steps={[
+						{
+							id: 'register',
+							content: (
+								<>
+									Use{' '}
+									<ExternalDocLink href="https://developers.cloudflare.com/registrar/get-started/register-domain/">
+										Cloudflare Registrar
+									</ExternalDocLink>{' '}
+									to register or transfer the domain in this account.
+								</>
+							),
+						},
+						{
+							id: 'active',
+							content: <>Wait for the zone to become active. There is no nameserver step.</>,
+						},
+					]}
+				/>
+			</TabsContent>
+			<TabsContent value="external" className="flex flex-col gap-3">
+				<StepList
+					steps={[
+						{
+							id: 'zone',
+							content: (
+								<>
+									<ExternalDocLink href="https://developers.cloudflare.com/fundamentals/manage-domains/add-site/">
+										Add the domain as a zone
+									</ExternalDocLink>{' '}
+									in the Cloudflare account.
+								</>
+							),
+						},
+						{
+							id: 'nameservers',
+							content: (
+								<>
+									Replace the registrar’s{' '}
+									<ExternalDocLink href="https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/">
+										nameservers
+									</ExternalDocLink>{' '}
+									with the pair Cloudflare assigns.
+								</>
+							),
+						},
+						{
+							id: 'active',
+							content: <>Wait for the zone to become active.</>,
+						},
+					]}
+				/>
+			</TabsContent>
+		</Tabs>
+	)
+}
+
+function HostingProviderTabs() {
+	return (
+		<Tabs defaultValue="cloudflare" className="gap-3">
+			<TabsList aria-label="Hosting provider">
+				<TabsTrigger value="cloudflare">Cloudflare</TabsTrigger>
+			</TabsList>
+			<TabsContent value="cloudflare" className="flex flex-col gap-4">
+				<StepList
+					steps={[
+						{
+							id: 'account',
+							content: (
+								<>
+									Create a{' '}
+									<ExternalDocLink href="https://dash.cloudflare.com/sign-up">
+										Cloudflare
+									</ExternalDocLink>{' '}
+									account.
+								</>
+							),
+						},
+						{
+							id: 'plan',
+							content: (
+								<>
+									Upgrade to{' '}
+									<ExternalDocLink href="https://developers.cloudflare.com/workers/platform/pricing/">
+										Workers Paid
+									</ExternalDocLink>{' '}
+									if you will send through Cloudflare Email Sending.
+								</>
+							),
+						},
+					]}
+				/>
+				<DocNote title="The deploy creates these resources">
+					Do not create the Worker, Durable Object, cron, or Hyperdrive by hand. The deploy creates
+					them.
+				</DocNote>
+			</TabsContent>
+		</Tabs>
+	)
+}
+
+function DatabaseProviderTabs() {
+	return (
+		<Tabs defaultValue="planetscale" className="gap-3">
+			<TabsList aria-label="Database provider">
+				<TabsTrigger value="planetscale">PlanetScale</TabsTrigger>
+			</TabsList>
+			<TabsContent value="planetscale" className="flex flex-col gap-4">
+				<StepList
+					steps={[
+						{
+							id: 'account',
+							content: (
+								<>
+									Create a{' '}
+									<ExternalDocLink href="https://app.planetscale.com/signup">
+										PlanetScale
+									</ExternalDocLink>{' '}
+									account and organization.
+								</>
+							),
+						},
+						{
+							id: 'hyperdrive',
+							content: (
+								<>
+									Leave{' '}
+									<ExternalDocLink href="https://developers.cloudflare.com/hyperdrive/">
+										Hyperdrive
+									</ExternalDocLink>{' '}
+									on—it is the connection layer between the Worker and Postgres—or set{' '}
+									<InlineCode>HYPERDRIVE_ENABLED=false</InlineCode> to bind the app role’s direct
+									URL. The database and role are created either way.
+								</>
+							),
+						},
+					]}
+				/>
+				<DocNote title="The deploy creates the database">
+					Do not create a database or role by hand. The deploy creates and migrates them.
+				</DocNote>
+			</TabsContent>
+		</Tabs>
+	)
+}
+
+function ServicesStep() {
+	return (
+		<PanelSection id="deploy-services" title="1. Choose your services">
+			<PanelSubheading>Hosting</PanelSubheading>
+			<Prose>Hosting runs the app and serves it to users. Cloudflare is the default host.</Prose>
+			<HostingProviderTabs />
+
+			<PanelSubheading>Domain name registrar</PanelSubheading>
+			<Prose>The domain is the address visitors use to reach the app. Any registrar works.</Prose>
+			<DomainProviderTabs />
+
+			<PanelSubheading>Email</PanelSubheading>
+			<Prose>
+				Email sends sign-in codes and account notifications. Any provider can be supported; the tabs
+				show the built-in transports. Verify the sender with your provider.
+			</Prose>
+			<EmailProviderTabs />
+			<Prose>
+				Cloudflare Email Sending and Brevo are the built-in transports, not a limit. To add another
+				provider, see <PanelLink panel="email">Email</PanelLink>.
+			</Prose>
+
+			<PanelSubheading>Database</PanelSubheading>
+			<Prose>
+				The database stores user accounts, sessions, and app data. PlanetScale is the default
+				database.
+			</Prose>
+			<DatabaseProviderTabs />
+		</PanelSection>
+	)
+}
+
+function CheckoutStep() {
+	return (
+		<PanelSection id="deploy-checkout" title="2. Set up the checkout">
+			<Prose>
+				Rename and provision the checkout before connecting the providers. The stack rejects the
+				template name on a deployed stage. Use Bun, or Node 22.22.3+ (24.11.1+, 25.1+) for the CLI
+				fallback.
+			</Prose>
+			<CodeBlock code={checkoutCommands} label="Prepare the checkout" />
+			<PanelSubheading>Connect the accounts to Alchemy</PanelSubheading>
+			<Prose>
+				Alchemy keeps provider credentials in a local profile, not in the app. Add both accounts
+				once:
+			</Prose>
+			<CodeBlock code={profileCommands} label="Alchemy profiles" />
+			<Prose>
+				The profile holds provider authentication only, never app secrets, and stays on this
+				machine.
+			</Prose>
+		</PanelSection>
+	)
+}
+
+function SetupSteps() {
+	return (
+		<>
+			<PanelSection id="deploy-state" title="3. Create the deployment state store">
+				<Prose>
+					Alchemy tracks every resource it creates in a state store. The next deploy reads that
+					record and updates the same Worker, database, and domain instead of creating duplicates.
+					Production keeps the record in your Cloudflare account; create it once:
+				</Prose>
+				<CodeBlock code={bootstrapCommand} label="State store" />
+				<DocNote variant="warning" title="Run this in the renamed checkout">
+					Bootstrapping the template checkout creates an orphan <InlineCode>wunstart</InlineCode>{' '}
+					store. Later throwaway stacks reuse this account store.
+				</DocNote>
+			</PanelSection>
+
+			<PanelSection id="deploy-secrets" title="4. Create production secrets">
+				<Prose>
+					Production signs sessions and Anon identities with fresh keys; the development secrets are
+					never reused. Generate and source them:
+				</Prose>
+				<CodeBlock code={secretSetupCommands} label="Generate and source production secrets" />
+				<Prose>
+					The generator writes a gitignored file with mode 600, refuses a tracked path or an
+					existing file without <InlineCode>--force</InlineCode>, and prints the path and follow-up
+					commands, never the values.
+				</Prose>
+			</PanelSection>
+		</>
+	)
+}
+
+function DeploySteps() {
+	return (
+		<>
+			<PanelSection id="deploy-first" title="5. Deploy a temporary URL">
+				<Prose>
+					The first deploy creates the hosting resources, database, and supporting services, then
+					gives you a <InlineCode>workers.dev</InlineCode> URL. Test there before attaching the
+					domain.
+				</Prose>
+				<StepList
+					steps={[
+						{
+							id: 'plan',
+							content: (
+								<>
+									Run the plan; it is read-only:
+									<div className="mt-3">
+										<CodeBlock code={planCommand} label="Plan the prod stage" />
+									</div>
+								</>
+							),
+						},
+						{
+							id: 'deploy',
+							content: (
+								<>
+									Deploy with the domain flag off:
+									<div className="mt-3">
+										<CodeBlock code={firstDeployCommand} label="First deploy" />
+									</div>
+								</>
+							),
+						},
+					]}
+				/>
+				<DocNote variant="warning" title="Deploy through the wrapper">
+					Always run the deploy through <InlineCode>bun run alchemy</InlineCode>. Running the bin
+					directly can load <InlineCode>.env.production</InlineCode> or{' '}
+					<InlineCode>.env.local</InlineCode> and hide a missing export.
+				</DocNote>
+				<Prose>
+					If <InlineCode>APP_URL</InlineCode> is empty after the deploy, deploy once more before
+					testing.
+				</Prose>
+			</PanelSection>
+
+			<PanelSection id="deploy-test" title="6. Test the temporary URL">
+				<Prose>
+					Open the deployed{' '}
+					<ExternalDocLink href="https://developers.cloudflare.com/workers/configuration/routing/workers-dev/">
+						workers.dev
+					</ExternalDocLink>{' '}
+					URL and complete these checks:
+				</Prose>
+				<StepList
+					steps={[
+						{
+							id: 'sign-up',
+							content: (
+								<>
+									Request a passcode and complete one sign-up; confirm the email arrives and the
+									code verifies.
+								</>
+							),
+						},
+						{
+							id: 'session',
+							content: (
+								<>
+									Sign out and back in; the signed-out header and drawer should render the links and
+									repo action.
+								</>
+							),
+						},
+						{
+							id: 'links',
+							content: (
+								<>
+									The wordmark and account email use the <InlineCode>workers.dev</InlineCode> URL,
+									not localhost.
+								</>
+							),
+						},
+						{
+							id: 'headers',
+							content: (
+								<>
+									Documents carry <InlineCode>Cache-Control: no-store</InlineCode> and{' '}
+									<InlineCode>Vary: Cookie</InlineCode>, plus the nonce-based CSP.
+								</>
+							),
+						},
+					]}
+				/>
+				<DocNote variant="warning" title="Close the temporary entry point">
+					While <InlineCode>PROD_DOMAIN_LIVE=false</InlineCode>,{' '}
+					<InlineCode>workers.dev</InlineCode> is a second public entry point to the same Worker,
+					data, and secrets. Finish the domain attach before inviting users; the stack logs a
+					warning on every plan and deploy while the flag is false.
+				</DocNote>
+			</PanelSection>
+
+			<PanelSection id="deploy-attach" title="7. Attach the production domain">
+				<StepList
+					steps={[
+						{
+							id: 'hostname',
+							content: (
+								<>
+									Set the hostname and live flag, then deploy:
+									<div className="mt-3">
+										<CodeBlock code={domainCommands} label="Attach the production domain" />
+									</div>
+									The stack rejects a placeholder or malformed <InlineCode>PROD_DOMAIN</InlineCode>{' '}
+									when the flag is true, and the zone must be active.
+								</>
+							),
+						},
+						{
+							id: 'https',
+							content: (
+								<>
+									Enable the zone’s{' '}
+									<ExternalDocLink href="https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/">
+										Always Use HTTPS
+									</ExternalDocLink>{' '}
+									setting. The Worker also sends HSTS on HTTPS and redirects HTTP before the app
+									runs.
+								</>
+							),
+						},
+						{
+							id: 'origin',
+							content: (
+								<>
+									Keep the Worker reachable only through Cloudflare. A proxy must set{' '}
+									<ExternalDocLink href="https://developers.cloudflare.com/fundamentals/reference/http-request-headers/">
+										cf-connecting-ip
+									</ExternalDocLink>
+									; a direct origin bypasses the limiter and ban key.
+								</>
+							),
+						},
+					]}
+				/>
+				<Prose>
+					Policy detail: <PanelLink panel="middleware">Middleware &amp; identity</PanelLink>.
+				</Prose>
+			</PanelSection>
+
+			<PanelSection id="deploy-verify" title="8. Verify the live app">
+				<StepList
+					steps={[
+						{
+							id: 'https',
+							content: <>Load the domain over HTTPS.</>,
+						},
+						{
+							id: 'links',
+							content: (
+								<>
+									Check the wordmark and account email use the domain, not{' '}
+									<InlineCode>workers.dev</InlineCode>.
+								</>
+							),
+						},
+						{
+							id: 'headers',
+							content: (
+								<>
+									Cookies are host-only (<InlineCode>__Host-Http-</InlineCode>) and responses carry
+									the document security headers.
+								</>
+							),
+						},
+					]}
+				/>
+				<DocNote variant="warning" title="Cookie-domain guard">
+					Vite loads <InlineCode>.env.local</InlineCode> during production builds too. Setting{' '}
+					<InlineCode>VITE_COOKIE_DOMAIN</InlineCode> would inline the value into the Worker and
+					switch cookies to <InlineCode>__Http-</InlineCode> subdomain sharing; the production build
+					guard fails instead. Production stays host-only until the access JWE binds the session.
+				</DocNote>
+			</PanelSection>
+		</>
+	)
+}
+
+function OperationsSection() {
+	return (
+		<PanelSection id="deploy-operations" title="After the first deploy">
+			<PanelSubheading>Rotate a token secret</PanelSubheading>
+			<StepList
+				steps={[
+					{
+						id: 'add',
+						content: (
+							<>
+								Add a new <InlineCode>kid</InlineCode> to the affected set and deploy it.
+							</>
+						),
+					},
+					{
+						id: 'remove',
+						content: (
+							<>
+								Remove the old kid in the same deploy to invalidate every token it signed
+								immediately, or after its tokens expire for a staged rotation.
+							</>
+						),
+					},
+					{
+						id: 'regenerate',
+						content: (
+							<>
+								<InlineCode>generate-secrets</InlineCode> replaces all four sets at once, so
+								regenerating ends every session. Edit the generated file for a staged rotation.
+							</>
+						),
+					},
+				]}
+			/>
+
+			<PanelSubheading>Contain a leaked secret</PanelSubheading>
+			<Prose>A leaked secret is contained, not rotated in place:</Prose>
+			<StepList
+				steps={[
+					{
+						id: 'contain',
+						content: (
+							<>
+								Replace the affected set with a new kid and remove the old kid in the same deploy;
+								rotate only the sets that could have been exposed.
+							</>
+						),
+					},
+					{
+						id: 'sessions',
+						content: (
+							<>
+								Rotate <InlineCode>ACCESS_TOKEN_SECRETS</InlineCode>,{' '}
+								<InlineCode>REFRESH_TOKEN_SECRETS</InlineCode>, and{' '}
+								<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode> together to end sessions. The
+								access set alone only forces a refresh; the refresh set alone leaves current access
+								tokens valid until they expire.
+							</>
+						),
+					},
+					{
+						id: 'audit',
+						content: (
+							<>
+								Query <InlineCode>activities</InlineCode> (and its archive if the window predates
+								retention) for the exposure window in the affected database’s PlanetScale console,
+								or with <InlineCode>psql</InlineCode> against its direct connection string.{' '}
+								<InlineCode>bun run db:studio</InlineCode> loads <InlineCode>.env.local</InlineCode>{' '}
+								and cannot reach production. Record the retired kid and date with the environment
+								and database.
+							</>
+						),
+					},
+				]}
+			/>
+
+			<PanelSubheading>Roll back a deploy</PanelSubheading>
+			<StepList
+				steps={[
+					{
+						id: 'redeploy',
+						content: (
+							<>
+								Redeploy a prior commit through Alchemy; do not use{' '}
+								<InlineCode>wrangler rollback</InlineCode>.
+							</>
+						),
+					},
+					{
+						id: 'data',
+						content: (
+							<>Use the provider’s point-in-time restore for data; migrations stay forward-only.</>
+						),
+					},
+					{
+						id: 'hasher',
+						content: (
+							<>
+								The <InlineCode>AuthHasher</InlineCode> class export change is one-way, so test it
+								on a throwaway stack.
+							</>
+						),
+					},
+				]}
+			/>
+
+			<PanelSubheading>Recover a migration</PanelSubheading>
+			<Prose>
+				The database applies committed migrations during deploy. If recovery needs a separate run,
+				use <InlineCode>{breakGlassCommand}</InlineCode>. The script rejects loopback URLs and
+				prints that Alchemy’s tracker will not record the run.
+			</Prose>
+
+			<PanelSubheading>Delete a throwaway stack</PanelSubheading>
+			<StepList
+				steps={[
+					{
+						id: 'destroy',
+						content: (
+							<>
+								Run <InlineCode>bun run alchemy destroy --stage &lt;stage&gt;</InlineCode> for a
+								throwaway stack.
+							</>
+						),
+					},
+					{
+						id: 'dns',
+						content: <>Delete its DNS records.</>,
+					},
+					{
+						id: 'state',
+						content: (
+							<>
+								Do not run <InlineCode>state teardown</InlineCode> to remove one stack; the state
+								store is account-scoped. Production is protected by{' '}
+								<InlineCode>RemovalPolicy.protect</InlineCode> and database deletion protection;
+								rehearse the destroy guard on a throwaway stack.
+							</>
+						),
+					},
+				]}
+			/>
+		</PanelSection>
+	)
+}
 
 export function DeploymentPanel() {
 	return (
 		<>
 			<PanelHeader
 				title="Deployment"
-				description="Alchemy owns the Worker, managed Postgres, secrets, bindings, the custom domain, cron, and migrations. Wrangler is not in the deploy path."
+				description="Follow these steps to take the app from setup to production, in order. The first deploy runs without a domain so you can test it first."
 			/>
 
-			<PanelSection id="deploy-prerequisites" title="Before the first deploy">
-				<Prose>
-					The checkout must be renamed and provisioned first:{' '}
-					<InlineCode>bun run app-identity &lt;name&gt;</InlineCode>,{' '}
-					<InlineCode>bun run install-deps</InlineCode>, and{' '}
-					<InlineCode>bun run branch-env --yes</InlineCode>. The stack rejects the template name on
-					a deployed stage.
-				</Prose>
-				<DocBulletList>
-					<li>Cloudflare account with the zone already created</li>
-					<li>PlanetScale account and organization for the managed PostgreSQL database</li>
-					<li>Workers Paid for Email Sending to arbitrary recipients</li>
-					<li>A domain for production; the registrar cost is separate</li>
-					<li>Bun, or Node 22.22.3+ (24.11.1+, 25.1+) for the CLI fallback</li>
-				</DocBulletList>
-				<Prose>Profiles hold provider authentication only, never app secrets:</Prose>
-				<CodeBlock code={profileCommands} label="Alchemy profiles" />
-				<Prose>
-					The account state store is bootstrapped once in the renamed fork. It is account-scoped,
-					not stack-scoped, so later throwaway stacks reuse it. Do not bootstrap the template
-					checkout; that creates an orphan <InlineCode>wunstart</InlineCode> store.
-				</Prose>
-				<CodeBlock code={deployCommands} label="State, plan, first deploy" />
-			</PanelSection>
+			<ServicesStep />
 
-			<PanelSection id="deploy-stages" title="Stages and state">
-				<PanelList>
-					<PanelRow label="dev_<suffix>">
-						Local Postgres via <InlineCode>DATABASE_URL</InlineCode>, Mailpit, local Alchemy state
-						under <InlineCode>.alchemy/</InlineCode>, no Cloudflare state or profile. The suffix is{' '}
-						<InlineCode>branch-env</InlineCode>’s <InlineCode>VITE_COOKIE_SUFFIX</InlineCode>.
-					</PanelRow>
-					<PanelRow label="prod">
-						PlanetScale <InlineCode>main</InlineCode>, optional cache-disabled Hyperdrive, the
-						deployed Worker URL or <InlineCode>PROD_DOMAIN</InlineCode>, and the daily cron.
-					</PanelRow>
-					<PanelRow label="any other stage">
-						Fails closed in the state layer and again in the stack effect. Adding staging or
-						previews is a deliberate selector branch plus one resource factory; previews should
-						branch a staging database, never production.
-					</PanelRow>
-				</PanelList>
-				<Prose>
-					Production state comes from <InlineCode>Cloudflare.state()</InlineCode>; rows are keyed by
-					stack and stage. After the one-time bootstrap, <InlineCode>plan</InlineCode> is read-only.
-				</Prose>
-			</PanelSection>
+			<CheckoutStep />
 
-			<PanelSection id="deploy-database" title="Database and Hyperdrive">
-				<Prose>
-					<InlineCode>src/infra/db.ts</InlineCode> creates the database on its{' '}
-					<InlineCode>main</InlineCode> branch with{' '}
-					<InlineCode>deletionProtection: true</InlineCode>, applies committed SQL from{' '}
-					<InlineCode>src/db/migrations</InlineCode>, and creates an app role with{' '}
-					<InlineCode>pg_read_all_data</InlineCode> + <InlineCode>pg_write_all_data</InlineCode>.
-					Migration history is forward-only and tracked in{' '}
-					<InlineCode>__alchemy_migrations</InlineCode>; the committed Drizzle v1 layout is read
-					directly.
-				</Prose>
-				<Prose>
-					Hyperdrive is enabled by default with{' '}
-					<InlineCode>caching: {'{disabled: true}'}</InlineCode>. Auth and security reads must never
-					come from cache, and writes do not invalidate it. Set{' '}
-					<InlineCode>HYPERDRIVE_ENABLED=false</InlineCode> to skip only the connection; the managed
-					database and role still exist and the Website binds{' '}
-					<InlineCode>appRole.connectionUrl</InlineCode> as <InlineCode>DATABASE_URL</InlineCode>.
-				</Prose>
-				<DocNote title="Break-glass migrations">
-					The database applies committed migrations during deploy. If recovery needs a separate run,
-					use <InlineCode>{breakGlassCommand}</InlineCode>. The script rejects loopback URLs and
-					prints that Alchemy’s tracker will not record the run.
-				</DocNote>
-			</PanelSection>
+			<SetupSteps />
 
-			<PanelSection id="deploy-email" title="Email">
-				<Prose>
-					The registry in <InlineCode>src/email/transports/registry.ts</InlineCode> fixes the sender
-					chain and three slots. <InlineCode>EMAIL_TRANSPORT_PRIMARY</InlineCode> is required; the
-					secondary and tertiary slots are optional. Development defaults to Mailpit; deployed
-					stages default to <InlineCode>sendemail</InlineCode>.
-				</Prose>
-				<Prose>
-					To add a provider, edit four places: the transport module, its registry entry, the{' '}
-					<InlineCode>senders</InlineCode> map in <InlineCode>src/email/layer.ts</InlineCode>, and{' '}
-					<InlineCode>providerEnv</InlineCode> in <InlineCode>src/infra/email.ts</InlineCode>. Then
-					select it in a slot and set its declared secret. See{' '}
-					<PanelLink panel="email">Email</PanelLink> for the verification flow and template rules.
-				</Prose>
-				<Prose>
-					Cloudflare Email Sending needs the zone and domain onboarding (SPF, DKIM, DMARC). Alchemy
-					binds the <InlineCode>EMAIL</InlineCode> capability but does not onboard the domain.
-				</Prose>
-			</PanelSection>
+			<DeploySteps />
 
-			<PanelSection id="deploy-secrets" title="Secrets">
-				<Prose>
-					The generator writes a gitignored file with mode 600 and prints only its path. It refuses
-					a tracked path and an existing file without <InlineCode>--force</InlineCode>.
-				</Prose>
-				<CodeBlock code={secretCommands} label="Generate and source production secrets" />
-				<Prose>
-					Export the four <InlineCode>*_SECRETS</InlineCode> sets,{' '}
-					<InlineCode>EMAIL_FROM</InlineCode>, <InlineCode>PROD_DOMAIN</InlineCode>,{' '}
-					<InlineCode>PROD_DOMAIN_LIVE</InlineCode>, and <InlineCode>HYPERDRIVE_ENABLED</InlineCode>{' '}
-					in the deploy shell. The four sets need one fresh value per purpose and database; deployed
-					stages reject a short, committed-dev, or shared <InlineCode>kid:secret</InlineCode> pair.
-					Values and the stage table are in{' '}
-					<PanelLink panel="configuration">Configuration</PanelLink>.
-				</Prose>
-				<Prose>
-					Removing a kid from a set invalidates every token it signed.{' '}
-					<InlineCode>generate-secrets</InlineCode> replaces all four sets at once, so regenerating
-					ends those sessions. A staged rotation that keeps the old kid until its tokens expire is a
-					deliberate edit of the generated file.
-				</Prose>
-				<Prose>A leaked secret is contained, not rotated in place:</Prose>
-				<PanelList>
-					<PanelRow label="contain">
-						Replace the affected set with a new kid and remove the old kid in the same deploy; every
-						token it signed fails immediately. Rotate only the sets that could have been exposed.
-					</PanelRow>
-					<PanelRow label="end sessions">
-						Rotate <InlineCode>ACCESS_TOKEN_SECRETS</InlineCode>,{' '}
-						<InlineCode>REFRESH_TOKEN_SECRETS</InlineCode>, and{' '}
-						<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode> together. The access set alone only
-						forces a refresh; the refresh set alone leaves current access tokens valid until they
-						expire.
-					</PanelRow>
-					<PanelRow label="audit">
-						Query <InlineCode>activities</InlineCode> (and its archive if the window predates
-						retention) for the exposure window in the affected database’s PlanetScale console, or
-						with <InlineCode>psql</InlineCode> against its direct connection string.{' '}
-						<InlineCode>bun run db:studio</InlineCode> loads <InlineCode>.env.local</InlineCode> and
-						cannot reach production. Record the retired kid and date with the environment and
-						database.
-					</PanelRow>
-				</PanelList>
-				<DocNote variant="warning" title="Deploy through the wrapper">
-					<InlineCode>bun run alchemy</InlineCode> starts the CLI with{' '}
-					<InlineCode>bun --no-env-file</InlineCode>, so a missing export is not filled from{' '}
-					<InlineCode>.env.production</InlineCode> or <InlineCode>.env.local</InlineCode>. Running
-					the bin directly lets its Bun child load those files.
-				</DocNote>
-			</PanelSection>
+			<OperationsSection />
 
-			<PanelSection id="deploy-domain" title="Domain and deploy sequence">
-				<Prose>
-					Deploy once without a domain, smoke-test on <InlineCode>workers.dev</InlineCode>, then
-					attach the domain:
-				</Prose>
-				<CodeBlock code={domainCommands} label="Attach the production domain" />
-				<DocNote title="Close the smoke-test entry point">
-					While <InlineCode>PROD_DOMAIN_LIVE=false</InlineCode>,{' '}
-					<InlineCode>workers.dev</InlineCode> is a second public entry point to the same Worker,
-					data, and secrets. Treat it as a smoke-test state, not a production state: finish the
-					domain attach before inviting users. The stack logs a warning on every plan and deploy
-					while the flag is false.
-				</DocNote>
-				<Prose>
-					The stack validates that <InlineCode>PROD_DOMAIN</InlineCode> is a real hostname when{' '}
-					<InlineCode>PROD_DOMAIN_LIVE=true</InlineCode>. The zone must already exist. When{' '}
-					<InlineCode>PROD_DOMAIN_LIVE=false</InlineCode>, the stack passes{' '}
-					<InlineCode>domain: null</InlineCode> and leaves <InlineCode>workers.dev</InlineCode>{' '}
-					enabled.
-				</Prose>
-				<Prose>
-					<InlineCode>APP_URL</InlineCode> comes from the Worker’s own URL binding. If the first
-					deploy leaves it empty, deploy once more before the smoke test. After the domain is live,
-					verify the wordmark and email links use the domain, not{' '}
-					<InlineCode>workers.dev</InlineCode>.
-				</Prose>
-				<Prose>
-					Enable the zone’s <InlineCode>Always Use HTTPS</InlineCode> setting. The Worker backstops
-					it: every HTTPS response it handles carries{' '}
-					<InlineCode>Strict-Transport-Security</InlineCode>, and a production request over HTTP is
-					redirected before it runs. The header omits <InlineCode>includeSubDomains</InlineCode>;
-					whether sibling subdomains are HTTPS-only stays a zone decision. The redirect keeps the
-					request host; the stack publishes only <InlineCode>PROD_DOMAIN</InlineCode> and{' '}
-					<InlineCode>workers.dev</InlineCode>, so a wildcard route needs a canonical-host rewrite.
-					Policy detail: <PanelLink panel="middleware">Middleware &amp; identity</PanelLink>.
-				</Prose>
-				<Prose>
-					Only <InlineCode>cf-connecting-ip</InlineCode> is trusted; Cloudflare overwrites it. The
-					Worker must be reachable only through Cloudflare. A proxy must set that header, and a
-					direct origin bypasses the limiter and ban key.
-				</Prose>
-				<DocNote variant="warning" title="Cookie-domain guard">
-					Vite loads <InlineCode>.env.local</InlineCode> during production builds too. Setting{' '}
-					<InlineCode>VITE_COOKIE_DOMAIN</InlineCode> would inline the value into the Worker and
-					switch cookies to <InlineCode>__Http-</InlineCode> subdomain sharing; the production build
-					guard fails instead. Production stays host-only (<InlineCode>__Host-Http-</InlineCode>)
-					until the access JWE binds the session.
-				</DocNote>
-			</PanelSection>
-
-			<PanelSection id="deploy-safety" title="Safety, rollback, and cleanup">
-				<PanelList>
-					<PanelRow label="protect">
-						<InlineCode>RemovalPolicy.protect</InlineCode> covers the production graph and refuses a
-						plan that would replace or delete it. <InlineCode>deletionProtection</InlineCode> also
-						blocks the database delete. Rehearse the destroy guard on a throwaway stack.
-					</PanelRow>
-					<PanelRow label="rollback">
-						Redeploy a prior commit through Alchemy; do not use{' '}
-						<InlineCode>wrangler rollback</InlineCode>. Use the provider’s point-in-time restore for
-						data; migrations stay forward-only.
-					</PanelRow>
-					<PanelRow label="Durable Object">
-						The <InlineCode>AuthHasher</InlineCode> class export change is one-way. Test it on a
-						throwaway stack; rollback is not trivial.
-					</PanelRow>
-					<PanelRow label="cleanup">
-						Delete throwaway stacks and their DNS records. The state store is account-scoped, so do
-						not run <InlineCode>state teardown</InlineCode> to remove one stack.
-					</PanelRow>
-				</PanelList>
-			</PanelSection>
-
-			<PanelSection id="deploy-troubleshooting" title="Common failures">
+			<PanelSection id="deploy-troubleshooting" title="Troubleshooting">
 				<PanelList>
 					<PanelRow label="template name">
 						<InlineCode>rename the app before deploying</InlineCode> — run{' '}
@@ -285,12 +758,10 @@ export function DeploymentPanel() {
 						cookies are the default.
 					</PanelRow>
 					<PanelRow label="headers missing">
-						<InlineCode>securityHeaders</InlineCode> in{' '}
-						<InlineCode>src/middleware/security-headers.ts</InlineCode> owns the document policy:
-						CSP with the request nonce, <InlineCode>X-Frame-Options: DENY</InlineCode>,{' '}
+						A missing document header is an app bug, not an Alchemy setting. Check the app’s
+						security middleware; it owns the CSP, framing,{' '}
 						<InlineCode>Cache-Control: no-store</InlineCode> plus{' '}
-						<InlineCode>Vary: Cookie</InlineCode>. It also sends HSTS on HTTPS and redirects HTTP
-						requests. A missing header is an auth-track blocker, not an Alchemy setting.
+						<InlineCode>Vary: Cookie</InlineCode>, HSTS, and the HTTP redirect.
 					</PanelRow>
 					<PanelRow label="passcode 429">
 						The resend gate and auth attempt allowance are server-owned; wait instead of retrying in
@@ -307,8 +778,21 @@ export function DeploymentPanel() {
 						href: 'https://developers.cloudflare.com/hyperdrive/',
 					},
 					{
-						label: 'Cloudflare Email Sending',
-						href: 'https://developers.cloudflare.com/workers/runtime-apis/bindings/send-email/',
+						label: 'Cloudflare Email Service',
+						href: 'https://developers.cloudflare.com/email-service/',
+					},
+					{label: 'Cloudflare Registrar', href: 'https://developers.cloudflare.com/registrar/'},
+					{
+						label: 'Cloudflare Workers pricing',
+						href: 'https://developers.cloudflare.com/workers/platform/pricing/',
+					},
+					{
+						label: 'Cloudflare custom domains',
+						href: 'https://developers.cloudflare.com/workers/configuration/routing/custom-domains/',
+					},
+					{
+						label: 'Brevo transactional email',
+						href: 'https://developers.brevo.com/docs/send-a-transactional-email',
 					},
 					{label: 'PlanetScale Postgres', href: 'https://planetscale.com/docs/postgres'},
 				]}
