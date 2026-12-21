@@ -9,8 +9,9 @@ export const databaseProviders = Planetscale.providers()
 
 export const ProdDb = Effect.gen(function* () {
 	const database = yield* Planetscale.PostgresDatabase('app-db', {
-		region: {slug: 'us-east'},
-		clusterSize: 'PS_10',
+		region: {slug: 'aws-us-east-2'},
+		clusterSize: 'PS_5',
+		replicas: 0,
 		migrations: './src/db/migrations',
 		deletionProtection: true,
 	})

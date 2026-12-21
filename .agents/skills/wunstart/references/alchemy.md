@@ -72,8 +72,8 @@ release.
 
 ## Database and Hyperdrive
 
-`ProdDb` is `PostgresDatabase('app-db', {region: {slug: 'us-east'}, clusterSize:
-'PS_10', migrations: './src/db/migrations', deletionProtection: true})` plus
+`ProdDb` is `PostgresDatabase('app-db', {region: {slug: 'aws-us-east-2'}, clusterSize:
+'PS_5', replicas: 0, migrations: './src/db/migrations', deletionProtection: true})` plus
 `PostgresRole('app-role', {database, branch: 'main', inheritedRoles:
 ['pg_read_all_data', 'pg_write_all_data']})`.
 
