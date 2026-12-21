@@ -84,7 +84,7 @@ export function useAuthFormEmailState({
 }: {
 	serverFn: RequestEmailPasscodeServerFn
 	email: string
-	intent: 'sign-up' | 'sign-in' | 'reverify'
+	intent: 'sign-up' | 'sign-in' | 'reverify' | 'email-change'
 }) {
 	const {
 		query: {isPending: localStorageEmailIsPending},

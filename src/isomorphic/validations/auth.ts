@@ -5,7 +5,7 @@
  * expected to diverge
  */
 
-import {Schema, Tuple} from 'effect'
+import {Schema} from 'effect'
 
 import {Email, Passcode, Password, RecoveryCode, RestoreCode} from '#/isomorphic/validators.ts'
 
@@ -66,9 +66,8 @@ export const RestoreGrantCredentials = Schema.Struct({
 
 const RequestPasscodeOriginator = Schema.Literals(['sign-up', 'sign-in'])
 
-export const PasscodeIntent = RequestPasscodeOriginator.mapMembers(
-	Tuple.appendElement(Schema.Literal('reverify')),
-)
+/** `reverify` and `email-change` are internal signed-in intents, never public input. */
+export const PasscodeIntent = Schema.Literals(['sign-up', 'sign-in', 'reverify', 'email-change'])
 
 /** Anonymous code request. Intent selects email copy; never gates delivery */
 export const EmailPasscodeIntentCredentials = Schema.Struct({

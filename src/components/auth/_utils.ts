@@ -24,7 +24,7 @@ export const passcodeRequestQueryOptions = ({
 }: {
 	serverFn: RequestEmailPasscodeServerFn
 	email: string
-	intent: 'sign-up' | 'sign-in' | 'reverify'
+	intent: 'sign-up' | 'sign-in' | 'reverify' | 'email-change'
 }) =>
 	queryOptions({
 		queryKey: ['passcodeRequest', email, intent],

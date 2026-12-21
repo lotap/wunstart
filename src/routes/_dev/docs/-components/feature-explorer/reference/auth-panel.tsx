@@ -373,7 +373,7 @@ const authFlows: FeatureFlow[] = [
 		],
 		charts: [{label: 'Change email', source: emailChangeChart}],
 		notes: [
-			'Settings → Profile requires sudo for the request and confirms sudo, live session, and the IP ban pre-check at confirm. The passcode request charges the account allowance before sending; the confirm verifies through email-change passcode rules.',
+			'Settings → Profile requires sudo for the request and confirms sudo, live session, and the IP ban pre-check at confirm. The passcode request charges the account allowance before sending; an email-change target owned by another account gets an already-in-use notice instead of a passcode while the response stays generic. The confirm verifies through email-change passcode rules.',
 			'The first forward change arms a recovery anchor at the previous address and sends it a recovery code; a later change keeps the anchor, changing back clears it, and an expired anchor is archived and replaced. The previous non-anchor address gets a confirmation, never a usable code.',
 			'With Sign out of other sessions on, other sessions are archived and this device is reissued; off keeps them. The change bumps auth generation and retires outstanding passcodes; confirmation and anchor mail are best-effort after commit.',
 		],

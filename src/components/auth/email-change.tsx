@@ -168,7 +168,7 @@ function VerifyNewEmailForm({
 	const _passcodeRequestQueryOptions = passcodeRequestQueryOptions({
 		serverFn: requestServerFn,
 		email: newEmail,
-		intent: 'reverify',
+		intent: 'email-change',
 	})
 
 	const {mutatePasscodeRequest, passcodeRequestIsPending} = usePasscodeRequestMutation({
@@ -179,7 +179,8 @@ function VerifyNewEmailForm({
 	return (
 		<div className="w-full max-w-sm">
 			<div className="mb-3 text-center">
-				We sent a 6-digit code to <strong className="dark:font-semibold">{newEmail}</strong>
+				We sent a code or account notice to{' '}
+				<strong className="dark:font-semibold">{newEmail}</strong>.
 			</div>
 
 			<PasscodeForm

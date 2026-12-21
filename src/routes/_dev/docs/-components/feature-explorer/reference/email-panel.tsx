@@ -37,8 +37,9 @@ export function EmailPanel() {
 					<PanelRow label="Request" labelVariant="text">
 						Rate-limited before the op runs; the lanes live in{' '}
 						<PanelLink panel="abuse">Rate limits & bans</PanelLink>. A sign-in request for an
-						unknown address sends the no-account notice instead of a code; the response shape stays
-						the same.
+						unknown address sends the no-account notice instead of a code, and an email-change
+						request for an address owned by another account sends an already-in-use notice instead
+						of a code; the response shape stays the same.
 					</PanelRow>
 					<PanelRow label="Request paths" labelVariant="text">
 						Sign-up and sign-in passcode requests require an Anon; passcode verify requires a
@@ -107,7 +108,8 @@ export function EmailPanel() {
 				</Prose>
 				<PanelList>
 					<PanelRow label="Deliverable mail" labelVariant="text">
-						Passcode email for sign-up, sign-in, email reverify, and email change. Render before
+						Passcode email for sign-up, sign-in, email reverify, and email change; an email-change
+						target owned by another account gets an already-in-use notice instead. Render before
 						commit; a render failure fails the op. A send failure fails the op and best-effort
 						retires the just-minted code so a retry mints fresh; if retirement fails, an immediate
 						retry can still hit the resend floor.

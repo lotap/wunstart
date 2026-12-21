@@ -36,6 +36,7 @@ import {
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailService} from '#/email/service.ts'
+import {renderEmailAlreadyInUse} from '#/email/templates/email-already-in-use.tsx'
 import {renderNoAccountFound} from '#/email/templates/no-account-found.tsx'
 import {renderVerificationEmail} from '#/email/templates/verify-email.tsx'
 import type {PasscodeIntent} from '#/isomorphic/validations/auth.ts'
@@ -90,6 +91,12 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		return yield* opsFailure({
 			failureCause: 'INVALID_PARAMS',
 			message: 'must provide either anonTokenPayload or userId, not both',
+		})
+
+	if (intent === 'email-change' && !userId)
+		return yield* opsFailure({
+			failureCause: 'INVALID_PARAMS',
+			message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
 		})
 
 	/** Only registered anons have a database row, so only their id may populate the FK column */
@@ -244,10 +251,15 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 				message: 'must provide either anonTokenPayload or userId',
 			})
 
-		const recipientExists =
-			intent === 'reverify'
-				? true
-				: (yield* usersQueries.selectByEmail({email: derivedEmail})).length > 0
+		let recipientExists = true
+		let emailTakenByAnotherAccount = false
+
+		if (intent !== 'reverify') {
+			const [existingUser] = yield* usersQueries.selectByEmail({email: derivedEmail})
+			recipientExists = existingUser !== undefined
+			emailTakenByAnotherAccount =
+				intent === 'email-change' && existingUser !== undefined && existingUser.id !== userId
+		}
 
 		const {send, appUrl} = yield* EmailService
 
@@ -258,36 +270,41 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		const anonBound = Boolean(registeredAnonId)
 
 		/**
+		 * Resolve which email to send. The row is always minted and the response
+		 * shape is always the same, so neither timing nor delivery state leaks
+		 * whether the address is registered. Only the inbox owner sees the
+		 * flow-aware copy: an unknown sign-in address gets instructions, and an
+		 * email-change target owned by another account gets an already-in-use
+		 * notice. Both still hash and mint the row for timing and resend parity.
+		 */
+		const renderEmail = () => {
+			if (intent === 'sign-in' && !recipientExists) return renderNoAccountFound(appUrl)
+
+			if (emailTakenByAnotherAccount) return renderEmailAlreadyInUse(appUrl)
+
+			let variant: 'signup' | 'signin' | 'signup-existing' | 'email-change' = 'signin'
+
+			if (intent === 'sign-up') {
+				variant = recipientExists ? 'signup-existing' : 'signup'
+			} else if (intent === 'email-change') {
+				variant = 'email-change'
+			}
+
+			return renderVerificationEmail({
+				code,
+				appUrl,
+				variant,
+				anonBound,
+				expiresIn: PASSCODE_EXPIRATION,
+			})
+		}
+
+		/**
 		 * Render the email before the verification row commits: a
 		 * render failure fails the operation
 		 */
 		const {html, text, subject} = yield* Effect.tryPromise({
-			try:
-				/**
-				 * Resolve which email to send. The row is always minted and the response
-				 * shape is always the same, so neither timing nor delivery state leaks
-				 * whether the address is registered. Only the inbox owner sees the
-				 * flow-aware copy.
-				 *
-				 * The sign-in/new quadrant sends instructions instead of a code, but its
-				 * row is still minted and kept: the identical Argon2 + insert work
-				 * preserves timing uniformity and the row preserves the resend throttle.
-				 */
-				intent === 'sign-in' && !recipientExists
-					? () => renderNoAccountFound(appUrl)
-					: () =>
-							renderVerificationEmail({
-								code,
-								appUrl,
-								variant:
-									intent === 'sign-up'
-										? recipientExists
-											? 'signup-existing'
-											: 'signup'
-										: 'signin',
-								anonBound,
-								expiresIn: PASSCODE_EXPIRATION,
-							}),
+			try: renderEmail,
 			catch: (cause) =>
 				opsFailure({
 					failureCause: 'EMAIL_RENDER',

@@ -10,7 +10,7 @@ import {EmailLayout} from '../components/email-layout.tsx'
 import {EmailHeading, EmailSmallText, EmailText} from '../components/email-typography.tsx'
 import {emailPreview} from '../preview.ts'
 
-type VerifyEmailVariant = 'signup' | 'signin' | 'signup-existing'
+type VerifyEmailVariant = 'signup' | 'signin' | 'signup-existing' | 'email-change'
 
 type VerifyEmailProps = {
 	code: string
@@ -37,6 +37,11 @@ const variantCopy = {
 		subject: `Your ${appInfo.name} sign-in code`,
 		preview: `Someone tried to create a ${appInfo.name} account with this address`,
 		body: `Someone tried to create a ${appInfo.name} account with this address. If it was you, use this code to sign in:`,
+	},
+	'email-change': {
+		subject: `Your ${appInfo.name} email change code`,
+		preview: `Enter this code to confirm your new email address`,
+		body: `Enter this code to confirm this email address for your ${appInfo.name} account:`,
 	},
 } satisfies Record<VerifyEmailVariant, {subject: string; preview: string; body: string}>
 

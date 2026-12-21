@@ -17,7 +17,8 @@ import {createAuthenticatedServerFn} from './_create-server-fn.ts'
  * Request a verification code for a new email address
  * - re-checks sudo at confirm time.
  * - row is keyed by the new email + userId
- * - reuses the `reverify` intent (recipient checks skipped, sign-in copy)
+ * - uses the internal `email-change` intent: a free address gets an email-change
+ *   code; an address owned by another account gets an already-in-use notice
  * - A taken address fails generically at confirm time, so nothing here leaks registration
  */
 export const handleEmailRequestPasscodeForEmailChange = createAuthenticatedServerFn({
@@ -39,7 +40,7 @@ export const handleEmailRequestPasscodeForEmailChange = createAuthenticatedServe
 		const {expiresAt, resendAvailableAt} = await runOpClearingDeadSession({
 			op: emailRequestPasscode,
 			data: {
-				input: {email, intent: 'reverify'},
+				input: {email, intent: 'email-change'},
 				anonTokenPayload: null,
 				ipAddress,
 				userId,
