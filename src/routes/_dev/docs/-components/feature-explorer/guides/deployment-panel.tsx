@@ -483,8 +483,13 @@ function DeploySteps() {
 							id: 'headers',
 							content: (
 								<>
-									Documents carry <InlineCode>Cache-Control: no-store</InlineCode> and{' '}
-									<InlineCode>Vary: Cookie</InlineCode>, plus the nonce-based CSP.
+									Every Start response carries <InlineCode>X-Content-Type-Options</InlineCode>,{' '}
+									<InlineCode>Referrer-Policy</InlineCode>, and{' '}
+									<InlineCode>X-Frame-Options</InlineCode>; documents add{' '}
+									<InlineCode>Cache-Control: no-store</InlineCode>,{' '}
+									<InlineCode>Vary: Cookie</InlineCode>, and the nonce-based CSP; server functions
+									get a restrictive CSP. Static assets get their baseline headers from{' '}
+									<InlineCode>public/_headers</InlineCode>.
 								</>
 							),
 						},
@@ -522,8 +527,8 @@ function DeploySteps() {
 									<ExternalDocLink href="https://developers.cloudflare.com/ssl/edge-certificates/additional-options/always-use-https/">
 										Always Use HTTPS
 									</ExternalDocLink>{' '}
-									setting. The Worker also sends HSTS on HTTPS and redirects HTTP before the app
-									runs.
+									setting. The Worker also sends one-year HSTS with includeSubDomains on HTTPS and
+									redirects HTTP before the app runs.
 								</>
 							),
 						},
@@ -567,7 +572,7 @@ function DeploySteps() {
 							content: (
 								<>
 									Cookies are host-only (<InlineCode>__Host-Http-</InlineCode>) and responses carry
-									the document security headers.
+									the security headers.
 								</>
 							),
 						},
@@ -827,8 +832,9 @@ export function DeploymentPanel() {
 						cookies are the default.
 					</PanelRow>
 					<PanelRow label="headers missing">
-						A missing document header is an app bug, not an Alchemy setting. Check the app’s
-						security middleware; it owns the CSP, framing,{' '}
+						A missing header is an app bug, not an Alchemy setting. Check the app’s security
+						middleware and <InlineCode>public/_headers</InlineCode>; they own CSP, framing,{' '}
+						<InlineCode>Referrer-Policy</InlineCode>,{' '}
 						<InlineCode>Cache-Control: no-store</InlineCode> plus{' '}
 						<InlineCode>Vary: Cookie</InlineCode>, HSTS, and the HTTP redirect.
 					</PanelRow>

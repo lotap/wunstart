@@ -9,6 +9,16 @@ const nonceCsp = import.meta.env.PROD
 /** Only a deployed server enforces TLS; `alchemy dev` runs with `MODE=development`. */
 const deployedServer = import.meta.env.MODE === 'production'
 
+/** One-year HSTS for deployed HTTPS responses; preload stays opt-in. */
+const hsts = 'max-age=31536000; includeSubDomains'
+
+/** Referrer policy shared by every Start response. */
+const referrerPolicy = 'strict-origin-when-cross-origin'
+
+/** CSP for non-document responses: no active content is ever needed. */
+const serverFunctionCsp =
+	"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 /**
  * A loopback host never owns TLS, so redirecting it dead-ends the browser. This
  * covers a production-mode server served locally (behind a local proxy or in a
@@ -88,14 +98,16 @@ const productionCsp = (nonce: string, upgradeInsecureRequests: boolean) =>
 	].join('; ')
 
 /**
- * Security headers for every response Start handles, including
- * `X-Content-Type-Options: nosniff`.
+ * Security headers for every response Start handles: `X-Content-Type-Options`,
+ * `Referrer-Policy`, and `X-Frame-Options` on all responses; CSP on documents
+ * (nonce-based) and a restrictive CSP on server functions.
  *
  * Documents are no-store: the root loader resolves identity and the router
  * serializes loader data into the hydration payload, so a stored document
  * would replay one visitor’s data to another. A stored nonce would also
- * defeat the policy. Server functions carry their own no-store default, and
- * static assets are answered before Start runs.
+ * defeat the policy. Server functions carry their own no-store default.
+ * Static assets are answered before Start runs and get their headers from
+ * `public/_headers`.
  */
 export const securityHeaders = createMiddleware().server(({next, request, handlerType}) => {
 	/**
@@ -109,15 +121,16 @@ export const securityHeaders = createMiddleware().server(({next, request, handle
 	const loopback = isLoopbackHost(target)
 
 	/**
-	 * HSTS only binds when delivered over TLS. The value is deliberately below
-	 * the browser cap and omits `includeSubDomains`/`preload`: whether sibling
-	 * subdomains are HTTPS-only is a zone decision, not the app’s.
+	 * HSTS only binds when delivered over TLS. One year with includeSubDomains
+	 * matches the common baseline; preload stays omitted until the domain is
+	 * ready for permanent submission. Every subdomain of a deployed host must be
+	 * HTTPS-only for includeSubDomains to be safe.
 	 *
 	 * Only a deployed server sends it, and never for loopback: a loopback
 	 * request must not pin `localhost` in the browser’s HSTS store.
 	 */
 	if (deployedServer && https && !loopback) {
-		setResponseHeader('Strict-Transport-Security', 'max-age=15552000')
+		setResponseHeader('Strict-Transport-Security', hsts)
 	}
 
 	/**
@@ -135,20 +148,28 @@ export const securityHeaders = createMiddleware().server(({next, request, handle
 			headers: {
 				'location': `https://${target.host}${target.pathname}${target.search}`,
 				'Cache-Control': 'no-store',
+				'Content-Security-Policy': serverFunctionCsp,
+				'Referrer-Policy': referrerPolicy,
 				'X-Content-Type-Options': 'nosniff',
+				'X-Frame-Options': 'DENY',
 			},
 		})
 	}
 
-	/** Defense in depth for every response Start handles; CSP bounds documents. */
+	/** Defense in depth for every response Start handles; CSP bounds documents and server functions. */
 	setResponseHeader('X-Content-Type-Options', 'nosniff')
+	setResponseHeader('Referrer-Policy', referrerPolicy)
+	// Legacy fallback; `frame-ancestors` owns the policy in modern browsers.
+	setResponseHeader('X-Frame-Options', 'DENY')
 
-	if (handlerType !== 'router') return next()
+	if (handlerType !== 'router') {
+		setResponseHeader('Content-Security-Policy', serverFunctionCsp)
+
+		return next()
+	}
 
 	setResponseHeader('Cache-Control', 'no-store')
 	setResponseHeader('Vary', 'Cookie')
-	// Legacy fallback; `frame-ancestors` owns the policy in modern browsers.
-	setResponseHeader('X-Frame-Options', 'DENY')
 
 	if (nonceCsp) {
 		const nonce = randomBytes(16).toString('base64')
