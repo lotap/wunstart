@@ -60,7 +60,18 @@ export default Alchemy.Stack(
 	},
 	Effect.gen(function* () {
 		const stage = yield* Alchemy.Stage
-		const local = stage.startsWith('dev_')
+		const devStage = stage.startsWith('dev_')
+		const devCommand = yield* Alchemy.ALCHEMY_DEV.pipe(Effect.orDie)
+
+		// The state layer keys local state by stage prefix, but provider mode
+		// follows the command: `deploy`/`plan` run providers live. Reject a dev_
+		// stage outside `alchemy dev` before declaring resources so a live command
+		// cannot reconcile against local state and skip the production guards.
+		if (devStage && !devCommand) {
+			return yield* Effect.die(new Error(`dev stage ${stage} only runs under alchemy dev`))
+		}
+
+		const local = devStage
 
 		if (!local && TEMPLATE_APP_NAMES.has(appInfo.name)) {
 			return yield* Effect.die(new Error('rename the app before deploying (bun run app-identity)'))

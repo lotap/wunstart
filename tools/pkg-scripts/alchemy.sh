@@ -46,8 +46,38 @@ run_wrapped() {
 	exit 1
 }
 
-case "${1:-}" in
-	plan|deploy)
+# Find the subcommand after any global flags. Value-taking global flags skip
+# their value so e.g. `alchemy --no-input --log-level info deploy` still wraps.
+subcommand=
+skip_value=0
+
+for arg in "$@"; do
+	if [ "$skip_value" -eq 1 ]; then
+		skip_value=0
+		continue
+	fi
+
+	case "$arg" in
+		-h | --help | -v | --version)
+			subcommand=
+			break
+			;;
+		--completions | --log-level | --log-format)
+			skip_value=1
+			;;
+		--completions=* | --log-level=* | --log-format=*)
+			;;
+		--no-input | --fast-distilled | -*)
+			;;
+		*)
+			subcommand=$arg
+			break
+			;;
+	esac
+done
+
+case "$subcommand" in
+	plan | deploy)
 		run_wrapped "$@"
 		;;
 esac
