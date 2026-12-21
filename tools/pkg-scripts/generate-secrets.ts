@@ -2,7 +2,8 @@
 // independent hasher-shard HMAC secret. Fresh generation writes all of them;
 // `--rotate` moves each token ring's current into `previous` and adds a new
 // current; `--rotate-hasher` replaces HASHER_SHARD_SECRET (adding it if
-// missing); `--retire` removes an old kid from every token ring. Writes a
+// missing); `--retire` removes an old kid from every ring where it is a
+// previous entry (rings still using it as current are left alone). Writes a
 // gitignored file with mode 600 and prints the path plus follow-up commands;
 // never prints secret values. Format and rotation rules:
 // .agents/skills/wunshot/references/auth.md § Token secrets.
@@ -72,7 +73,7 @@ if (retireKid !== undefined && values.kid !== undefined) {
 	fail('--kid applies only when generating or rotating', 'omit --kid when retiring a key id')
 }
 
-if (rotateHasher && values.kid !== undefined) {
+if (rotateHasher && !rotate && values.kid !== undefined) {
 	fail('--kid applies only to token key rings', 'omit --kid when rotating the hasher shard secret')
 }
 
@@ -122,14 +123,9 @@ if (retireKid !== undefined) {
 	let retiredFrom = 0
 
 	for (const [name, ring] of rings) {
-		if (ring.current.kid === retireKid) {
-			fail(
-				`${name} cannot retire the current key id ${retireKid}`,
-				'rotate to a new current key id first, then retire the old one',
-			)
-		}
-
-		if (!ring.previous.some((entry) => entry.kid === retireKid)) {
+		// A targeted rotation can leave the old kid current in untouched rings;
+		// retire it only from rings where it is in previous.
+		if (ring.current.kid === retireKid || !ring.previous.some((entry) => entry.kid === retireKid)) {
 			nextRings.set(name, ring)
 			continue
 		}

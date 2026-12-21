@@ -96,6 +96,52 @@ const sharedLayer = Layer.mergeAll(
 	dbLayer.pipe(Layer.provide(sharedConfigLayer)),
 )
 
+const rotatedKeyIds = {
+	access: 'access-next-key-id',
+	anon: 'anon-next-key-id',
+	refresh: 'refresh-next-key-id',
+	refreshGrace: 'grace-next-key-id',
+} as const
+
+const rotatedRing = (kid: string, secret: string, previousKid: string, previousSecret: string) =>
+	JSON.stringify({
+		version: TOKEN_SECRETS_VERSION,
+		current: {kid, secret},
+		previous: [{kid: previousKid, secret: previousSecret}],
+	})
+
+const rotatedConfigLayer = ConfigProvider.layer(
+	ConfigProvider.fromUnknown({
+		ACCESS_TOKEN_SECRETS: rotatedRing(
+			rotatedKeyIds.access,
+			'access-next-secret',
+			TEST_KEY_IDS.access,
+			'access-secret',
+		),
+		ANON_TOKEN_SECRETS: rotatedRing(
+			rotatedKeyIds.anon,
+			'anon-next-secret',
+			TEST_KEY_IDS.anon,
+			'anon-secret',
+		),
+		HASHER_SHARD_SECRET: 'hasher-shard-test-secret',
+		REFRESH_GRACE_TOKEN_SECRETS: rotatedRing(
+			rotatedKeyIds.refreshGrace,
+			'grace-next-secret',
+			TEST_KEY_IDS.refreshGrace,
+			'grace-secret',
+		),
+		REFRESH_TOKEN_SECRETS: rotatedRing(
+			rotatedKeyIds.refresh,
+			'refresh-next-secret',
+			TEST_KEY_IDS.refresh,
+			'refresh-secret',
+		),
+	}),
+)
+
+const rotatedLayer = authLayer.pipe(Layer.provide(rotatedConfigLayer))
+
 const USER_A = '00000000-0000-4000-8000-000000000000'
 const SESSION_A = '00000000-0000-4000-8000-000000000001'
 const SESSION_B = '00000000-0000-4000-8000-000000000002'
@@ -215,6 +261,10 @@ const program = Effect.gen(function* () {
 	const refreshGraceConfig = yield* RefreshGraceTokenSecretsConfig
 
 	return {
+		accessToken: access.token,
+		anonToken: anon.token,
+		graceToken,
+		refreshToken: matchingRefresh,
 		accessKeyId: tokenHeaderKeyId(access.token),
 		anonKeyId: tokenHeaderKeyId(anon.token),
 		refreshKeyId: tokenHeaderKeyId(matchingRefresh),
@@ -295,10 +345,63 @@ const sharedPurposeProgram = Effect.gen(function* () {
 	}
 })
 
+const previousKeyProgram = (tokens: {
+	accessToken: string
+	anonToken: string
+	graceToken: string
+	refreshToken: string
+}) =>
+	Effect.gen(function* () {
+		const now = yield* DateTime.now
+
+		const access = yield* generateAccessToken({
+			userId: USER_A,
+			sessionId: SESSION_A,
+			sudoExpiresAt: now,
+		})
+
+		const refreshToken = yield* generateRefreshToken({
+			exp: DateTime.add(now, {days: 1}),
+			sessionId: SESSION_A,
+			generation: 1,
+			nonce: 'a'.repeat(43),
+		})
+
+		const anon = yield* generateAnonToken({id: USER_A, createdAt: now})
+
+		const graceToken = yield* encryptRefreshGraceToken({
+			generation: 2,
+			previousNonce: GRACE_PREVIOUS_NONCE,
+			nonce: GRACE_NONCE,
+		})
+
+		return {
+			oldAccess: yield* classify(extractAccessTokenPayload(tokens.accessToken)),
+			oldRefresh: yield* classify(extractRefreshTokenPayload(tokens.refreshToken)),
+			oldAnon: yield* classify(extractAnonTokenPayload(tokens.anonToken)),
+			oldGrace: yield* classify(extractRefreshGraceToken(tokens.graceToken)),
+			newKeyIds: {
+				access: tokenHeaderKeyId(access.token),
+				refresh: tokenHeaderKeyId(refreshToken),
+				anon: tokenHeaderKeyId(anon.token),
+				grace: tokenHeaderKeyId(graceToken),
+			},
+		}
+	})
+
 async function main() {
 	try {
 		const results = await Effect.runPromise(program.pipe(Effect.provide(layer)))
 		const shared = await Effect.runPromise(sharedPurposeProgram.pipe(Effect.provide(sharedLayer)))
+
+		const rotated = await Effect.runPromise(
+			previousKeyProgram({
+				accessToken: results.accessToken,
+				anonToken: results.anonToken,
+				graceToken: results.graceToken,
+				refreshToken: results.refreshToken,
+			}).pipe(Effect.provide(rotatedLayer)),
+		)
 
 		const crossChecks: ReadonlyArray<{
 			label: string
@@ -421,6 +524,26 @@ async function main() {
 			{
 				label: 'expired refresh token',
 				pass: isDeadPair(results.expired, 'EXPIRED_JWS'),
+			},
+			{
+				label: 'previous key ids verify existing tokens',
+				pass:
+					rotated.oldAccess.ok &&
+					rotated.oldAccess.value.userId === USER_A &&
+					rotated.oldRefresh.ok &&
+					rotated.oldRefresh.value.sessionId === SESSION_A &&
+					rotated.oldAnon.ok &&
+					rotated.oldAnon.value.id === USER_A &&
+					rotated.oldGrace.ok &&
+					rotated.oldGrace.value.generation === 2,
+			},
+			{
+				label: 'rotated config signs new tokens with current key ids',
+				pass:
+					rotated.newKeyIds.access === rotatedKeyIds.access &&
+					rotated.newKeyIds.refresh === rotatedKeyIds.refresh &&
+					rotated.newKeyIds.anon === rotatedKeyIds.anon &&
+					rotated.newKeyIds.grace === rotatedKeyIds.refreshGrace,
 			},
 			{
 				label: 'shared config maps all purposes and tokens to the same key id',
