@@ -39,9 +39,9 @@ export default function SessionEndedNotification({
 			</EmailText>
 
 			<EmailText>
-				If you don’t recognize this activity, change your password and “sign out all” immediately.
-				Review your browser extensions and recently installed applications; something may be
-				stealing your cookies.
+				If you don’t recognize this activity, sign out all sessions and set a new password or change
+				your email immediately. Review your browser extensions and recently installed applications;
+				something may be stealing your cookies.
 			</EmailText>
 		</SecurityNotificationLayout>
 	)

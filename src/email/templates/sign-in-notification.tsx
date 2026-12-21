@@ -31,7 +31,10 @@ export default function SignInNotification({
 
 			<EmailText className="mb-4">If this was you, there’s nothing else you need to do.</EmailText>
 
-			<EmailText>If you don’t recognize this activity, change your password immediately.</EmailText>
+			<EmailText>
+				If you don’t recognize this activity, sign out all sessions and set a new password or change
+				your email immediately.
+			</EmailText>
 		</SecurityNotificationLayout>
 	)
 }
