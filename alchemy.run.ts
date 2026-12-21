@@ -13,6 +13,15 @@ import {buildWebsite} from './src/infra/website.ts'
 /** Template identities that `app-identity` must replace before a deployed stage. */
 const TEMPLATE_APP_NAMES = new Set<string>(['wunstart', 'tanstack-start-app'])
 
+/**
+ * Alchemy builds a stack's providers and state layer at its synthetic
+ * `placeholder` stage for account-wide provider discovery (`profile edit`) and
+ * scans without running the program. Resolve the configured prod state store
+ * there so auth providers can load before any deployment is addressed; the
+ * program still rejects the placeholder and every unknown real stage.
+ */
+const PROVIDER_DISCOVERY_STAGE = 'placeholder'
+
 /** A stack whose state and secrets are chosen per stage. */
 export default Alchemy.Stack(
 	appInfo.name,
@@ -31,6 +40,8 @@ export default Alchemy.Stack(
 				if (stage === 'prod' && dev) {
 					return yield* Effect.die(new Error('alchemy dev may not run the prod stage'))
 				}
+
+				if (stage === PROVIDER_DISCOVERY_STAGE) return Cloudflare.state()
 
 				if (stage.startsWith('dev_')) return Alchemy.localState()
 

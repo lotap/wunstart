@@ -35,13 +35,16 @@ Only `dev_*` and `prod` exist. The selector fails closed:
 - `prod` uses `Cloudflare.state()`. The default store is the account-level
   `alchemy-state-store` Worker; rows are keyed by stack + stage. Bootstrap it
   once in the renamed fork with `bun run alchemy state bootstrap --backend
-  cloudflare` (no `--stage`; the `--backend` form avoids building the
-  fail-closed stage selector at the placeholder stage). After bootstrap,
-  `plan` is read-only.
+  cloudflare` (`--backend` addresses the provider store directly). After
+  bootstrap, `plan` is read-only.
+- `placeholder` is Alchemy’s synthetic provider-discovery stage: it builds
+  providers and the state layer without running the program for `profile edit`
+  and account-wide scans. The state layer resolves `Cloudflare.state()` there;
+  the program still rejects the placeholder.
 - `alchemy dev` refuses `prod`: the state layer dies before
   `Cloudflare.state()` because dev providers are emulated and must never write
   prod rows.
-- Any other stage dies in the state layer and again in the stack effect. Adding
+- Any other real stage dies in the state layer and again in the stack effect. Adding
   staging or previews is a deliberate selector branch plus one resource
   factory; previews use a `PostgresBranch` of a staging database, never
   production.
