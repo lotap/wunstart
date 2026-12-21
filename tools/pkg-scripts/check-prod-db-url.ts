@@ -25,13 +25,43 @@ if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') {
 	)
 }
 
-const host = url.hostname
+// `pg-connection-string` lets query parameters override the authority (`?host=`)
+// and decodes a percent-encoded leading slash into a Unix socket host, so the
+// guard resolves the same effective host instead of trusting `url.hostname`.
+for (const parameter of ['host', 'hostaddr']) {
+	if (url.searchParams.has(parameter)) {
+		fail(
+			`DATABASE_URL must not set ${parameter} as a query parameter`,
+			'put the host in the URL authority (postgres://user:pass@host/db), then retry',
+		)
+	}
+}
+
+let decodedHostname: string
+
+try {
+	decodedHostname = decodeURIComponent(url.hostname)
+} catch {
+	fail(
+		'DATABASE_URL host has invalid percent-encoding',
+		'put a plain hostname or IP literal in the URL authority, then retry',
+	)
+}
+
+const host = decodedHostname
 	.replace(/^\[|\]$/gu, '')
 	.replace(/\.$/u, '')
 	.toLowerCase()
 
 if (host === '') {
 	fail('DATABASE_URL has no host', 'export the direct production connection string, then retry')
+}
+
+if (/[/\\\s]/u.test(host)) {
+	fail(
+		`DATABASE_URL host '${host}' is not a valid hostname`,
+		'use a hostname or IP literal, not a socket path, then retry',
+	)
 }
 
 // inet_aton accepts shorthand/octal/hex hosts, but URL keeps them opaque for a
