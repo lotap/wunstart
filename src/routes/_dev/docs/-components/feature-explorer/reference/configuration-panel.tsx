@@ -139,8 +139,9 @@ export function ConfigurationPanel() {
 							<code className="font-mono text-sm text-foreground">.env.development</code>
 						</dt>
 						<dd className="text-base leading-relaxed text-muted-foreground">
-							Committed defaults shared by every checkout: <InlineCode>DATABASE_URL</InlineCode>
-							and the four dummy JSON token secret rings.
+							Committed defaults shared by every checkout: <InlineCode>DATABASE_URL</InlineCode>,
+							the four dummy JSON token secret rings, and the dummy{' '}
+							<InlineCode>HASHER_SHARD_SECRET</InlineCode>.
 						</dd>
 					</div>
 					<div className="flex flex-col gap-2 rounded-xl border p-5">

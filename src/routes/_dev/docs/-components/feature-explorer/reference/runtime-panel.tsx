@@ -39,7 +39,7 @@ const bindings = [
 const hashingFacts = [
 	'Workers allows 10 ms of CPU per request on the free plan; Argon2id needs about 700 ms at the current parameters.',
 	'The AuthHasher Durable Object has a 30 s budget, so one hash costs about 2% of it.',
-	'_hasher-key.ts owns two namespaced keys: authenticated hashing uses user:<userId>; every unauthenticated pre-auth hash uses net:<ipNetwork(ipAddress)> through withPreAuthHashing, so a known email cannot target a victim’s shard and clearing cookies does not create new shards. The sign-up session nonce is the exception: _sign-up.ts passes the raw Anon id directly to HashingStub.layer.',
+	'_hasher-key.ts owns two namespaced keys: authenticated hashing uses user:<userId>; every unauthenticated pre-auth hash uses net:<HMAC-SHA-256(ipNetwork(ipAddress))> keyed by the single HASHER_SHARD_SECRET through withPreAuthHashing, so a known email cannot target a victim’s shard and clearing cookies does not create new shards. The sign-up session nonce is the exception: _sign-up.ts passes the raw Anon id directly to HashingStub.layer.',
 	'Parameters live in _hashing-config.ts: m=65536, t=3, p=1, dkLen=32. Password sign-in returns a rehash hand-off to the host, which schedules it with Workers waitUntil (outside Workers it logs a scheduler failure instead of detaching work; if waitUntil rejects it awaits the rehash before logging). Password reverify rehashes inline best-effort after a correct password, catching/logging failure so it cannot block the sudo mint.',
 ]
 
@@ -110,6 +110,11 @@ export function RuntimePanel() {
 					<InlineCode>kid</InlineCode> header bytes at{' '}
 					<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> because the unencrypted header travels in
 					every cookie; <InlineCode>bun run check:cookies</InlineCode> exercises that maximum.
+					Pre-auth hasher shard names use a separate single{' '}
+					<InlineCode>HASHER_SHARD_SECRET</InlineCode> HMAC key, not a token ring; it is required in
+					development and production and must not reuse a token secret. Rotating it with{' '}
+					<InlineCode>generate-secrets --rotate-hasher</InlineCode> remaps pre-auth shards, which is
+					harmless because AuthHasher has no durable state.
 				</Prose>
 			</PanelSection>
 
@@ -125,11 +130,12 @@ export function RuntimePanel() {
 			<PanelSection id="password-hashing" title="Password hashing">
 				<Prose>
 					Password hashing runs in <InlineCode>AuthHasher</InlineCode>, not in the request Worker.
-					The op asks for a stub, and the layer addresses the authenticated User shard or the client
-					network shard for pre-auth hashing (<InlineCode>_hasher-key.ts</InlineCode>); pre-auth
-					hashes pass through <InlineCode>withPreAuthHashing</InlineCode> (
-					<InlineCode>_pre-auth-hasher.ts</InlineCode>) to resolve the network key, and the sign-up
-					session nonce passes the raw Anon id key directly.
+					The op asks for a stub, and the layer addresses the authenticated User shard or the
+					HMAC-keyed client network shard for pre-auth hashing (
+					<InlineCode>_hasher-key.ts</InlineCode>); pre-auth hashes pass through{' '}
+					<InlineCode>withPreAuthHashing</InlineCode> (<InlineCode>_pre-auth-hasher.ts</InlineCode>)
+					to resolve the HMAC-keyed network key, and the sign-up session nonce passes the raw Anon
+					id key directly.
 				</Prose>
 				<DocBulletList>
 					{hashingFacts.map((fact) => (

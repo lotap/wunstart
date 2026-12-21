@@ -7,9 +7,10 @@ import {Config, Effect, Redacted} from 'effect'
 import {parseTokenSecretRing, tokenSecretEntries} from '#/lib/token-secrets.ts'
 
 /**
- * Deploy-time token-secret checks. These never run in app code: `.env.development`
- * intentionally shares dummy key rings so local tokens stay stable, and only a
- * deployed stage needs distinct, generated, non-committed values.
+ * Deploy-time secret checks. These never run in app code: `.env.development`
+ * intentionally shares dummy token key rings and a dummy hasher shard secret
+ * so local tokens and shard names stay stable, and only a deployed stage needs
+ * distinct, generated, non-committed values.
  */
 const TOKEN_SECRET_NAMES = [
 	'ACCESS_TOKEN_SECRETS',
@@ -17,6 +18,9 @@ const TOKEN_SECRET_NAMES = [
 	'REFRESH_TOKEN_SECRETS',
 	'REFRESH_GRACE_TOKEN_SECRETS',
 ] as const
+
+const HASHER_SHARD_SECRET_NAME = 'HASHER_SHARD_SECRET'
+const COMMITTED_DEV_HASHER_SHARD_SECRET = 'dev-hasher-shard-secret-do-not-use'
 
 type TokenSecretName = (typeof TOKEN_SECRET_NAMES)[number]
 
@@ -31,6 +35,7 @@ const COMMITTED_DEV_SECRETS = new Set([
 	'anon',
 	'refresh',
 	'grace',
+	COMMITTED_DEV_HASHER_SHARD_SECRET,
 ])
 
 /**
@@ -82,10 +87,11 @@ const readCommittedDevEnv = (): Map<string, string> => {
 
 /**
  * Deployed stages only: reject a missing, weak, committed-dev, or shared key
- * ring entry. Whole-string comparison is insufficient — two rings can differ
- * as JSON while sharing a key id's secret — so each entry is checked by value.
+ * ring entry or hasher shard secret. Whole-string comparison is insufficient —
+ * two rings can differ as JSON while sharing a key id's secret — so each entry
+ * is checked by value.
  */
-export const assertDistinctTokenSecrets = Effect.gen(function* () {
+export const assertDistinctSecrets = Effect.gen(function* () {
 	const committed = readCommittedDevEnv()
 	const committedSecrets = new Set<string>(COMMITTED_DEV_SECRETS)
 
@@ -131,5 +137,32 @@ export const assertDistinctTokenSecrets = Effect.gen(function* () {
 
 			seen.set(secret, name)
 		}
+	}
+
+	const committedHasherSecret = committed.get(HASHER_SHARD_SECRET_NAME)
+	const hasherSecret = Redacted.value(yield* Config.Redacted(HASHER_SHARD_SECRET_NAME))
+
+	if (hasherSecret.trim() === '') {
+		return yield* fail(`${HASHER_SHARD_SECRET_NAME} must not be empty`)
+	}
+
+	if (committedHasherSecret !== undefined && committedHasherSecret === hasherSecret) {
+		return yield* fail(`${HASHER_SHARD_SECRET_NAME} matches the committed .env.development value`)
+	}
+
+	if (committedSecrets.has(hasherSecret)) {
+		return yield* fail(`${HASHER_SHARD_SECRET_NAME} reuses a committed dev secret`)
+	}
+
+	if (Buffer.byteLength(hasherSecret, 'utf8') < MIN_SECRET_BYTES) {
+		return yield* fail(
+			`${HASHER_SHARD_SECRET_NAME} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local`,
+		)
+	}
+
+	const owner = seen.get(hasherSecret)
+
+	if (owner !== undefined) {
+		return yield* fail(`${HASHER_SHARD_SECRET_NAME} reuses a secret already set in ${owner}`)
 	}
 })

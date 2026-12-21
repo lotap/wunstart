@@ -361,19 +361,24 @@ function SetupSteps() {
 
 			<PanelSection id="deploy-secrets" title="4. Create production secrets">
 				<Prose>
-					Production signs sessions and Anon identities with fresh keys; the development secrets are
-					never reused. Each variable is a versioned JSON key ring with a{' '}
-					<InlineCode>current</InlineCode> signing key and a <InlineCode>previous</InlineCode>{' '}
-					verification list. Generate and source fresh rings:
+					Production signs sessions and Anon identities with fresh keys and keys pre-auth hasher
+					shard names with a separate HMAC secret; the development secrets are never reused. The
+					four token variables are versioned JSON key rings with a <InlineCode>current</InlineCode>{' '}
+					signing key and a <InlineCode>previous</InlineCode> verification list;{' '}
+					<InlineCode>HASHER_SHARD_SECRET</InlineCode> is a single random key. Generate and source
+					fresh secrets:
 				</Prose>
 				<CodeBlock code={secretSetupCommands} label="Generate and source production secrets" />
 				<Prose>
 					The generator writes a gitignored file with mode 600, refuses a tracked path or an
 					existing file without <InlineCode>--force</InlineCode>, and prints the path and follow-up
-					commands, never the values. Rotate with{' '}
+					commands, never the values. Rotate token rings with{' '}
 					<InlineCode>generate-secrets --rotate --out .env.production.local</InlineCode>, which
 					moves each current key id into <InlineCode>previous</InlineCode> and adds a fresh current;
-					retire old key ids only after their tokens expire (see “Rotate a token secret” below).
+					rotate the hasher shard secret with{' '}
+					<InlineCode>generate-secrets --rotate-hasher --out .env.production.local</InlineCode>,
+					which also adds it to a pre-existing file; retire old key ids only after their tokens
+					expire (see “Rotate a token secret” below).
 				</Prose>
 				<Prose>
 					<InlineCode>bun run alchemy plan</InlineCode> and <InlineCode>deploy</InlineCode> validate
@@ -381,8 +386,8 @@ function SetupSteps() {
 					Alchemy starts. The schema declares each variable’s name, presence, simple type, and
 					sensitivity and loads only itself: <InlineCode>.env.local</InlineCode> and{' '}
 					<InlineCode>.env.development</InlineCode> are not read, so production values must be
-					exported and required ones fail fast. Token-ring, email-selection, and secret-distinctness
-					checks still run in the app.
+					exported and required ones fail fast. Token-ring, hasher-secret, email-selection, and
+					secret-distinctness checks still run in the app.
 				</Prose>
 			</PanelSection>
 		</>
@@ -616,19 +621,31 @@ function OperationsSection() {
 						id: 'targeted',
 						content: (
 							<>
-								<InlineCode>--rotate</InlineCode> rotates all four rings together and fresh{' '}
-								<InlineCode>--force</InlineCode> generation replaces them without overlap. To rotate
-								only one purpose, edit only that ring in the generated file. A payload shape or
-								derivation change must retire the old key id in the same deploy so stale tokens fail
-								as weight-0 unknown-key-id instead of charged invalid tokens.
+								<InlineCode>--rotate</InlineCode> rotates all four token rings together and fresh{' '}
+								<InlineCode>--force</InlineCode> generation replaces them without overlap;{' '}
+								<InlineCode>--rotate-hasher</InlineCode> rotates only{' '}
+								<InlineCode>HASHER_SHARD_SECRET</InlineCode>. To rotate only one token purpose, edit
+								only that ring in the generated file. A payload shape or derivation change must
+								retire the old key id in the same deploy so stale tokens fail as weight-0
+								unknown-key-id instead of charged invalid tokens.
 							</>
 						),
 					},
 				]}
 			/>
 
+			<PanelSubheading>Rotate the hasher shard secret</PanelSubheading>
+			<Prose>
+				<InlineCode>
+					bun run generate-secrets --rotate-hasher --out .env.production.local
+				</InlineCode>{' '}
+				replaces the single <InlineCode>HASHER_SHARD_SECRET</InlineCode> and adds it to a
+				pre-existing file. Source the file and deploy; pre-auth AuthHasher shards remap immediately,
+				which is safe because the Durable Object has no durable state.
+			</Prose>
+
 			<PanelSubheading>Contain a leaked secret</PanelSubheading>
-			<Prose>A leaked secret is contained, not rotated in place:</Prose>
+			<Prose>A leaked token secret is contained, not rotated in place:</Prose>
 			<StepList
 				steps={[
 					{
@@ -653,6 +670,19 @@ function OperationsSection() {
 								key ids in the same deploy. Retiring only the access key id forces a refresh;
 								retiring only the refresh key id leaves current access tokens valid until they
 								expire.
+							</>
+						),
+					},
+					{
+						id: 'hasher-secret',
+						content: (
+							<>
+								The hasher shard secret is a single key with no verification window: replace{' '}
+								<InlineCode>HASHER_SHARD_SECRET</InlineCode> with{' '}
+								<InlineCode>
+									generate-secrets --rotate-hasher --out .env.production.local
+								</InlineCode>
+								, source the file, and deploy. Pre-auth shards remap; tokens are unaffected.
 							</>
 						),
 					},
@@ -787,9 +817,10 @@ export function DeploymentPanel() {
 						Export the secret declared by the selected transport or clear its slot.
 					</PanelRow>
 					<PanelRow label="deploy env rejected">
-						Export every required variable (the four token rings and{' '}
-						<InlineCode>EMAIL_FROM</InlineCode>) and set <InlineCode>BREVO_API_KEY</InlineCode> when
-						a slot selects Brevo; Varlock validates before Alchemy runs.
+						Export every required variable (the four token rings,{' '}
+						<InlineCode>HASHER_SHARD_SECRET</InlineCode>, and <InlineCode>EMAIL_FROM</InlineCode>)
+						and set <InlineCode>BREVO_API_KEY</InlineCode> when a slot selects Brevo; Varlock
+						validates before Alchemy runs.
 					</PanelRow>
 					<PanelRow label="cookie build guard">
 						Remove <InlineCode>VITE_COOKIE_DOMAIN</InlineCode> from every env file. Host-only

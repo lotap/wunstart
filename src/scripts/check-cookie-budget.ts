@@ -94,6 +94,7 @@ const configLayer = ConfigProvider.layer(
 	ConfigProvider.fromUnknown({
 		ACCESS_TOKEN_SECRETS: TEST_SECRETS,
 		ANON_TOKEN_SECRETS: TEST_SECRETS,
+		HASHER_SHARD_SECRET: 'test-hasher-shard-secret',
 		REFRESH_GRACE_TOKEN_SECRETS: TEST_SECRETS,
 		REFRESH_TOKEN_SECRETS: TEST_SECRETS,
 	}),

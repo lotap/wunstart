@@ -61,9 +61,18 @@ export const RefreshGraceTokenSecretsConfig = createTokenSecretsConfig(
 	'REFRESH_GRACE_TOKEN_SECRETS',
 )
 
+/** Single HMAC-SHA-256 key for pre-auth AuthHasher Durable Object shard names. */
+export class HasherShardSecretConfig extends Context.Service<
+	HasherShardSecretConfig,
+	Redacted.Redacted
+>()('HasherShardSecretConfig') {
+	static readonly layer = Layer.effect(this, Config.Redacted('HASHER_SHARD_SECRET'))
+}
+
 export const authLayer = Layer.mergeAll(
 	AccessTokenSecretsConfig.layer,
 	AnonTokenSecretsConfig.layer,
 	RefreshTokenSecretsConfig.layer,
 	RefreshGraceTokenSecretsConfig.layer,
+	HasherShardSecretConfig.layer,
 )

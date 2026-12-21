@@ -1,8 +1,10 @@
-// Production token-secret key rings: one versioned JSON ring per purpose.
-// Fresh generation writes `current` only; `--rotate` moves current into
-// `previous` and adds a new current; `--retire` removes an old kid from every
-// ring. Writes a gitignored file with mode 600 and prints the path plus
-// follow-up commands; never prints secret values. Format and rotation rules:
+// Production deploy secrets: four versioned JSON token key rings plus one
+// independent hasher-shard HMAC secret. Fresh generation writes all of them;
+// `--rotate` moves each token ring's current into `previous` and adds a new
+// current; `--rotate-hasher` replaces HASHER_SHARD_SECRET (adding it if
+// missing); `--retire` removes an old kid from every token ring. Writes a
+// gitignored file with mode 600 and prints the path plus follow-up commands;
+// never prints secret values. Format and rotation rules:
 // .agents/skills/wunshot/references/auth.md § Token secrets.
 
 import {spawnSync} from 'node:child_process'
@@ -13,7 +15,7 @@ import process from 'node:process'
 import {parseArgs} from 'node:util'
 
 import {fail} from '../helpers/output.ts'
-import {envKeyOf, loadEnvFile} from '../helpers/required-env.ts'
+import {envKeyOf, HASHER_SHARD_SECRET_ENV_NAME, loadEnvFile} from '../helpers/required-env.ts'
 import {
 	MAX_TOKEN_KEY_ID_BYTES,
 	parseTokenSecretRing,
@@ -29,17 +31,19 @@ import {
 
 const {values} = parseArgs({
 	options: {
-		kid: {type: 'string'},
-		out: {type: 'string'},
-		force: {type: 'boolean', default: false},
-		rotate: {type: 'boolean', default: false},
-		retire: {type: 'string'},
+		'kid': {type: 'string'},
+		'out': {type: 'string'},
+		'force': {type: 'boolean', default: false},
+		'rotate': {type: 'boolean', default: false},
+		'rotate-hasher': {type: 'boolean', default: false},
+		'retire': {type: 'string'},
 	},
 })
 
 const out = values.out
 const force = values.force
 const rotate = values.rotate
+const rotateHasher = values['rotate-hasher']
 const retireKid = values.retire
 
 if (out === undefined || out === '') {
@@ -53,12 +57,23 @@ if (rotate && retireKid !== undefined) {
 	)
 }
 
-if (force && (rotate || retireKid !== undefined)) {
+if (rotateHasher && retireKid !== undefined) {
+	fail(
+		'--rotate-hasher and --retire cannot be combined',
+		'rotate the hasher secret separately from token key ids',
+	)
+}
+
+if (force && (rotate || rotateHasher || retireKid !== undefined)) {
 	fail('--force applies only to fresh generation', 'omit --force when rotating or retiring')
 }
 
 if (retireKid !== undefined && values.kid !== undefined) {
 	fail('--kid applies only when generating or rotating', 'omit --kid when retiring a key id')
+}
+
+if (rotateHasher && values.kid !== undefined) {
+	fail('--kid applies only to token key rings', 'omit --kid when rotating the hasher shard secret')
 }
 
 if (retireKid === '') {
@@ -78,11 +93,11 @@ if (!existsSync(dirname(path))) {
 
 const existing = existsSync(path)
 
-if (!rotate && retireKid === undefined && existing && !force) {
+if (!rotate && !rotateHasher && retireKid === undefined && existing && !force) {
 	fail(`${path} already exists`, 'pass --force to replace it, or --rotate to stage a key rotation')
 }
 
-if ((rotate || retireKid !== undefined) && !existing) {
+if ((rotate || rotateHasher || retireKid !== undefined) && !existing) {
 	fail(
 		`${path} does not exist`,
 		'generate key rings first with: bun run generate-secrets --out .env.production.local',
@@ -101,39 +116,7 @@ if (ignored.status !== 0) {
 	)
 }
 
-if (rotate) {
-	const rings = readRings(path)
-	const kid = values.kid ?? randomKeyId()
-	validateKid(kid)
-
-	const nextRings = new Map<TokenSecretEnvName, TokenSecretRing>()
-
-	for (const [name, ring] of rings) {
-		const updated = rotateTokenSecretRing(ring, {kid, secret: randomSecret()})
-
-		if (!updated.ok) {
-			fail(
-				`${name} ${updated.message}`,
-				'pass a fresh --kid that is not already present in the ring',
-			)
-		}
-
-		nextRings.set(name, updated.ring)
-	}
-
-	writeRings(path, readFileSync(path, 'utf8'), nextRings)
-
-	console.log(
-		[
-			`Rotated 4 token key rings in ${path} (mode 600); new current key id ${kid}.`,
-			'Previous entries stay until their tokens expire; retire them explicitly with:',
-			`  bun run generate-secrets --retire <kid> --out ${relativePath}`,
-			'Source the file in the deploy shell, then deploy:',
-			`  set -a; . ${relativePath}; set +a`,
-			'  bun run alchemy deploy --stage prod',
-		].join('\n'),
-	)
-} else if (retireKid !== undefined) {
+if (retireKid !== undefined) {
 	const rings = readRings(path)
 	const nextRings = new Map<TokenSecretEnvName, TokenSecretRing>()
 	let retiredFrom = 0
@@ -165,7 +148,7 @@ if (rotate) {
 		fail(`no ring has previous key id ${retireKid}`, 'retire a key id that is present in previous')
 	}
 
-	writeRings(path, readFileSync(path, 'utf8'), nextRings)
+	writeSecretsFile(path, readFileSync(path, 'utf8'), nextRings)
 
 	console.log(
 		[
@@ -175,9 +158,60 @@ if (rotate) {
 			'  bun run alchemy deploy --stage prod',
 		].join('\n'),
 	)
+} else if (rotate || rotateHasher) {
+	const rings = readRings(path)
+	const nextRings = new Map<TokenSecretEnvName, TokenSecretRing>()
+	const messages: Array<string> = []
+
+	if (rotate) {
+		const kid = values.kid ?? randomKeyId()
+		validateKid(kid)
+
+		for (const [name, ring] of rings) {
+			const updated = rotateTokenSecretRing(ring, {kid, secret: randomSecret()})
+
+			if (!updated.ok) {
+				fail(
+					`${name} ${updated.message}`,
+					'pass a fresh --kid that is not already present in the ring',
+				)
+			}
+
+			nextRings.set(name, updated.ring)
+		}
+
+		messages.push(
+			`Rotated 4 token key rings in ${path} (mode 600); new current key id ${kid}.`,
+			'Previous entries stay until their tokens expire; retire them explicitly with:',
+			`  bun run generate-secrets --retire <kid> --out ${relativePath}`,
+		)
+	} else {
+		for (const [name, ring] of rings) nextRings.set(name, ring)
+	}
+
+	if (rotateHasher) {
+		messages.push(`Updated ${HASHER_SHARD_SECRET_ENV_NAME} in ${path} (mode 600).`)
+	}
+
+	writeSecretsFile(
+		path,
+		readFileSync(path, 'utf8'),
+		nextRings,
+		rotateHasher ? randomSecret() : undefined,
+	)
+
+	console.log(
+		[
+			...messages,
+			'Source the file in the deploy shell, then deploy:',
+			`  set -a; . ${relativePath}; set +a`,
+			'  bun run alchemy deploy --stage prod',
+		].join('\n'),
+	)
 } else {
 	const kid = values.kid ?? randomKeyId()
 	validateKid(kid)
+	const hasherSecret = randomSecret()
 
 	const lines = [
 		'# Generated by `bun run generate-secrets`. Do not commit.',
@@ -189,6 +223,7 @@ if (rotate) {
 					previous: [],
 				})}'`,
 		),
+		`${HASHER_SHARD_SECRET_ENV_NAME}='${hasherSecret}'`,
 	]
 
 	// writeFileSync applies `mode` only when it creates the file; narrow an
@@ -203,7 +238,7 @@ if (rotate) {
 
 	console.log(
 		[
-			`Wrote 4 token key rings to ${path} (mode 600).`,
+			`Wrote 4 token key rings and ${HASHER_SHARD_SECRET_ENV_NAME} to ${path} (mode 600).`,
 			'Source them in the deploy shell, then deploy:',
 			`  set -a; . ${relativePath}; set +a`,
 			'  bun run alchemy deploy --stage prod',
@@ -211,7 +246,7 @@ if (rotate) {
 	)
 
 	console.error(
-		'One ring per token purpose, environment, and database — never reuse a ring, and never commit this file.',
+		`One ring per token purpose, environment, and database, plus an independent ${HASHER_SHARD_SECRET_ENV_NAME} — never reuse them, and never commit this file.`,
 	)
 }
 
@@ -276,18 +311,31 @@ function readRings(filePath: string): Map<TokenSecretEnvName, TokenSecretRing> {
 	return rings
 }
 
-/** Replace only token-ring lines, preserving comments, formatting, and other secrets. */
-function writeRings(
+/** Replace only managed secret lines, preserving comments, formatting, and other secrets. */
+function writeSecretsFile(
 	filePath: string,
 	original: string,
 	rings: ReadonlyMap<TokenSecretEnvName, TokenSecretRing>,
+	hasherSecret?: string,
 ): void {
 	const replaced = new Set<TokenSecretEnvName>()
 
-	const lines = original.split('\n').map((line) => {
+	const originalLines = original.split('\n')
+
+	const hasHasherLine = originalLines.some(
+		(line) => envKeyOf(line) === HASHER_SHARD_SECRET_ENV_NAME,
+	)
+
+	const lines = originalLines.map((line) => {
 		const key = envKeyOf(line)
 
-		if (key === null || !isTokenSecretEnvName(key)) return line
+		if (key === null) return line
+
+		if (key === HASHER_SHARD_SECRET_ENV_NAME) {
+			return hasherSecret === undefined ? line : `${key}='${hasherSecret}'`
+		}
+
+		if (!isTokenSecretEnvName(key)) return line
 
 		const ring = rings.get(key)
 
@@ -302,6 +350,20 @@ function writeRings(
 
 	if (missing.length > 0) {
 		fail(`${filePath} is missing ${missing.join(', ')}`, 'fix the generated file, then retry')
+	}
+
+	if (hasherSecret !== undefined && !hasHasherLine) {
+		const hasherLine = `${HASHER_SHARD_SECRET_ENV_NAME}='${hasherSecret}'`
+
+		if (lines.at(-1) === '') lines.splice(lines.length - 1, 0, hasherLine)
+		else lines.push(hasherLine)
+	}
+
+	if (hasherSecret === undefined && !hasHasherLine) {
+		fail(
+			`${filePath} is missing ${HASHER_SHARD_SECRET_ENV_NAME}`,
+			'add it with: bun run generate-secrets --rotate-hasher --out <path>',
+		)
 	}
 
 	// writeFileSync applies `mode` only when it creates the file; the file

@@ -15,7 +15,7 @@ declares resources. Wrangler is not in the path, and there is no
 | `src/infra/db.ts` | `databaseProviders` and `ProdDb` (`{database, appRole}`) |
 | `src/infra/hyperdrive.ts` | `ProdGraph`: managed DB + optional Hyperdrive |
 | `src/infra/email.ts` | `EMAIL`, slots, `EMAIL_FROM`, transport secrets; `EmailEnv` / `EmailRuntimeEnv` |
-| `src/infra/secrets.ts` | deployed-only token-secret checks |
+| `src/infra/secrets.ts` | deployed-only secret checks |
 | `src/infra/website.ts` | `Website.Vite`, domain, cron, bindings, `APP_URL`, `WebsiteEnv` |
 | `src/email/transports/registry.ts` | transports, fixed slots, per-stage defaults |
 | `src/env.d.ts` | global `Cloudflare.Env extends WebsiteEnv` |
@@ -116,23 +116,27 @@ registry's `satisfies` types make a missing sender or env map a compile error.
 
 ## Secrets
 
-`assertDistinctTokenSecrets` runs only on deployed stages. It reads the four
-`*_SECRETS` names through `Config.Redacted` (a missing name is a ConfigError),
-parses each versioned JSON key ring (`current` plus a `previous` array, using
-the parser mirrored from `src/lib/token-secrets.ts` in
-`tools/helpers/token-secrets.ts`), and rejects a ring equal to the committed
-`.env.development` value, any entry whose secret is committed there (including
-the dummy `key-id`/`random-secret`, `foo`/`bar`, and purpose entries), a secret
-shared across entries or rings, and a secret shorter than 32 bytes. Keys have
-no runtime expiry. `bun run generate-secrets --out .env.production.local` emits
-four fresh `randomBytes(32)` key rings (mode 600, gitignored, values never
-printed); `--rotate` moves each current into `previous` and adds a fresh
-current, and `--retire <kid>` removes a matching `previous` key id from each
-ring that carries it after its tokens have expired. The pure
-parse/serialize/rotate/retire helpers live in
+`assertDistinctSecrets` runs only on deployed stages. It reads the four
+`*_SECRETS` names and `HASHER_SHARD_SECRET` through `Config.Redacted` (a
+missing name is a ConfigError), parses each versioned JSON key ring (`current`
+plus a `previous` array, using the parser mirrored from
+`src/lib/token-secrets.ts` in `tools/helpers/token-secrets.ts`), and rejects a
+ring equal to the committed `.env.development` value, any entry whose secret
+is committed there (including the dummy `key-id`/`random-secret`, `foo`/`bar`,
+and purpose entries), a secret shared across entries, rings, or the hasher
+shard secret, and any secret shorter than 32 bytes. The hasher shard secret is
+a single independent random key, not a ring. Keys have no runtime expiry.
+`bun run generate-secrets --out .env.production.local`
+emits four fresh `randomBytes(32)` key rings and `HASHER_SHARD_SECRET` (mode
+600, gitignored, values never printed); `--rotate` moves each token ring’s
+current into `previous` and adds a fresh current, `--rotate-hasher` replaces
+`HASHER_SHARD_SECRET` (adding it to a pre-existing file), and `--retire <kid>`
+removes a matching `previous` key id from each ring that carries it after its
+tokens have expired. The pure parse/serialize/rotate/retire helpers live in
 `tools/helpers/token-secrets.ts`; file writing stays in
-`tools/pkg-scripts/generate-secrets.ts`. Dev is exempt because `.env.development`
-intentionally shares dummy key rings.
+`tools/pkg-scripts/generate-secrets.ts`. Dev is exempt from the deployed
+checks because `.env.development` intentionally shares dummy key rings and a
+dummy hasher shard secret.
 
 ## Deploy env validation (Varlock)
 
@@ -148,19 +152,20 @@ values must be exported into the deploy shell. `--inject vars` omits the
 from loading env files. The wrapper exports `VARLOCK_TELEMETRY_DISABLED=1` and
 `DO_NOT_TRACK=1`; piped output is redacted for `@sensitive` items by default
 (interactive TTY output passes through). Varlock owns names, requiredness,
-simple types, sensitivity, and future resolution; token key-ring parsing and
-distinctness, email selection, and other domain checks stay in app code. A new
+simple types, sensitivity, and future resolution; token key-ring parsing,
+hasher-shard-secret checks, email selection, and other domain checks stay in
+app code. A new
 env binding adds a schema item (with `@sensitive` when appropriate); a future
-secret-manager plugin belongs in `.env.schema`, while ring rotation stays
-ring-aware through `generate-secrets` rather than a provider’s generic random
-rotation. No `@varlock/cloudflare-integration`, Vite integration, generated
+secret-manager plugin belongs in `.env.schema`, while token-ring and
+hasher-secret rotation stay through `generate-secrets` rather than a
+provider’s generic random rotation. No `@varlock/cloudflare-integration`, Vite integration, generated
 types, or runtime injection are used.
 
 ## Website and guards
 
 `buildWebsite` binds `DATABASE_URL` or `HYPERDRIVE`, the email seam, the
-`AUTH_HASHER` Durable Object, the token secrets, and `APP_URL`
-(`Workers.URL` on prod; the forwarder's public port in dev). It sets
+`AUTH_HASHER` Durable Object, the token secrets, `HASHER_SHARD_SECRET`, and
+`APP_URL` (`Workers.URL` on prod; the forwarder's public port in dev). It sets
 `main: './src/server.ts'`, `compatibility` with `nodejs_compat`, the prod-only
 `30 6 * * *` cron, `workersDev` true until the domain is live, and `domain`
 from `PROD_DOMAIN` (`null` when `PROD_DOMAIN_LIVE=false`, so a false flip

@@ -735,7 +735,7 @@ async function main(): Promise<void> {
 
 	// One root cause, one fail: when the URL postgres would probe is itself
 	// missing or invalid, the postgres check would fail too. Other env
-	// failures (a bad *_SECRETS value) keep the reachability signal.
+	// failures (a bad secret value) keep the reachability signal.
 	// checkFirstRun already warn-skips on a non-ok postgres check.
 	const dbUrlBroken: boolean =
 		envFailure !== null || envIssues.some((issue) => issue.key === 'DATABASE_URL')

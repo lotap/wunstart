@@ -96,6 +96,16 @@ const environmentGroups: Array<{
 					</>
 				),
 			},
+			{
+				name: 'HASHER_SHARD_SECRET',
+				description: (
+					<>
+						Required. Single random HMAC-SHA-256 key for pre-auth AuthHasher Durable Object shard
+						names. Independent of the token key rings and not a ring; rotate it with{' '}
+						<InlineCode>generate-secrets --rotate-hasher</InlineCode>.
+					</>
+				),
+			},
 		],
 	},
 	{

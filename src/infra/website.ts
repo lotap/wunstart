@@ -75,6 +75,7 @@ export const buildWebsite = (input: {
 			ANON_TOKEN_SECRETS: Config.Redacted('ANON_TOKEN_SECRETS'),
 			REFRESH_TOKEN_SECRETS: Config.Redacted('REFRESH_TOKEN_SECRETS'),
 			REFRESH_GRACE_TOKEN_SECRETS: Config.Redacted('REFRESH_GRACE_TOKEN_SECRETS'),
+			HASHER_SHARD_SECRET: Config.Redacted('HASHER_SHARD_SECRET'),
 			APP_URL: appUrl,
 		}
 
@@ -115,6 +116,7 @@ export type WebsiteEnv = EmailRuntimeEnv & {
 	ANON_TOKEN_SECRETS: string
 	REFRESH_TOKEN_SECRETS: string
 	REFRESH_GRACE_TOKEN_SECRETS: string
+	HASHER_SHARD_SECRET: string
 	APP_URL: string
 	MAILPIT_URL?: string
 }

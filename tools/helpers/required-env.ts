@@ -8,10 +8,10 @@ import {parseTokenSecretRing, TOKEN_SECRET_ENV_NAMES} from './token-secrets.ts'
  *
  * `bun run validate-setup`, `app-identity`, and `branch-env` share the
  * loader and validator below (same functions in every flow).
- * Shapes mirror the runtime
- * consumers: `DATABASE_URL` per `src/db/index.ts`, `*_SECRETS` per
- * `src/lib/token-secrets.ts` (versioned JSON token key rings mirrored in
- * `./token-secrets.ts`).
+ * Shapes mirror the runtime consumers: `DATABASE_URL` per `src/db/index.ts`,
+ * `*_SECRETS` per `src/lib/token-secrets.ts` (versioned JSON token key rings
+ * mirrored in `./token-secrets.ts`), and `HASHER_SHARD_SECRET` per
+ * `src/db/ops/auth/_auth-layer.ts`.
  *
  * Dependency-free (node builtins and sibling tools helpers only) so
  * `app-identity` can use it before `bun install`. Library in tools/helpers:
@@ -19,7 +19,14 @@ import {parseTokenSecretRing, TOKEN_SECRET_ENV_NAMES} from './token-secrets.ts'
  * never imports from src/).
  */
 
-const REQUIRED_ENV_KEYS: Array<string> = ['DATABASE_URL', ...TOKEN_SECRET_ENV_NAMES]
+/** Single HMAC-SHA-256 key for pre-auth AuthHasher Durable Object shard names. */
+export const HASHER_SHARD_SECRET_ENV_NAME = 'HASHER_SHARD_SECRET'
+
+const REQUIRED_ENV_KEYS: Array<string> = [
+	'DATABASE_URL',
+	...TOKEN_SECRET_ENV_NAMES,
+	HASHER_SHARD_SECRET_ENV_NAME,
+]
 
 type EnvIssue = {
 	key: string

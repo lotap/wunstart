@@ -7,7 +7,7 @@ import * as Layer from 'effect/Layer'
 import {appInfo} from './src/app-info.ts'
 import {databaseProviders} from './src/infra/db.ts'
 import {ProdGraph} from './src/infra/hyperdrive.ts'
-import {assertDistinctTokenSecrets} from './src/infra/secrets.ts'
+import {assertDistinctSecrets} from './src/infra/secrets.ts'
 import {buildWebsite} from './src/infra/website.ts'
 
 /** Template identities that `app-identity` must replace before a deployed stage. */
@@ -82,7 +82,7 @@ export default Alchemy.Stack(
 
 		// Deployed stages only: `.env.development` intentionally shares pairs.
 		if (!local) {
-			yield* assertDistinctTokenSecrets
+			yield* assertDistinctSecrets
 		}
 
 		// Agent servers expose AGENT_DEV_PORT; human servers expose DEV_PORT. The
