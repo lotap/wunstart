@@ -353,9 +353,9 @@ function SetupSteps() {
 					Production keeps the record in your Cloudflare account; create it once:
 				</Prose>
 				<CodeBlock code={bootstrapCommand} label="State store" />
-				<DocNote variant="warning" title="Run this in the renamed checkout">
-					Bootstrapping the template checkout creates an orphan <InlineCode>wunstart</InlineCode>{' '}
-					store. Later throwaway stacks reuse this account store.
+				<DocNote title="One store per account">
+					The store is the account-level <InlineCode>alchemy-state-store</InlineCode> Worker. Rows
+					are keyed by stack and stage; renaming the app or creating throwaway stacks reuses it.
 				</DocNote>
 			</PanelSection>
 
@@ -630,9 +630,12 @@ function OperationsSection() {
 								<InlineCode>--force</InlineCode> generation replaces them without overlap;{' '}
 								<InlineCode>--rotate-hasher</InlineCode> rotates only{' '}
 								<InlineCode>HASHER_SHARD_SECRET</InlineCode>. To rotate only one token purpose, edit
-								only that ring in the generated file. A payload shape or derivation change must
-								retire the old key id in the same deploy so stale tokens fail as weight-0
-								unknown-key-id instead of charged invalid tokens.
+								only that ring in the generated file; <InlineCode>--retire &lt;kid&gt;</InlineCode>{' '}
+								then removes the old key id from every ring that lists it in{' '}
+								<InlineCode>previous</InlineCode> and leaves rings where it is still{' '}
+								<InlineCode>current</InlineCode>. A payload shape or derivation change must retire
+								the old key id in the same deploy so stale tokens fail as weight-0 unknown-key-id
+								instead of charged invalid tokens.
 							</>
 						),
 					},
@@ -808,7 +811,7 @@ export function DeploymentPanel() {
 					</PanelRow>
 					<PanelRow label="state store missing">
 						Run <InlineCode>bun run alchemy state bootstrap --backend cloudflare</InlineCode> once
-						in the renamed fork.
+						per Cloudflare account.
 					</PanelRow>
 					<PanelRow label="domain rejected">
 						Set a real <InlineCode>PROD_DOMAIN</InlineCode> or set{' '}

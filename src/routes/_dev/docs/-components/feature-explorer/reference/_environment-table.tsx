@@ -12,11 +12,12 @@ const environmentGroups: Array<{
 				name: 'DATABASE_URL',
 				description: (
 					<>
-						Dev and local tooling. Postgres connection string; <InlineCode>branch-env</InlineCode>{' '}
-						writes the branch database URL to <InlineCode>.env.local</InlineCode>, and trunk uses
-						the committed URL. A deployed Worker gets its connection from the managed role:{' '}
-						<InlineCode>HYPERDRIVE</InlineCode> when enabled, otherwise a bound{' '}
-						<InlineCode>DATABASE_URL</InlineCode>.
+						Dev, local tooling, production cron scripts, and{' '}
+						<InlineCode>db:migrate:prod</InlineCode>. Postgres connection string;{' '}
+						<InlineCode>branch-env</InlineCode> writes the branch database URL to{' '}
+						<InlineCode>.env.local</InlineCode>, and trunk uses the committed URL. A deployed Worker
+						gets its connection from the managed role: <InlineCode>HYPERDRIVE</InlineCode> when
+						enabled, otherwise a bound <InlineCode>DATABASE_URL</InlineCode>.
 					</>
 				),
 			},
@@ -102,7 +103,10 @@ const environmentGroups: Array<{
 					<>
 						Required. Single random HMAC-SHA-256 key for pre-auth AuthHasher Durable Object shard
 						names. Independent of the token key rings and not a ring; rotate it with{' '}
-						<InlineCode>generate-secrets --rotate-hasher</InlineCode>.
+						<InlineCode>
+							bun run generate-secrets --rotate-hasher --out .env.production.local
+						</InlineCode>
+						.
 					</>
 				),
 			},

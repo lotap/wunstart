@@ -199,10 +199,13 @@ export function EmailPanel() {
 					<InlineCode>src/infra/email.ts</InlineCode>.
 				</Prose>
 				<Prose>
-					To add a provider, edit four places: the transport module, its registry entry, the{' '}
-					<InlineCode>senders</InlineCode> map in <InlineCode>src/email/layer.ts</InlineCode>, and{' '}
-					<InlineCode>providerEnv</InlineCode> in <InlineCode>src/infra/email.ts</InlineCode>. Then
-					select it in a slot and set its declared secret.
+					To add a provider, add the transport module and its registry entry, then wire it in{' '}
+					<InlineCode>src/email/layer.ts</InlineCode>: add its service and sender, yield the service
+					in <InlineCode>emailServiceLayer</InlineCode>, add its entry to{' '}
+					<InlineCode>senders</InlineCode>, and merge its layer in{' '}
+					<InlineCode>Layer.mergeAll</InlineCode>. Add <InlineCode>providerEnv</InlineCode> in{' '}
+					<InlineCode>src/infra/email.ts</InlineCode>, then select it in a slot and set its declared
+					secret.
 				</Prose>
 			</PanelSection>
 

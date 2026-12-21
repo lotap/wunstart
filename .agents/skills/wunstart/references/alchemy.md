@@ -23,18 +23,20 @@ declares resources. Wrangler is not in the path, and there is no
 The app names capabilities, not vendors. A database swap edits
 `src/infra/db.ts`; the stack imports `databaseProviders` and `ProdDb` and never
 names PlanetScale. An email swap edits the transport module, the registry, the
-`layer.ts` sender map, and `providerEnv` in `src/infra/email.ts`; the stack and
+`layer.ts` service/sender wiring, and `providerEnv` in `src/infra/email.ts`; the stack and
 stage matrix do not change.
 
 ## Stages and state
 
 Only `dev_*` and `prod` exist. The selector fails closed:
 
-- `dev_<VITE_COOKIE_SUFFIX>` uses `Alchemy.localState()` under `.alchemy/`;
-  no account or network. `branch-env` writes `ALCHEMY_STAGE` and the suffix.
+- `dev_<VITE_COOKIE_SUFFIX>` uses `Alchemy.localState()` under `.alchemy/`
+  and runs only under `alchemy dev` (the stack rejects the stage under
+  `deploy`/`plan`, whose providers run live); no account or network.
+  `branch-env` writes `ALCHEMY_STAGE` and the suffix.
 - `prod` uses `Cloudflare.state()`. The default store is the account-level
   `alchemy-state-store` Worker; rows are keyed by stack + stage. Bootstrap it
-  once in the renamed fork with `bun run alchemy state bootstrap --backend
+  once per Cloudflare account with `bun run alchemy state bootstrap --backend
   cloudflare` (`--backend` addresses the provider store directly). After
   bootstrap, `plan` is read-only.
 - `placeholder` is Alchemy’s synthetic provider-discovery stage: it builds
@@ -44,7 +46,8 @@ Only `dev_*` and `prod` exist. The selector fails closed:
 - `alchemy dev` refuses `prod`: the state layer dies before
   `Cloudflare.state()` because dev providers are emulated and must never write
   prod rows.
-- Any other real stage dies in the state layer and again in the stack effect. Adding
+- Any other real stage dies in the state layer. A `dev_*` stage under
+  `deploy`/`plan` dies in the stack effect before declaring resources. Adding
   staging or previews is a deliberate selector branch plus one resource
   factory; previews use a `PostgresBranch` of a staging database, never
   production.
@@ -66,12 +69,13 @@ load `.env.production`/`.env.local` and bypasses Varlock validation.
 `alchemy dev --stage "$ALCHEMY_STAGE"` through the package wrapper and the
 fixed-port forwarder. `agent-dev.sh` starts the same script with `--agent` on
 `AGENT_DEV_PORT`; `--fresh` uses `dev_<suffix>_<port>` so local state stays
-separate. The forwarder parses the printed Alchemy proxy URL, forwards
+separate. The forwarder parses the printed Alchemy proxy URL, retargets when a
+reload prints a new one, listens on both IPv4 and IPv6 loopback, forwards
 byte-for-byte to `127.0.0.1`, and owns the agent idle timer: it resets on a
-proxied non-WebSocket HTTP request and on a `src/` file change, not on HMR
-heartbeats or TCP probes. `agent-dev start` waits for the forwarder listener,
-not an HTTP probe; probing the dev server before it can serve can wedge this
-release.
+proxied non-WebSocket HTTP request (including keep-alive requests) and on a
+`src/` file change, not on HMR heartbeats or TCP probes. `agent-dev start`
+waits for the forwarder listener, not an HTTP probe; probing the dev server
+before it can serve can wedge this release.
 
 ## Database and Hyperdrive
 
@@ -83,8 +87,7 @@ release.
 - Production is the database's `main` branch; do not branch production.
 - `migrations` reads the Drizzle v1 layout (`<timestamp>_<name>/migration.sql`
   plus `snapshot.json`), tracks applied files in `__alchemy_migrations`, and
-  adopts an existing Drizzle history. The committed history is one initial
-  folder. History is forward-only.
+  adopts an existing Drizzle history. History is forward-only.
 - Hyperdrive uses `appRole.origin` (5432) and `appRole.pooledOrigin` (6432) with
   `caching: {disabled: true}`. URL consumers use `connectionUrl` /
   `connectionUrlPooled`, already `Redacted<string>`; never stack poolers.
@@ -109,10 +112,13 @@ each selected transport's declared secrets. `EMAIL_FROM` is bound once;
 deployed stages require it and reject the template sender, while dev defaults
 to the template.
 
-Add a transport in four places: the transport module, its `transports` entry,
-its sender in `layer.ts`, and its `providerEnv` line in `src/infra/email.ts`.
-Then select it in a slot and set `EMAIL_FROM` plus its declared secret. The
-registry's `satisfies` types make a missing sender or env map a compile error.
+Add a transport in the transport module, its `transports` entry, and its
+`providerEnv` line in `src/infra/email.ts`, then wire it in `layer.ts`: add
+its service and sender, yield the service in `emailServiceLayer`, add its
+`senders` entry, and merge its layer into `Layer.mergeAll(sendEmailLayer,
+brevoLayer)`. Then select it in a slot and set `EMAIL_FROM` plus its declared
+secret. The registry's `satisfies` types make a missing sender or env map a
+compile error.
 
 ## Secrets
 

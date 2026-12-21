@@ -113,8 +113,10 @@ export function RuntimePanel() {
 					Pre-auth hasher shard names use a separate single{' '}
 					<InlineCode>HASHER_SHARD_SECRET</InlineCode> HMAC key, not a token ring; it is required in
 					development and production and must not reuse a token secret. Rotating it with{' '}
-					<InlineCode>generate-secrets --rotate-hasher</InlineCode> remaps pre-auth shards, which is
-					harmless because AuthHasher has no durable state.
+					<InlineCode>
+						bun run generate-secrets --rotate-hasher --out .env.production.local
+					</InlineCode>{' '}
+					remaps pre-auth shards, which is harmless because AuthHasher has no durable state.
 				</Prose>
 			</PanelSection>
 

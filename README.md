@@ -371,6 +371,7 @@ crates/
 public/
 ├── email/                     # Served email wordmark asset
 ├── fonts/                     # Committed webfonts
+├── _headers                   # Static-asset security headers
 ├── favicon.svg                # Site icon
 ├── llms.txt                   # Stable public agent-facing summary
 └── theme-init.js              # Pre-paint theme initializer
@@ -399,6 +400,7 @@ src/
 │   ├── layer.ts               # Dev/prod email layer wiring
 │   └── service.ts             # EmailService Effect service
 ├── hooks/                     # Shared client hooks (forms, localStorage query)
+├── infra/                     # Alchemy deployment: Website, DB, Hyperdrive, email bindings, secrets
 ├── integrations/
 │   └── tanstack-query/        # Query client setup + devtools
 ├── isomorphic/                # Shared validation schemas (server + client)
@@ -429,8 +431,10 @@ tools/
     ├── app-identity/          # Project identity phase (stateless, dependency-free)
     ├── branch-env/            # Branch environment phase
     └── install-deps/          # Checkout dependency phase
+.env.schema                    # Varlock deploy-time env contract
 AGENTS.md                      # agent instructions, read first
 CONTEXT.md                     # product glossary for agents
+alchemy.run.ts                 # Alchemy stack entry point
 compose.yaml                   # Postgres 16 + Mailpit for local dev
 drizzle.config.ts              # drizzle-kit config (db:* scripts use the default path)
 package.json                   # scripts (run everything through these) + managed identity fields
