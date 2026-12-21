@@ -9,7 +9,7 @@
 
 import {spawn} from 'node:child_process'
 import {watch} from 'node:fs'
-import {createServer, connect} from 'node:net'
+import {connect, createServer, type Socket} from 'node:net'
 import {join} from 'node:path'
 import process from 'node:process'
 
@@ -114,7 +114,7 @@ const child = spawn(
 	},
 )
 
-let proxy: ReturnType<typeof createServer> | undefined
+let proxyServers: Array<ReturnType<typeof createServer>> = []
 let targetPort: number | undefined
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 let watcher: ReturnType<typeof watch> | undefined
@@ -126,7 +126,12 @@ function shutdown(code = 0): void {
 
 	if (idleTimer !== undefined) clearTimeout(idleTimer)
 	watcher?.close()
-	proxy?.close()
+
+	for (const server of proxyServers) {
+		if (server.listening) server.close()
+	}
+
+	proxyServers = []
 
 	const pid = child.pid
 
@@ -173,43 +178,90 @@ function resetIdle(): void {
 	idleTimer.unref()
 }
 
-function startProxy(port: number): void {
-	targetPort = port
+function handleClient(client: Socket): void {
+	if (targetPort === undefined) {
+		client.destroy()
 
-	const server = createServer((client) => {
-		if (targetPort === undefined) {
-			client.destroy()
+		return
+	}
+
+	const upstream = connect({host: '127.0.0.1', port: targetPort})
+
+	upstream.on('error', () => client.destroy())
+	client.on('error', () => upstream.destroy())
+
+	// Inspect each connection's opening request headers once: WebSocket
+	// upgrades (HMR) and non-HTTP probes never reset the idle timer, while
+	// every data chunk after a normal HTTP request does, including later
+	// keep-alive requests on the same connection.
+	let checkedRequest = false
+	let httpClient = false
+	let websocket = false
+	let header = ''
+
+	client.on('data', (chunk: Buffer) => {
+		if (websocket) return
+
+		if (!checkedRequest) {
+			header += chunk.toString('latin1')
+			const end = header.indexOf('\r\n\r\n')
+
+			if (end === -1) {
+				if (header.length <= 16 * 1024) return
+
+				header = ''
+				checkedRequest = true
+
+				return
+			}
+
+			const head = header.slice(0, end)
+			header = ''
+			checkedRequest = true
+
+			if (/\r\nupgrade:\s*websocket\b/iu.test(head)) {
+				websocket = true
+
+				return
+			}
+
+			httpClient = /^[A-Z]+ \S+ HTTP\/1\.[01](?:\r\n|$)/u.test(head)
+
+			if (!httpClient) return
+		}
+
+		// Skip non-HTTP probes, whose connections would otherwise reset the timer
+		// after the first chunk.
+		if (httpClient) resetIdle()
+	})
+
+	client.pipe(upstream)
+	upstream.pipe(client)
+}
+
+function bindProxy(host: string, required: boolean): void {
+	const server = createServer(handleClient)
+
+	server.on('error', (error: NodeJS.ErrnoException) => {
+		const code = error.code
+		const label = host.includes(':') ? `[${host}]` : host
+
+		if (!required && code !== 'EADDRINUSE') {
+			console.error(
+				`WARN could not listen on ${label}:${options.port} (${error.message}); continuing on 127.0.0.1`,
+			)
 
 			return
 		}
 
-		const upstream = connect({host: '127.0.0.1', port: targetPort})
-
-		upstream.on('error', () => client.destroy())
-		client.on('error', () => upstream.destroy())
-
-		client.once('data', (chunk: Buffer) => {
-			// HMR heartbeats and TCP probes must not keep an agent server alive.
-			const text = chunk.toString('latin1')
-
-			if (text.includes('HTTP/1.') && !/upgrade:\s*websocket/i.test(text)) {
-				resetIdle()
-			}
-		})
-
-		client.pipe(upstream)
-		upstream.pipe(client)
-	})
-
-	server.on('error', (error) => {
-		console.error(`FAIL could not listen on :${options.port}: ${error.message}`)
+		console.error(`FAIL could not listen on ${label}:${options.port}: ${error.message}`)
 		shutdown(1)
 	})
 
-	// Loopback only: the forwarder is the public dev entry point and must not be
-	// reachable from the LAN. Its upstream target is 127.0.0.1 too.
-	server.listen(options.port, '127.0.0.1', () => {
-		proxy = server
+	proxyServers.push(server)
+	server.listen(options.port, host, () => {
+		if (!required) return
+
 		resetIdle()
 
 		if (options.role === 'agent') {
@@ -227,8 +279,6 @@ let healthTimer: ReturnType<typeof setTimeout> | undefined
 let proxyTimer: ReturnType<typeof setTimeout> | undefined
 
 function beginForwarding(url: string): void {
-	if (targetPort !== undefined) return
-
 	try {
 		const target = new URL(url)
 		const port = Number(target.port)
@@ -239,10 +289,24 @@ function beginForwarding(url: string): void {
 
 		if (proxyTimer !== undefined) clearTimeout(proxyTimer)
 
-		targetPort = port
-		console.error(`dev server ready at ${url}; forwarding :${options.port} -> 127.0.0.1:${port}`)
+		if (targetPort === port) return
 
-		startProxy(port)
+		const first = targetPort === undefined
+		targetPort = port
+
+		console.error(
+			first
+				? `dev server ready at ${url}; forwarding :${options.port} -> 127.0.0.1:${port}`
+				: `dev server moved to ${url}; retargeting :${options.port} -> 127.0.0.1:${port}`,
+		)
+
+		if (!first) return
+
+		// Loopback only: the forwarder is the public dev entry point and must not be
+		// reachable from the LAN. Bind both loopback families because printed URLs
+		// use localhost, which may resolve to ::1 first.
+		bindProxy('127.0.0.1', true)
+		bindProxy('::1', false)
 	} catch {
 		// Not a URL we can forward; keep reading.
 	}
@@ -250,8 +314,6 @@ function beginForwarding(url: string): void {
 
 function onLine(line: string): void {
 	process.stdout.write(`${line}\n`)
-
-	if (targetPort !== undefined) return
 
 	const text = stripAnsi(line)
 	const ready = readyPattern.exec(text)?.[1]
