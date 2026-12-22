@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {claimAndCaptureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {DB} from '#/db/index.ts'
 import {archiveByUser} from '#/db/models/sessions/cascades.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
@@ -137,12 +138,19 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 				 * and the locked User supplies the email sweep after any concurrent
 				 * address change has serialized.
 				 */
-				const [lockedUser] = yield* usersQueries.selectIdentityForUpdate({id: userId}, tx)
+				const {claimed: lockedUser, evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
+					tx,
+					Effect.gen(function* () {
+						const [user] = yield* usersQueries.selectIdentityForUpdate({id: userId}, tx)
 
-				yield* sessionsQueries.lockForUpdate({id: session.id}, tx)
+						yield* sessionsQueries.lockForUpdate({id: session.id}, tx)
+
+						return user
+					}),
+				)
 
 				const [lockedSession] = yield* sessionsQueries.selectFromUnexpiredUnrevoked(
-					{id: session.id},
+					{id: session.id, evaluatedAt},
 					tx,
 				)
 

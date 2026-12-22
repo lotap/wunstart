@@ -1,5 +1,6 @@
 import {DateTime, Effect} from 'effect'
 
+import {claimAndCaptureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import type {Tx} from '#/db/helpers/types.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
@@ -42,7 +43,10 @@ export const createSession = Effect.fn('createSession')(function* (
 	} & NonceWithHash,
 	tx: Tx,
 ) {
-	yield* assertAuthGeneration({userId, expectedAuthGeneration, tx})
+	const {evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
+		tx,
+		assertAuthGeneration({userId, expectedAuthGeneration, tx}),
+	)
 
 	const [session] = yield* sessionsQueries.insert(
 		{
@@ -53,6 +57,7 @@ export const createSession = Effect.fn('createSession')(function* (
 			cities: city ? [city] : [],
 			regions: region ? [region] : [],
 			nonceHash,
+			evaluatedAt,
 		},
 		tx,
 	)

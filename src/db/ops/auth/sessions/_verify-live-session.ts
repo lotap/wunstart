@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {claimAndCaptureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import type {Tx} from '#/db/helpers/types.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import {REFRESH_FAILURE_CAUSES} from '#/db/ops/auth/tokens/refresh-token-policies.ts'
@@ -102,9 +103,15 @@ export const assertLiveSessionForUpdate = Effect.fn('assertLiveSessionForUpdate'
 	tx: Tx
 }) {
 	/** Lock first, then read liveness from one statement snapshot after no further lock wait. */
-	yield* sessionsQueries.lockForUpdate({id: sessionId}, tx)
+	const {evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
+		tx,
+		sessionsQueries.lockForUpdate({id: sessionId}, tx),
+	)
 
-	const [session] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: sessionId}, tx)
+	const [session] = yield* sessionsQueries.selectFromUnexpiredUnrevoked(
+		{id: sessionId, evaluatedAt},
+		tx,
+	)
 
 	if (!session)
 		return yield* deadSessionFailure({

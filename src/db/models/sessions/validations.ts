@@ -8,6 +8,7 @@ import {
 	Country,
 	Countries,
 	DateFromDateTimeUtc,
+	DateValue,
 	IpAddress,
 	IpAddresses,
 	Regions,
@@ -43,12 +44,15 @@ export const Insert = insertPrimitive.mapFields(Struct.pick(['nonceHash', 'userI
 		country: Country,
 		cities: Cities,
 		regions: Regions,
+		evaluatedAt: DateValue,
 	}),
 )
 
 /// SELECT ///
 
 export const Select = selectPrimitive.mapFields(Struct.pick(['id']))
+
+export const SelectWithEvaluatedAt = Select.mapFields(Struct.assign({evaluatedAt: DateValue}))
 
 export const ByUser = selectPrimitive.mapFields(Struct.pick(['userId']))
 
@@ -70,5 +74,6 @@ export const Rotate = selectPrimitive
 			country: Country,
 			newCities: Cities,
 			newRegions: Regions,
+			evaluatedAt: DateValue,
 		}),
 	)

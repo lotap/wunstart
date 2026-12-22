@@ -1,5 +1,7 @@
 import {Effect} from 'effect'
 
+import {captureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
+import {DB} from '#/db/index.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import type {activeTable} from '#/db/models/sessions/schemas.ts'
 import {
@@ -81,7 +83,13 @@ export const decodeRefreshSession = Effect.fn('decodeRefreshSession')(function* 
 		} as const
 
 	const {generation, nonce, sessionId} = decoded.payload
-	const [session] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: sessionId})
+	const db = yield* DB
+	const evaluatedAt = yield* captureEvaluatedAt(db)
+
+	const [session] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({
+		id: sessionId,
+		evaluatedAt,
+	})
 
 	if (!session) return {status: 'missing', sessionId} as const
 

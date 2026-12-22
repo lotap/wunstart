@@ -1,5 +1,10 @@
 import {DateTime, Effect, Option, Schema} from 'effect'
 
+import {
+	captureEvaluatedAt,
+	claimAndCaptureEvaluatedAt,
+	isLiveAt,
+} from '#/db/helpers/evaluated-at-fns.ts'
 import {DB} from '#/db/index.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
@@ -47,7 +52,13 @@ type SessionRow = Effect.Success<
 /** Loads a session that is unexpired, unrevoked, and inside its absolute cap; fails with SESSION_NOT_FOUND if it's missing */
 const getSessionRow = Effect.fn('getSessionRow')(function* (sessionId: string) {
 	/** Find the session by id */
-	const [rowData] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: sessionId})
+	const db = yield* DB
+	const evaluatedAt = yield* captureEvaluatedAt(db)
+
+	const [rowData] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({
+		id: sessionId,
+		evaluatedAt,
+	})
 
 	/**
 	 * The token verified before rotation began, so the caller held a genuine
@@ -129,8 +140,15 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 				 * absolute cap, and PostgreSQL may have evaluated the filtering
 				 * statement before the wait.
 				 */
-				yield* sessionsQueries.lockForUpdate({id: rowData.id}, tx)
-				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: rowData.id}, tx)
+				const {evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
+					tx,
+					sessionsQueries.lockForUpdate({id: rowData.id}, tx),
+				)
+
+				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevoked(
+					{id: rowData.id, evaluatedAt},
+					tx,
+				)
 
 				/** A missing, dead, or advanced row reloads and reclassifies. */
 				if (
@@ -153,6 +171,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 						country,
 						newCities: city ? [city] : [],
 						newRegions: region ? [region] : [],
+						evaluatedAt,
 					},
 					tx,
 				)
@@ -416,8 +435,12 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 				 * signs: lock by id first, then read liveness and grace expiry
 				 * from one statement snapshot after the wait.
 				 */
-				yield* sessionsQueries.lockForUpdate({id}, tx)
-				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id}, tx)
+				const {evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
+					tx,
+					sessionsQueries.lockForUpdate({id}, tx),
+				)
+
+				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id, evaluatedAt}, tx)
 
 				if (!locked)
 					return yield* authTokenFailure({
@@ -456,7 +479,7 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 				 * An authentic gen-1 token after the grace window is reuse: revoke the
 				 * family under the same row lock and classify it after commit.
 				 */
-				if (!locked.isGraceActive) {
+				if (!isLiveAt(lockedGraceExpiresAt, evaluatedAt)) {
 					const [revoked] = yield* sessionsQueries.revoke({id}, tx)
 
 					if (!revoked) return {status: 'stale'} as const
