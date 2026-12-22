@@ -25,6 +25,9 @@ export const burnPasscode = Effect.fn('emailVerifyBurnPasscode')(function* ({
 	email: string
 	tx: Tx
 } & ({anonId: string} | {userId: string} | {anonId: string; userId: string})) {
+	/** Lock the row before the guarded burn delete so its expiry check runs after any wait. */
+	yield* emailVerificationsQueries.lockForUpdate({id}, tx)
+
 	const [row] = yield* emailVerificationsQueries.deleteFromUnexpiredWithPasscodeAndEntityId(
 		{id, passcodeHash, ...identityIds},
 		tx,

@@ -62,6 +62,23 @@ export const select = createPreparedQuery({
 			.prepare(`${labelPrefix}_select`),
 })
 
+/**
+ * Locks one verification row by id before a guarded expiry check/increment or
+ * burn delete. The lock read has no clock predicate, so the following guarded
+ * write evaluates its expiry after any wait this lock incurred.
+ */
+export const lockForUpdate = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({id})
+			.from(activeTable)
+			.where(eq(id, sql.placeholder('id')))
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_lock_for_update`),
+})
+
 export const selectByAnon = createPreparedQuery({
 	vSchema: V.ByAnon,
 	stmtFn: (qx) =>

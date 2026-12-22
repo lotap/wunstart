@@ -130,16 +130,29 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	}
 
 	/**
-	 * Reserve the attempt before hashing. The update is the concurrency gate:
-	 * Postgres evaluates its guards against the current row, so concurrent
-	 * guesses each consume a slot instead of sharing one read. There is no max:
-	 * the anchor stays recoverable through the window.
+	 * Reserve the attempt before hashing. Lock the verified anchor generation
+	 * first, then run the guarded increment: a recovery/resend lock holder can
+	 * wait or roll back past code expiry, so the guard must run after the lock.
+	 * There is no max: the anchor stays recoverable through the window.
 	 */
-	const [reservation] = yield* recoveriesQueries
-		.incrementAttempts({
-			id: anchor.id,
-			codeHash: anchor.codeHash,
-		})
+	const db = yield* DB
+
+	const [reservation] = yield* db
+		.transaction((tx) =>
+			Effect.gen(function* () {
+				const [lockedAnchor] = yield* recoveriesQueries.selectWithCodeForUpdate(
+					{id: anchor.id, codeHash: anchor.codeHash},
+					tx,
+				)
+
+				if (!lockedAnchor) return []
+
+				return yield* recoveriesQueries.incrementAttempts(
+					{id: lockedAnchor.id, codeHash: lockedAnchor.codeHash},
+					tx,
+				)
+			}),
+		)
 		.pipe(retryRollbackSafeDb)
 
 	if (!reservation) {
@@ -161,8 +174,6 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 			meta: {anchorId: anchor.id, userId: anchor.userId},
 		})
 	}
-
-	const db = yield* DB
 
 	const result = yield* retryTransientOrArchiveRace(
 		db.transaction((tx) =>

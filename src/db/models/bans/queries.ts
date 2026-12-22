@@ -155,6 +155,24 @@ export const insertOrMergeMany = createQueryFn({
 
 /// SELECT ///
 
+/// SELECT ///
+
+/**
+ * Locks the listed bans for update before their guarded extension. This lock
+ * read has no execution-clock predicate; the subsequent update then evaluates
+ * its active filter after any wait this lock incurred.
+ */
+export const lockManyForUpdate = createPreparedQuery({
+	vSchema: V.LockMany,
+	stmtFn: (qx) =>
+		qx
+			.select({id})
+			.from(activeTable)
+			.where(sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[])`)
+			.for('update')
+			.prepare(`${labelPrefix}_lock_many_for_update`),
+})
+
 /** Selects one active ban by id for the archive cascade. */
 export const select = createPreparedQuery({
 	vSchema: V.Select,

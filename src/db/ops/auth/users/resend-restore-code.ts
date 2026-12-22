@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {DB} from '#/db/index.ts'
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
 import type {RestoreGrantKind} from '#/db/models/user-restore-grants/schemas.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
@@ -60,13 +61,31 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 	} | null = null
 
 	if (grant) {
-		const [rotated] = yield* restoreGrantsQueries
-			.rotateCode({
-				id: grant.id,
-				codeHash: grant.codeHash,
-				nextCodeHash: nextRestoreCode.codeHash,
-			})
-			.pipe(retryRollbackSafeDb)
+		const db = yield* DB
+
+		/**
+		 * Lock the grant row before the guarded rotation. A restore transaction
+		 * holds this lock through later waits and can roll back past expiry; the
+		 * lock wait therefore happens before the window/floor/restored checks.
+		 */
+		const [rotated] = yield* retryRollbackSafeDb(
+			db.transaction((tx) =>
+				Effect.gen(function* () {
+					const [locked] = yield* restoreGrantsQueries.lockForUpdate({id: grant.id}, tx)
+
+					if (!locked) return []
+
+					return yield* restoreGrantsQueries.rotateCode(
+						{
+							id: grant.id,
+							codeHash: grant.codeHash,
+							nextCodeHash: nextRestoreCode.codeHash,
+						},
+						tx,
+					)
+				}),
+			),
+		)
 
 		/** A refused floor, an expired or closed grant, or a concurrent resend sends nothing */
 		if (rotated)

@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {DB} from '#/db/index.ts'
 import * as emailVerificationsQueries from '#/db/models/email-verifications/queries.ts'
 import {retryRollbackSafeDb, retryTransientDb} from '#/db/ops/_retry.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
@@ -82,20 +83,33 @@ export const verify = Effect.fn('emailVerify')(function* (
 	}
 
 	/**
-	 * Reserve the attempt before hashing. The update is the concurrency gate: Postgres
-	 * evaluates its `attempts < maxAttempts` guard against the current row, so concurrent
-	 * guesses each consume a slot instead of all reading the same count and reaching the
-	 * hash. The remaining guards restrict it to the same, still-unexpired code generation
-	 * and entity, so a concurrent new-code rotation or burn cannot be overwritten. A crash
-	 * between this statement and the hash consumes the reserved attempt (fail-closed)
+	 * Reserve the attempt before hashing. Lock the row first with a
+	 * predicate-free read, then run the guarded increment so its expiry,
+	 * generation, entity, and attempt checks evaluate after any lock wait.
+	 * Concurrent guesses serialize on the row instead of all reading the same
+	 * count and reaching the hash. A crash between this statement and the hash
+	 * consumes the reserved attempt (fail-closed).
 	 */
-	const [incrementedRow] = yield* emailVerificationsQueries
-		.incrementAttempts({
-			...input,
-			id,
-			passcodeHash,
-			maxAttempts: PASSCODE_MAX_ATTEMPTS_PER_CODE,
-		})
+	const db = yield* DB
+
+	const [incrementedRow] = yield* db
+		.transaction((tx) =>
+			Effect.gen(function* () {
+				const [locked] = yield* emailVerificationsQueries.lockForUpdate({id}, tx)
+
+				if (!locked) return []
+
+				return yield* emailVerificationsQueries.incrementAttempts(
+					{
+						...input,
+						id,
+						passcodeHash,
+						maxAttempts: PASSCODE_MAX_ATTEMPTS_PER_CODE,
+					},
+					tx,
+				)
+			}),
+		)
 		.pipe(retryRollbackSafeDb)
 
 	if (!incrementedRow)

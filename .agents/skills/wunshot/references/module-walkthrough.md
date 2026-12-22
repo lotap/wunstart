@@ -130,5 +130,5 @@ Alphabetical `---` dir; a read-only join may hold queries + validations only, wh
 - Secrets in env or consumer layers only, never columns.
 - Provider IDs as plain `text()` + unique index; provider enums as free-form text.
 - Webhooks as system ops (`SYSTEM_` label), idempotent by unique external ID + CAS.
-- Dates via DB `now()` (`defaultNow()` / `$onUpdate`), never provider clock math (ingesting the provider's absolute timestamps, e.g. `currentPeriodEnd`, is fine; don't compute durations from the app clock). Keep audit timestamps and retention/window cutoffs on transaction-start `now()`; use execution-time `clock_timestamp()` for security deadlines, allowances, and lock-wait-sensitive guards/writes, locking the row before a post-lock expiry check.
+- Dates via DB `now()` (`defaultNow()` / `$onUpdate`), never provider clock math (ingesting the provider's absolute timestamps, e.g. `currentPeriodEnd`, is fine; don't compute durations from the app clock). Keep audit timestamps and retention/window cutoffs on transaction-start `now()`; use execution-time `clock_timestamp()` for security deadlines, allowances, and lock-wait-sensitive guards/writes, locking the row first before a post-lock expiry check or guarded write.
 - No `relations()`; no enums for sets the provider can extend.

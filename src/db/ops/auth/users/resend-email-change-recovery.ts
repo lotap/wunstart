@@ -96,22 +96,38 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 					yield* recoveriesQueries.lockAnchorEmail({anchorEmail: anchor.anchorEmail}, tx)
 
 					/**
+					 * Lock the verified generation before rechecking live flags and
+					 * rotating. A recovery transaction can hold this row lock through
+					 * later waits and then roll back past expiry; acquiring the lock
+					 * first keeps the guarded rotation from using a stale predicate.
+					 */
+					const [lockedAnchor] = yield* recoveriesQueries.selectWithCodeForUpdate(
+						{id: anchor.id, codeHash: anchor.codeHash},
+						tx,
+					)
+
+					if (!lockedAnchor) return []
+
+					/**
 					 * Recheck the whole address under the lock with execution-clock flags:
 					 * another active anchor can appear after the entry read, and an anchor
 					 * whose window closed while waiting is no longer active.
 					 */
 					const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
-						{anchorEmail: anchor.anchorEmail},
+						{anchorEmail: lockedAnchor.anchorEmail},
 						tx,
 					)).filter((candidate) => candidate.isWindowActive)
 
-					if (activeAnchorsForAddress.length !== 1 || activeAnchorsForAddress[0]?.id !== anchor.id)
+					if (
+						activeAnchorsForAddress.length !== 1 ||
+						activeAnchorsForAddress[0]?.id !== lockedAnchor.id
+					)
 						return []
 
 					return yield* recoveriesQueries.rotateCode(
 						{
-							id: anchor.id,
-							codeHash: anchor.codeHash,
+							id: lockedAnchor.id,
+							codeHash: lockedAnchor.codeHash,
 							nextCodeHash: codeHash,
 						},
 						tx,

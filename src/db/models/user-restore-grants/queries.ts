@@ -57,7 +57,9 @@ export const insert = createQueryFn({
 
 /// SELECT ///
 
-/** Resolves the public grant id, including the code hash and execution-clock active flags. */
+/**
+ * Resolves the public grant id, including the code hash and execution-clock active flags.
+ */
 export const select = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
@@ -67,6 +69,22 @@ export const select = createPreparedQuery({
 			.where(eq(grantId, sql.placeholder('id')))
 			.limit(1)
 			.prepare(`${labelPrefix}_select`),
+})
+
+/**
+ * Locks one grant row without active flags before a guarded rotate/restore
+ * close. The caller reads flags or runs the guarded mutation after any wait.
+ */
+export const lockForUpdate = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({id: grantId})
+			.from(activeTable)
+			.where(eq(grantId, sql.placeholder('id')))
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_lock_for_update`),
 })
 
 /**

@@ -283,10 +283,9 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			const extendedIds = new Set<string>()
 
 			if (extendableBans.length) {
-				const extended = yield* bansQueries.extendMany(
-					{ids: extendableBans.map((ban) => ban.id), activityId, weightDelta},
-					tx,
-				)
+				const ids = extendableBans.map((ban) => ban.id)
+				yield* bansQueries.lockManyForUpdate({ids}, tx)
+				const extended = yield* bansQueries.extendMany({ids, activityId, weightDelta}, tx)
 
 				for (const ban of extended) extendedIds.add(ban.id)
 			}
