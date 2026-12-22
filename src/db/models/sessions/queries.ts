@@ -69,6 +69,11 @@ export const insert = createPreparedQuery({
 
 /// SELECT ///
 
+/**
+ * Archive select by id. Locks the selected session row so a concurrent rotation
+ * either commits before the select or waits and loses its CAS after the row is
+ * archived and deleted, so the archive copy matches the deleted row.
+ */
 export const select = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
@@ -77,9 +82,16 @@ export const select = createPreparedQuery({
 			.from(activeTable)
 			.where(eq(id, sql.placeholder('id')))
 			.limit(1)
+			.for('update')
 			.prepare(`${labelPrefix}_select`),
 })
 
+/**
+ * Archive select for one User’s sessions. Locks the selected rows so a
+ * concurrent rotation either commits before the select or waits and loses its
+ * CAS after the rows are archived and deleted, so the archive copies match the
+ * deleted rows.
+ */
 export const selectByUser = createPreparedQuery({
 	vSchema: V.ByUser,
 	stmtFn: (qx) =>
@@ -87,6 +99,7 @@ export const selectByUser = createPreparedQuery({
 			.select()
 			.from(activeTable)
 			.where(eq(userId, sql.placeholder('userId')))
+			.for('update')
 			.prepare(`${labelPrefix}_select_by_user`),
 })
 
