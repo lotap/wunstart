@@ -25,11 +25,11 @@ type EmailChangeAnchorResult =
  * There is no request-path lazy cleanup: an expired anchor stays until the next
  * forward change, removal, or the daily retention sweep archives it.
  *
- * Taking the address advisory lock can wait, so the active/expired decision
- * comes from a post-lock re-read with execution-clock flags. If the anchor
- * expired during the wait, the change archives it and arms a new anchor for
- * the previous address, taking that address’s lock too when it differs from
- * the initially locked one.
+ * Taking the address advisory lock or the anchor row lock can wait, so the
+ * active/expired decision comes from a fresh post-lock re-read with
+ * execution-clock flags after both locks. If the anchor expired during either
+ * wait, the change archives it and arms a new anchor for the previous address,
+ * taking that address’s lock too when it differs from the initially locked one.
  *
  * The caller holds the User row lock (the auth-generation assertion), so a
  * concurrent forward change, revert, or removal for this User cannot archive
@@ -65,12 +65,14 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 	yield* recoveriesQueries.lockAnchorEmail({anchorEmail: initialAffectedAnchorEmail}, tx)
 
 	/**
-	 * Taking the address lock can wait, so the pre-lock window flag may have
-	 * crossed its deadline. Re-read with execution-clock flags after the wait
-	 * and take the newly affected address’s lock too when it changed; an anchor
-	 * that expired while waiting is archived as expired and the change arms a
+	 * Taking the address advisory lock and the anchor row lock can wait, so
+	 * lock the active anchor row first, then choose clear/keep/create from a
+	 * fresh post-lock read with execution-clock flags. An anchor that expired
+	 * while either wait was held is archived as expired and the change arms a
 	 * new anchor for `previousEmail`.
 	 */
+	yield* recoveriesQueries.selectByUserForUpdate({userId}, tx)
+
 	const [freshExisting] = yield* recoveriesQueries.selectByUser({userId}, tx)
 
 	const affectedAnchorEmail = freshExisting?.isWindowActive

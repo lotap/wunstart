@@ -80,9 +80,8 @@ export const selectByUser = createPreparedQuery({
 })
 
 /**
- * Locks the User’s active anchor row for its archive cascade so a concurrent
- * resend rotation or recovery attempt reservation cannot change the row
- * between the select and delete.
+ * Locks the User’s active anchor row for archive or change decisions; the
+ * caller runs any fresh execution-clock flag read after this lock returns.
  */
 export const selectByUserForUpdate = createPreparedQuery({
 	vSchema: V.ByUser,
