@@ -1,13 +1,12 @@
-import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
-import {Effect, Schedule, Schema} from 'effect'
+import {Effect} from 'effect'
 
-import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
 import * as recoveriesCascades from '#/db/models/email-change-recoveries/cascades.ts'
 import {RECOVERY_ANCHOR_RETENTION_WINDOW} from '#/db/models/email-change-recoveries/consts.ts'
 import * as recoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import {createSystemOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {extractPgCode, isRollbackSafePgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
+
+import {runArchiveRetentionBatches} from './_archive-retention.ts'
 
 /**
  * Rows handled per transaction/statement. Bounds each batch so a daily run
@@ -21,50 +20,21 @@ const _scrubExpiredRecoveryAnchors = Effect.fn('scrubExpiredRecoveryAnchors')(fu
 }: {
 	retentionWindow?: string
 }) {
-	let archivedCount = 0
-	let activeRemaining = true
-
-	while (activeRemaining) {
-		const archivedRows = yield* recoveriesCascades
-			.archiveManyExpiredByCutoff({
+	const archivedCount = yield* runArchiveRetentionBatches({
+		batchSize: RETENTION_BATCH_SIZE,
+		archiveBatch: (limit) =>
+			recoveriesCascades.archiveManyExpiredByCutoff({
 				cutoff: retentionWindow,
-				limit: RETENTION_BATCH_SIZE,
-			})
-			.pipe(
-				/**
-				 * Retry a raced batch in a fresh transaction: ArchiveCountMismatch is a
-				 * concurrent archive, 23503 a parent removed mid-batch, and
-				 * rollback-guaranteed Postgres errors are retryable. A persistently
-				 * raced batch stops this run; the next daily run resumes from the
-				 * backlog.
-				 */
-				Effect.retry({
-					times: 2,
-					schedule: Schedule.exponential('100 millis', 2).pipe(Schedule.jittered),
-					while: (error) =>
-						Schema.is(ArchiveCountMismatchError)(error) ||
-						isRollbackSafePgError(error) ||
-						(Schema.is(EffectDrizzleQueryError)(error) && extractPgCode(error) === '23503'),
-				}),
-				Effect.catchTags({
-					// No expired rows remain (normal end when the batch was short); stop
-					// this run after a raced batch exhausted its retries.
-					ArchiveNotFoundError: () => Effect.succeed([]),
-					ArchiveCountMismatchError: () => Effect.succeed([]),
-					EffectDrizzleQueryError: (error) =>
-						extractPgCode(error) === '23503' ? Effect.succeed([]) : Effect.fail(error),
-				}),
-			)
-
-		archivedCount += archivedRows.length
-		/** A short batch means nothing past the cutoff remains active */
-		activeRemaining = archivedRows.length === RETENTION_BATCH_SIZE
-	}
+				limit,
+			}),
+	})
 
 	let scrubbedCount = 0
 	let archivedRemaining = true
 
 	while (archivedRemaining) {
+		// Scrubbing updates archive rows in place; there is no archive transaction
+		// or archive race, so only transient Postgres errors retry.
 		const scrubbedRows = yield* recoveriesQueries
 			.scrubArchivedByCutoff({cutoff: retentionWindow, limit: RETENTION_BATCH_SIZE})
 			.pipe(retryTransientDb)

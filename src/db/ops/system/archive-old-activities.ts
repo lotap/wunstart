@@ -3,7 +3,8 @@ import {Effect} from 'effect'
 import {archiveManyOldByCutoff} from '#/db/models/activities/cascades.ts'
 import {ACTIVITIES_RETENTION_WINDOW} from '#/db/models/activities/consts.ts'
 import {createSystemOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {retryTransientDb} from '#/db/ops/_retry.ts'
+
+import {runArchiveRetentionBatches} from './_archive-retention.ts'
 
 /**
  * Rows archived per transaction. Bounds the select, archive insert, ban cascade
@@ -17,29 +18,10 @@ const _archiveOldActivities = Effect.fn('archiveOldActivities')(function* ({
 }: {
 	retentionWindow?: string
 }) {
-	let archivedCount = 0
-	let remaining = true
-
-	while (remaining) {
-		const archivedRows = yield* archiveManyOldByCutoff({
-			cutoff: retentionWindow,
-			limit: ARCHIVE_BATCH_SIZE,
-		}).pipe(
-			Effect.catchTags({
-				// No rows, or a count mismatch (a concurrent activity write raced the
-				// batch, which rolled back). Stop this run; the next cron picks up
-				// whatever remains. Continuing after a mismatch could loop on a batch
-				// that keeps racing.
-				ArchiveNotFoundError: () => Effect.succeed([]),
-				ArchiveCountMismatchError: () => Effect.succeed([]),
-			}),
-			retryTransientDb,
-		)
-
-		archivedCount += archivedRows.length
-		/** A short batch means everything past the cutoff has been archived */
-		remaining = archivedRows.length === ARCHIVE_BATCH_SIZE
-	}
+	const archivedCount = yield* runArchiveRetentionBatches({
+		batchSize: ARCHIVE_BATCH_SIZE,
+		archiveBatch: (limit) => archiveManyOldByCutoff({cutoff: retentionWindow, limit}),
+	})
 
 	return {archivedCount}
 })

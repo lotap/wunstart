@@ -3,8 +3,8 @@ import {Effect} from 'effect'
 import * as emailVerificationsCascades from '#/db/models/email-verifications/cascades.ts'
 import {EMAIL_VERIFICATION_RETENTION_WINDOW} from '#/db/models/email-verifications/consts.ts'
 import {createSystemOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {extractPgCode} from '#/db/ops/_extract-pg-error.ts'
-import {retryTransientDb} from '#/db/ops/_retry.ts'
+
+import {runArchiveRetentionBatches} from './_archive-retention.ts'
 
 /**
  * Rows archived per transaction. Bounds the transaction and `RETURNING`
@@ -18,31 +18,14 @@ const _archiveExpiredEmailVerifications = Effect.fn('archiveExpiredEmailVerifica
 }: {
 	retentionWindow?: string
 }) {
-	let archivedCount = 0
-	let remaining = true
-
-	while (remaining) {
-		const archivedRows = yield* emailVerificationsCascades
-			.archiveManyExpiredByCutoff({
+	const archivedCount = yield* runArchiveRetentionBatches({
+		batchSize: RETENTION_BATCH_SIZE,
+		archiveBatch: (limit) =>
+			emailVerificationsCascades.archiveManyExpiredByCutoff({
 				cutoff: retentionWindow,
-				limit: RETENTION_BATCH_SIZE,
-			})
-			.pipe(
-				retryTransientDb,
-				Effect.catchTags({
-					// No expired rows remain, or a concurrent archive/removal won the
-					// race; stop this run and let the next daily run pick up the rest.
-					ArchiveNotFoundError: () => Effect.succeed([]),
-					ArchiveCountMismatchError: () => Effect.succeed([]),
-					EffectDrizzleQueryError: (error) =>
-						extractPgCode(error) === '23503' ? Effect.succeed([]) : Effect.fail(error),
-				}),
-			)
-
-		archivedCount += archivedRows.length
-		/** A short batch means nothing past the cutoff remains active */
-		remaining = archivedRows.length === RETENTION_BATCH_SIZE
-	}
+				limit,
+			}),
+	})
 
 	return {archivedCount}
 })

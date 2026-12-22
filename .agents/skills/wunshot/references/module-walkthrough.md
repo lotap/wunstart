@@ -4,7 +4,7 @@
 
 ## Entity or event stream?
 
-- **Append-only analytics** (logins, API calls): `createActiveLogTable` + `createArchiveLogTable` twins, `createArchiveManyFn` for batched expiry, and a retention system op modeled on `archive-old-activities` (batched `archiveManyOldByCutoff`, `catchTags` stop-conditions, `retryTransientDb`). Sketched below.
+- **Append-only analytics** (logins, API calls): `createActiveLogTable` + `createArchiveLogTable` twins, `createArchiveManyFn` for batched expiry, and a retention system op using `runArchiveRetentionBatches` (`ops/system/_archive-retention.ts`) over `archiveManyOldByCutoff` (bounded retry in a fresh transaction, clean stop after an exhausted race). Sketched below.
 - **State with a lookup key** (feature flags, API keys): entity twins, a unique index on the key via the factories' third arg (`extraConfig: (t) => [uniqueIndex(...)]`), and a prepared select-by-key (statements are cached by `createPreparedQuery`, so the hot path never re-prepares).
 - **Externally-owned state** (subscriptions, OAuth grants): entity twins + the provider's ID as plain `text()`, synced by webhook. Worked in the subscriptions example below.
 
@@ -30,6 +30,8 @@ export const archiveTable = createArchiveLogTable(`${tableName}_archive`, {
 ```
 
 Expiry + retention per the decision-tree leaf above; if the stream FKs a core model, the core-extension step below still applies.
+
+The retention system op delegates its batch loop and error policy to `runArchiveRetentionBatches` (`ops/system/_archive-retention.ts`), supplying the batch size and a `(limit) => archiveManyOldByCutoff({cutoff, limit})` action. Each batch attempt runs in the transaction owned by the archive call, so a retry starts fresh. The helper retries up to twice on rollback-guaranteed Postgres errors, `ArchiveCountMismatchError`, and a parent-moved `23503` foreign-key violation; after retries are exhausted, a raced batch or parent-moved `23503` stops the current run cleanly, `ArchiveNotFoundError` is the normal empty end, and every other error propagates and fails the job. Keep `23503` out of `retryTransientOrArchiveRace`: it is retryable only for these retention archives. Purge jobs (`purge-auth-attempts`, `purge-restore-grants`) have no archive transaction or archive-race errors and keep their own `retryTransientDb` loop.
 
 ## Worked example: `subscriptions` (Stripe-style)
 
@@ -117,7 +119,7 @@ const _syncSubscription = Effect.fn('syncSubscription')(function* ({providerSubs
 export const syncSubscription = createSystemOpsFn({fn: _syncSubscription, label: 'SYSTEM_SYNC_SUBSCRIPTION'})
 ```
 
-(`createSystemOpsFn` defaults `ipAddress` to `SYSTEM_OPS_IP` (`'0.0.0.0'`); see `archive-old-activities` for the full system-op shape including batched loops.)
+(`createSystemOpsFn` defaults `ipAddress` to `SYSTEM_OPS_IP` (`'0.0.0.0'`); see `archive-old-activities` for the full system-op shape and `ops/system/_archive-retention.ts` for its batched retention loop.)
 
 ## Cross-domain read: `subscriptions---users/`
 
