@@ -304,7 +304,7 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'Valid access tokens are decrypted, paired with the refresh JWS by session id, and checked with no Postgres round trip.',
 			'Refresh runs only when the access cookie is missing or invalid. The current generation rotates the session nonce and both token cookies, and records a short-lived grace token on the session for retries.',
-			'A one-generation-old refresh token replays through the grace token, locking the session row by id and re-reading liveness from one execution-time snapshot under a row lock held through signing so a lock wait or concurrent sign-out/credential change cannot mint for a dead session. Older tokens revoke the session and notify the account owner.',
+			'A one-generation-old refresh token replays through the grace token, locking the session row by id, capturing one database evaluation time after that wait, and checking liveness against it under a row lock held through signing so a lock wait or concurrent sign-out/credential change cannot mint for a dead session. Older tokens revoke the session and notify the account owner.',
 			'A future-generation refresh token is rejected without revoking the session.',
 			'Refresh pre-checks only the IP network; USER scope is never enforced by auth, so a USER ban never refuses a refresh or falls through to Anon. An IP ban refusal still returns 429 with the cookies unchanged.',
 			'An invalid access token falls through to refresh rather than clearing cookies; only a definitive refresh failure, or a valid access token paired with an unusable or differently paired refresh token (both cookies present), clears both cookies and continues as an Anon.',
@@ -611,13 +611,13 @@ function RemovalRecoverySection() {
 					<InlineCode>ARCHIVED_USER</InlineCode> ban takes <InlineCode>USER</InlineCode>); restores
 					model cascades keyed by <InlineCode>usersArchiveId</InlineCode> from the users restore
 					cascade (there is no opt-in registry); records the restoring network and creates the
-					session, retires the Anon, and mints the access token; then closes every grant in the
-					group after every wait, re-checking the window and the verified target grant’s code from
-					one execution-time snapshot. After the close, a CURRENT restore re-arms the
-					removal-archived anchor only if the anchor window is still live at that final write, so an
-					expired anchor is never inserted and its notice is suppressed. The group lock serializes
-					CURRENT and ANCHOR grants. A taken address or an expiry crossed during a wait rolls the
-					whole transaction back, with an expired window returned as the expiry outcome.
+					session, retires the Anon, and mints the access token; then captures one database
+					evaluation time after the waits and closes every grant in the group only if the verified
+					target grant’s window and code are live at that evaluation time. With the same time, a
+					CURRENT restore re-arms the removal-archived anchor only if the anchor window is still
+					live, so an expired anchor is never inserted and its notice is suppressed. The group lock
+					serializes CURRENT and ANCHOR grants. A taken address or an expiry crossed during a wait
+					rolls the whole transaction back, with an expired window returned as the expiry outcome.
 				</PanelRow>
 				<PanelRow label="session">
 					Inside the same restore transaction, the reactivation creates the session and access token
@@ -892,11 +892,11 @@ export function AuthPanel() {
 					</PanelRow>
 					<PanelRow label="liveness check">
 						Session liveness is one prepared primary-key lookup per guarded action, never per render
-						or per row; locked rechecks lock the session row by id first, then re-read liveness with
-						execution-time predicates. The production Hyperdrive config must be cache-disabled:
-						writes do not invalidate cached reads, so caching cannot be left to its default.
-						Liveness queries use execution-time predicates and are uncacheable by accident; never
-						rely on that for freshness.
+						or per row; locked checks lock the session row by id first, capture a database
+						evaluation time after that wait, and evaluate liveness against it. The production
+						Hyperdrive config must be cache-disabled: writes do not invalidate cached reads, so
+						caching cannot be left to its default. Liveness queries use evaluation-time predicates
+						and are uncacheable by accident; never rely on that for freshness.
 					</PanelRow>
 					<PanelRow label="remove account">
 						Requires sudo. Archives the User; the users cascade archives sessions, user-keyed email

@@ -16,7 +16,8 @@ Queries live in `queries.ts`, built with helpers from `db/helpers/query-fns.ts`.
 ## Query idioms
 
 - `getColumns(table)` destructure to whitelist `returning` / omit secrets.
-- A derived boolean flag names its whole expression and stays single-purpose: `isWindowActive` checks the window, `isCodeActive` the code. A second state (restored, revoked) is a separate flag or check, not an `AND` folded into the first.
+- Stored timestamps remain raw on model reads; callers compare them against the captured evaluation time (`evaluatedAt`) using the shared liveness helper. Do not fold multiple states (expired, restored, revoked) into one derived flag.
+- A mutation query carrying a captured evaluation time includes `evaluatedAt: DateValue` in its validation; prepared queries bind it with `evaluatedAtParameter()` and query-fn/builder expressions with `evaluatedAtSql(evaluatedAt)`.
 - Case-insensitive email: `lower(email) = lower(placeholder)` matching `uniqueIndex(lower(email))`.
 - `host(ip)`, `unnest` / `array_agg(DISTINCT host(...))` for displaying IPs. Never for a key: `host()` drops the cidr mask, and ban/activity keys carry it (see `activities---bans/queries.ts`). Aggregate `ip_network` itself when the mask must survive.
 - `appendUniqueBoundedSql(col, incoming, 32)` (`query-fns.ts`) for metadata arrays read back with `.at(-1)` (session device/location): plain `DISTINCT unnest` destroys recency, and re-visiting a value must move it to the end. JS twin `appendUniqueBounded` (`array-fns.ts`) — keep ordering and cap semantics aligned.
