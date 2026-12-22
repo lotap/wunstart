@@ -63,7 +63,7 @@ export const archiveTable = createArchiveTable(
 	(t) => [
 		/** The users removal sweep links earlier archived sources by userId. */
 		index().on(t.userId),
-		/** Archive owner-link lookups filter by the removed User. */
+		/** Indexes the archive-owner link column for lookups by removed User archive row. */
 		index().on(t.usersArchiveId),
 	],
 )

@@ -12,6 +12,12 @@ import * as trustedSourcesQueries from '#/db/models/trusted-sources/queries.ts'
  * sign-in, passcode sign-in/sign-up, restore, and password/passcode reverify
  * call this; automatic refresh, failed attempts, and sign-out never do.
  *
+ * Callers must run `recordTrustedSource` inside the auth transaction that
+ * already holds the User-row lock (all current credential-success callers and
+ * removal do); the lock serializes per-User cap pruning across concurrent
+ * networks, and `clock_timestamp()`/`GREATEST` plus `recordedSourceId` protect
+ * same-row monotonicity and just-recorded survival.
+ *
  * The network key comes from `ipNetwork`; a non-client sentinel is ignored and
  * never becomes a trusted source. Expired and over-cap rows archive in the same
  * transaction.
