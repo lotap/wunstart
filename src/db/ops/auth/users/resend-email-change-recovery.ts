@@ -1,5 +1,11 @@
 import {Effect} from 'effect'
 
+import {
+	captureEvaluatedAt,
+	claimAndCaptureEvaluatedAt,
+	isLiveAt,
+} from '#/db/helpers/evaluated-at-fns.ts'
+import {lockScopes} from '#/db/helpers/lock-scopes-fns.ts'
 import {DB} from '#/db/index.ts'
 import {RECOVERY_CODE_LENGTH} from '#/db/models/email-change-recoveries/consts.ts'
 import * as recoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
@@ -17,6 +23,7 @@ import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {EmailCredentials} from '#/isomorphic/validations/auth.ts'
 
+import {emailAnchorScope} from './_email-anchor-scope.ts'
 import {sendEmailChangeRecoveryCode} from './_email-change-notifications.ts'
 
 /**
@@ -70,8 +77,10 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 			anonId: registeredAnonId,
 		})
 
+	const db = yield* DB
+	const checkAt = yield* captureEvaluatedAt(db)
 	const anchors = yield* recoveriesQueries.selectByAnchorEmail({anchorEmail: email})
-	const activeAnchors = anchors.filter((anchor) => anchor.isWindowActive)
+	const activeAnchors = anchors.filter((anchor) => isLiveAt(anchor.windowExpiresAt, checkAt))
 	const [anchor] = activeAnchors
 
 	const recoveryCode = generateNumericCode(RECOVERY_CODE_LENGTH)
@@ -88,35 +97,41 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 	let rotatedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
 
 	if (activeAnchors.length === 1 && anchor) {
-		const db = yield* DB
-
 		const [rotated] = yield* retryRollbackSafeDb(
 			db.transaction((tx) =>
 				Effect.gen(function* () {
-					yield* recoveriesQueries.lockAnchorEmail({anchorEmail: anchor.anchorEmail}, tx)
-
 					/**
-					 * Lock the verified generation before rechecking live flags and
-					 * rotating. A recovery transaction can hold this row lock through
-					 * later waits and then roll back past expiry; acquiring the lock
-					 * first keeps the guarded rotation from using a stale predicate.
+					 * Lock the address and verified generation before deciding. A
+					 * recovery transaction can hold this row lock through later waits
+					 * and then roll back past expiry; the captured time follows both
+					 * claims.
 					 */
-					const [lockedAnchor] = yield* recoveriesQueries.selectWithCodeForUpdate(
-						{id: anchor.id, codeHash: anchor.codeHash},
+					const {
+						claimed: [lockedAnchor],
+						evaluatedAt,
+					} = yield* claimAndCaptureEvaluatedAt(
 						tx,
+						Effect.gen(function* () {
+							yield* lockScopes([emailAnchorScope(anchor.anchorEmail)], tx)
+
+							return yield* recoveriesQueries.selectWithCodeForUpdate(
+								{id: anchor.id, codeHash: anchor.codeHash},
+								tx,
+							)
+						}),
 					)
 
 					if (!lockedAnchor) return []
 
 					/**
-					 * Recheck the whole address under the lock with post-wait active
-					 * flags: another active anchor can appear after the entry read, and
-					 * an anchor whose window closed while waiting is no longer active.
+					 * Recheck the whole address under the address lock with the captured
+					 * evaluation time: another active anchor can appear after the entry
+					 * read, and a window that closed while waiting is no longer active.
 					 */
 					const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
 						{anchorEmail: lockedAnchor.anchorEmail},
 						tx,
-					)).filter((candidate) => candidate.isWindowActive)
+					)).filter((candidate) => isLiveAt(candidate.windowExpiresAt, evaluatedAt))
 
 					if (
 						activeAnchorsForAddress.length !== 1 ||
@@ -129,6 +144,7 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 							id: lockedAnchor.id,
 							codeHash: lockedAnchor.codeHash,
 							nextCodeHash: codeHash,
+							evaluatedAt,
 						},
 						tx,
 					)

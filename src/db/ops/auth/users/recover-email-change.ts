@@ -1,5 +1,11 @@
 import {Effect} from 'effect'
 
+import {
+	captureEvaluatedAt,
+	claimAndCaptureEvaluatedAt,
+	isLiveAt,
+} from '#/db/helpers/evaluated-at-fns.ts'
+import {lockScopes} from '#/db/helpers/lock-scopes-fns.ts'
 import {DB} from '#/db/index.ts'
 import * as recoveriesCascades from '#/db/models/email-change-recoveries/cascades.ts'
 import * as recoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
@@ -21,6 +27,7 @@ import {opsFailure, type OpsFailureFields} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {EmailChangeRecoveryCredentials} from '#/isomorphic/validations/auth.ts'
 
+import {emailAnchorScope} from './_email-anchor-scope.ts'
 import {sendEmailChangeConfirmation} from './_email-change-notifications.ts'
 import {verifyDummyRecoveryCode} from './_email-change-recovery.ts'
 import {RECOVERY_GENERIC_FAILURE_MESSAGE} from './_messages.ts'
@@ -106,8 +113,10 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 		})
 	}
 
+	const db = yield* DB
+	const entryAt = yield* captureEvaluatedAt(db)
 	const anchors = yield* recoveriesQueries.selectByAnchorEmail({anchorEmail: email})
-	const activeAnchors = anchors.filter((anchor) => anchor.isWindowActive)
+	const activeAnchors = anchors.filter((anchor) => isLiveAt(anchor.windowExpiresAt, entryAt))
 	const [anchor] = activeAnchors
 
 	if (activeAnchors.length !== 1 || !anchor) {
@@ -119,7 +128,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 		})
 	}
 
-	if (!anchor.isCodeActive) {
+	if (!isLiveAt(anchor.codeExpiresAt, entryAt)) {
 		yield* verifyDummyRecoveryCode(code, ipAddress)
 
 		return yield* failure({
@@ -131,24 +140,25 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 	/**
 	 * Reserve the attempt before hashing. Lock the verified anchor generation
-	 * first, then run the guarded increment: a recovery/resend lock holder can
-	 * wait or roll back past code expiry, so the guard must run after the lock.
-	 * There is no max: the anchor stays recoverable through the window.
+	 * first, capture the evaluation time after that wait, then run the guarded
+	 * increment; there is no max because the anchor stays recoverable through
+	 * the window.
 	 */
-	const db = yield* DB
-
 	const [reservation] = yield* db
 		.transaction((tx) =>
 			Effect.gen(function* () {
-				const [lockedAnchor] = yield* recoveriesQueries.selectWithCodeForUpdate(
-					{id: anchor.id, codeHash: anchor.codeHash},
+				const {
+					claimed: [lockedAnchor],
+					evaluatedAt,
+				} = yield* claimAndCaptureEvaluatedAt(
 					tx,
+					recoveriesQueries.selectWithCodeForUpdate({id: anchor.id, codeHash: anchor.codeHash}, tx),
 				)
 
 				if (!lockedAnchor) return []
 
 				return yield* recoveriesQueries.incrementAttempts(
-					{id: lockedAnchor.id, codeHash: lockedAnchor.codeHash},
+					{id: lockedAnchor.id, codeHash: lockedAnchor.codeHash, evaluatedAt},
 					tx,
 				)
 			}),
@@ -189,14 +199,15 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 						message: RECOVERY_GENERIC_FAILURE_MESSAGE,
 					})
 
-				yield* recoveriesQueries.lockAnchorEmail({anchorEmail: anchor.anchorEmail}, tx)
+				/** Every anchor mutation for this address takes the same ordered claims. */
+				yield* lockScopes([emailAnchorScope(anchor.anchorEmail)], tx)
 
 				const passwordRemoved = user.passwordHash !== null
 
 				/**
-				 * Lock the verified generation under the anchor row lock. A
-				 * concurrent resend that rotated the code or a change that archived
-				 * the anchor wins; the caller sees the one generic failure.
+				 * Lock the verified generation under the address lock. A concurrent
+				 * resend that rotated the code or a change that archived the anchor
+				 * wins; the caller sees the one generic failure.
 				 */
 				const [lockedAnchor] = yield* recoveriesQueries.selectWithCodeForUpdate(
 					{id: anchor.id, codeHash: anchor.codeHash},
@@ -217,17 +228,33 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 					})
 
 				/**
+				 * Archive every existing Session and retire outstanding passcodes
+				 * before the final evaluation time. These are the remaining lock-waiting
+				 * steps; if one waits past expiry the recheck below fails closed and the
+				 * transaction rolls back.
+				 */
+				yield* sessionsCascades
+					.archiveByUser({userId: user.id}, {tx})
+					.pipe(Effect.catchTag('ArchiveNotFoundError', () => Effect.void))
+
+				yield* retireUserPasscodes(
+					{userId: user.id, emails: [user.email, lockedAnchor.anchorEmail]},
+					{tx},
+				)
+
+				const evaluatedAt = yield* captureEvaluatedAt(tx)
+
+				/**
 				 * Recheck the ambiguity rule under the address lock: another active
 				 * anchor for this address may have been created after the entry read.
-				 * The post-lock read also gives window/code active flags from one
-				 * statement snapshot, so a window or code that expired while the
-				 * row lock waited fails closed on the same generic path instead of
-				 * being redeemed.
+				 * The captured evaluation time decides the window/code liveness and the
+				 * archive below; an expired anchor or code fails closed on the same
+				 * generic path instead of being redeemed.
 				 */
 				const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
 					{anchorEmail: lockedAnchor.anchorEmail},
 					tx,
-				)).filter((candidate) => candidate.isWindowActive)
+				)).filter((candidate) => isLiveAt(candidate.windowExpiresAt, evaluatedAt))
 
 				const [currentAnchor] = activeAnchorsForAddress
 
@@ -235,7 +262,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 					activeAnchorsForAddress.length !== 1 ||
 					!currentAnchor ||
 					currentAnchor.id !== lockedAnchor.id ||
-					!currentAnchor.isCodeActive
+					!isLiveAt(currentAnchor.codeExpiresAt, evaluatedAt)
 				)
 					return yield* opsFailure({
 						failureCause: 'ANCHOR_NOT_FOUND',
@@ -294,24 +321,14 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 
 				/**
 				 * Restoring the address is an identity change: bump the generation so a
-				 * sign-in that verified before this commit cannot insert a session,
-				 * archive every existing Session, and retire every outstanding
-				 * passcode for either address.
+				 * sign-in that verified before this commit cannot insert a session, and
+				 * archive the verified anchor under the same evaluation time.
 				 */
 				const [generation] = yield* usersQueries.incrementAuthGeneration({id: user.id}, tx)
 
 				if (!generation) return yield* Effect.die(new Error('Problem incrementing auth generation'))
 
-				yield* sessionsCascades
-					.archiveByUser({userId: user.id}, {tx})
-					.pipe(Effect.catchTag('ArchiveNotFoundError', () => Effect.void))
-
-				yield* retireUserPasscodes(
-					{userId: user.id, emails: [user.email, lockedAnchor.anchorEmail]},
-					{tx},
-				)
-
-				yield* recoveriesCascades.archiveVerified({id: lockedAnchor.id}, {tx})
+				yield* recoveriesCascades.archive({id: lockedAnchor.id}, {tx})
 
 				return {
 					restoredEmail: updated.email,

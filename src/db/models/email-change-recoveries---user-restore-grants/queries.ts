@@ -1,6 +1,6 @@
 import {sql} from 'drizzle-orm'
 
-import {createQueryFn} from '#/db/helpers/query-fns.ts'
+import {createQueryFn, evaluatedAtSql} from '#/db/helpers/query-fns.ts'
 import {archiveTable as emailChangeRecoveriesArchive} from '#/db/models/email-change-recoveries/schemas.ts'
 import {RESTORE_CODE_EXPIRATION, RESTORE_WINDOW} from '#/db/models/user-restore-grants/consts.ts'
 import {activeTable as restoreGrants} from '#/db/models/user-restore-grants/schemas.ts'
@@ -16,8 +16,11 @@ import {OpenRemovalGrants} from './validations.ts'
  */
 export const openRemovalGrants = createQueryFn({
 	vSchema: OpenRemovalGrants,
-	query: (qx, {usersArchiveId, currentEmail, currentCodeHash, anchorCodeHash}) => {
-		const at = sql`statement_timestamp()`
+	query: (
+		qx,
+		{usersArchiveId, currentEmail, currentCodeHash, anchorCodeHash, evaluatedAt: evaluatedAtValue},
+	) => {
+		const evaluatedAt = evaluatedAtSql(evaluatedAtValue)
 
 		return qx.execute<{
 			id: string
@@ -41,18 +44,18 @@ export const openRemovalGrants = createQueryFn({
 					'CURRENT'::restore_grant_kinds,
 					${sql.param(currentEmail)}::text,
 					${sql.param(currentCodeHash)}::text,
-					${at} + ${RESTORE_CODE_EXPIRATION}::interval,
-					${at} + ${RESTORE_WINDOW}::interval,
-					${at}
+					${evaluatedAt} + ${RESTORE_CODE_EXPIRATION}::interval,
+					${evaluatedAt} + ${RESTORE_WINDOW}::interval,
+					${evaluatedAt}
 				UNION ALL
 				SELECT
 					${sql.param(usersArchiveId)}::bigint,
 					'ANCHOR'::restore_grant_kinds,
 					archived.anchor_email,
 					${sql.param(anchorCodeHash)}::text,
-					LEAST(${at} + ${RESTORE_CODE_EXPIRATION}::interval, archived.window_expires_at),
+					LEAST(${evaluatedAt} + ${RESTORE_CODE_EXPIRATION}::interval, archived.window_expires_at),
 					archived.window_expires_at,
-					${at}
+					${evaluatedAt}
 				FROM (
 					SELECT
 						anchor_email,
@@ -63,7 +66,7 @@ export const openRemovalGrants = createQueryFn({
 						AND archived_by_removal = true
 						AND anchor_email IS NOT NULL
 						AND window_expires_at IS NOT NULL
-						AND window_expires_at > ${at}
+						AND window_expires_at > ${evaluatedAt}
 					ORDER BY archive_id DESC
 					LIMIT 1
 				) AS archived

@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {claimAndCaptureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {DB} from '#/db/index.ts'
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
 import type {RestoreGrantKind} from '#/db/models/user-restore-grants/schemas.ts'
@@ -71,7 +72,13 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 		const [rotated] = yield* retryRollbackSafeDb(
 			db.transaction((tx) =>
 				Effect.gen(function* () {
-					const [locked] = yield* restoreGrantsQueries.lockForUpdate({id: grant.id}, tx)
+					const {
+						claimed: [locked],
+						evaluatedAt,
+					} = yield* claimAndCaptureEvaluatedAt(
+						tx,
+						restoreGrantsQueries.lockForUpdate({id: grant.id}, tx),
+					)
 
 					if (!locked) return []
 
@@ -80,6 +87,7 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 							id: grant.id,
 							codeHash: grant.codeHash,
 							nextCodeHash: nextRestoreCode.codeHash,
+							evaluatedAt,
 						},
 						tx,
 					)

@@ -2,6 +2,7 @@ import {and, eq, inArray, sql} from 'drizzle-orm'
 import {Effect} from 'effect'
 
 import {createArchiveFn} from '#/db/helpers/archive-fns.ts'
+import {captureEvaluatedAt, isLiveAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {createRestoreFn} from '#/db/helpers/restore-fns.ts'
 import type {Tx} from '#/db/helpers/types.ts'
 import {
@@ -133,9 +134,8 @@ const attachBanToUser = (tx: Tx, userId: string, banId: string) =>
 	tx.update(bans).set({scope: 'USER', userId, usersArchiveId: null}).where(eq(bans.id, banId))
 
 /**
- * Merges two live ban rows only while both are still unexpired at statement
- * execution time. Returns the surviving row when the merge matched, or no row
- * when either expiry crossed since the caller’s flag read.
+ * Merges two live ban rows. Caller holds both row locks and has captured `evaluatedAt`
+ * after the lock wait, so one evaluation of liveness covers both rows.
  */
 const mergeActiveBans = (
 	tx: Tx,
@@ -149,9 +149,6 @@ const mergeActiveBans = (
 			(latest, value) => (latest === null || value > latest ? value : latest),
 			null,
 		)
-
-	/** Both rows are locked; one statement timestamp keeps both guards identical. */
-	const at = sql`statement_timestamp()`
 
 	return tx
 		.update(bans)
@@ -168,26 +165,15 @@ const mergeActiveBans = (
 			totalWeight: existingUserBan.totalWeight + archivedUserBan.totalWeight,
 			expiresAt,
 		})
-		.where(
-			and(
-				eq(bans.id, existingUserBan.id),
-				sql`${bans.expiresAt} >= ${at}`,
-				sql`EXISTS (
-					SELECT 1
-					FROM ${bans} AS sibling
-					WHERE sibling.id = ${archivedUserBan.id}
-						AND sibling.expires_at >= ${at}
-				)`,
-			),
-		)
+		.where(eq(bans.id, existingUserBan.id))
 		.returning({id: bans.id})
 }
 
 /**
  * Reconciles the two possible ban rows a restored User can carry: a pre-removal
  * USER ban and a ban earned while removed (ARCHIVED_USER). Both rows are locked
- * before active flags are re-read with execution time; at most one live ban
- * remains.
+ * and the evaluation time is captured after that wait, so liveness is classified
+ * once; at most one live ban remains.
  */
 const reconcileRestoredUserBans = (tx: Tx, userId: string, archiveId: bigint) =>
 	Effect.gen(function* () {
@@ -201,68 +187,51 @@ const reconcileRestoredUserBans = (tx: Tx, userId: string, archiveId: bigint) =>
 
 		if (!removedUserBans.length) return
 
+		const evaluatedAt = yield* captureEvaluatedAt(tx)
+
 		const existingUserBan = removedUserBans.find((ban) => ban.scope === 'USER')
 		const archivedUserBan = removedUserBans.find((ban) => ban.scope === 'ARCHIVED_USER')
-		const removedBanIds = removedUserBans.map((ban) => ban.id)
 
-		/**
-		 * Re-evaluate active status after the lock wait with execution time on
-		 * each pass. The both-active merge update guards both expiries again at
-		 * statement time; if either crossed its deadline between this read and
-		 * the write, the update returns no row and the second pass reclassifies,
-		 * so an expired ban never contributes weight or evidence to a live one.
-		 */
-		for (let pass = 0; pass < 2; pass += 1) {
-			const activeBanRows = yield* tx
-				.select({id: bans.id})
-				.from(bans)
-				.where(
-					and(inArray(bans.id, removedBanIds), sql`${bans.expiresAt} >= statement_timestamp()`),
-				)
+		const existingActive = existingUserBan
+			? isLiveAt(existingUserBan.expiresAt, evaluatedAt)
+			: false
 
-			const activeBanIds = new Set(activeBanRows.map((row) => row.id))
-			const existingActive = existingUserBan ? activeBanIds.has(existingUserBan.id) : false
-			const archivedActive = archivedUserBan ? activeBanIds.has(archivedUserBan.id) : false
+		const archivedActive = archivedUserBan
+			? isLiveAt(archivedUserBan.expiresAt, evaluatedAt)
+			: false
 
-			if (existingUserBan && archivedUserBan) {
-				if (existingActive && archivedActive) {
-					const [merged] = yield* mergeActiveBans(tx, userId, existingUserBan, archivedUserBan)
+		if (existingUserBan && archivedUserBan) {
+			if (existingActive && archivedActive) {
+				yield* mergeActiveBans(tx, userId, existingUserBan, archivedUserBan)
 
-					if (!merged) continue
-
-					/**
-					 * Archive the merged-away row in its own pre-merge state: the survivor
-					 * above carries the union, and the twin row is the provenance of the ban
-					 * earned while removed. The archive call deletes the active row itself.
-					 */
-					yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
-
-					return
-				}
-
-				if (archivedActive) {
-					/** The removed-user ban is live; archive the expired pre-removal row without merging. */
-					yield* bansCascades.archive({id: existingUserBan.id}, {tx})
-					yield* attachBanToUser(tx, userId, archivedUserBan.id)
-
-					return
-				}
-
-				/** The pre-removal row survives; archive the removed-user ban without merging. */
-				yield* attachBanToUser(tx, userId, existingUserBan.id)
+				/**
+				 * Archive the merged-away row in its own pre-merge state: the survivor
+				 * above carries the union, and the twin row is the provenance of the ban
+				 * earned while removed. The archive call deletes the active row itself.
+				 */
 				yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
 
 				return
 			}
 
-			const remainingBan = archivedUserBan ?? existingUserBan
+			if (archivedActive) {
+				/** The removed-user ban is live; archive the expired pre-removal row without merging. */
+				yield* bansCascades.archive({id: existingUserBan.id}, {tx})
+				yield* attachBanToUser(tx, userId, archivedUserBan.id)
 
-			if (remainingBan) yield* attachBanToUser(tx, userId, remainingBan.id)
+				return
+			}
+
+			/** The pre-removal row survives; archive the removed-user ban without merging. */
+			yield* attachBanToUser(tx, userId, existingUserBan.id)
+			yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
 
 			return
 		}
 
-		return yield* Effect.die(new Error('Problem reconciling restored user bans'))
+		const remainingBan = archivedUserBan ?? existingUserBan
+
+		if (remainingBan) yield* attachBanToUser(tx, userId, remainingBan.id)
 	})
 
 /**

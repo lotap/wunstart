@@ -197,9 +197,8 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 					 * Arm, keep, or clear the recovery anchor last, after the session
 					 * archive/reissue waits, in the same transaction as the address
 					 * change. It is anchored to the pre-change address, never to the
-					 * address this change adds; the clear delete rechecks the window at
-					 * execution time so an expiry during the change retries as the
-					 * archive-and-arm branch.
+					 * address this change adds; the anchor branch claims its address and row
+					 * locks and captures one evaluation time for that final write.
 					 */
 					const anchor = yield* applyEmailChangeAnchor({
 						userId,

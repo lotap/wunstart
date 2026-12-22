@@ -2,7 +2,13 @@ import {createInsertSchema, createSelectSchema} from 'drizzle-orm/effect-schema'
 import {Schema, Struct} from 'effect'
 
 import type {RefinementsFor} from '#/db/helpers/types.ts'
-import {Argon2Hash, PGVerboseInterval, PositiveInt, UUID} from '#/db/helpers/validators.ts'
+import {
+	Argon2Hash,
+	DateValue,
+	PGVerboseInterval,
+	PositiveInt,
+	UUID,
+} from '#/db/helpers/validators.ts'
 import {Email} from '#/isomorphic/validators.ts'
 
 import {activeTable} from './schemas.ts'
@@ -20,13 +26,16 @@ const selectPrimitive = createSelectSchema(activeTable, overrides)
 
 /// INSERT ///
 
-export const Insert = insertPrimitive.mapFields(Struct.pick(['userId', 'anchorEmail', 'codeHash']))
+export const Insert = insertPrimitive
+	.mapFields(Struct.pick(['userId', 'anchorEmail', 'codeHash']))
+	.mapFields(Struct.assign({evaluatedAt: DateValue}))
 
 /** Restore’s final guarded re-arm selects one archived removal anchor for this user/code. */
 export const RearmRestored = Schema.Struct({
 	usersArchiveId: Schema.BigInt,
 	userId: UUID,
 	codeHash: Argon2Hash,
+	evaluatedAt: DateValue,
 })
 
 /// SELECT ///
@@ -41,16 +50,25 @@ export const ByAnchorEmail = selectPrimitive.mapFields(Struct.pick(['anchorEmail
 
 export const WithCode = selectPrimitive.mapFields(Struct.pick(['id', 'codeHash']))
 
+export const IncrementAttempts = Schema.Struct({
+	id: UUID,
+	codeHash: Argon2Hash,
+	evaluatedAt: DateValue,
+})
+
 /// ARCHIVE ///
 
-export const ByUsersArchiveId = Schema.Struct({usersArchiveId: Schema.BigInt})
+export const LiveArchiveByUsersArchiveId = Schema.Struct({
+	usersArchiveId: Schema.BigInt,
+	evaluatedAt: DateValue,
+})
 
 /// UPDATE ///
 
 /** CAS on the code generation read before hashing, so only one resend rotates it. */
 export const Rotate = selectPrimitive
 	.mapFields(Struct.pick(['id', 'codeHash']))
-	.mapFields(Struct.assign({nextCodeHash: Argon2Hash}))
+	.mapFields(Struct.assign({nextCodeHash: Argon2Hash, evaluatedAt: DateValue}))
 
 /// RETENTION ///
 

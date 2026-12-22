@@ -1,6 +1,6 @@
 import {and, eq, getColumns, isNull, sql} from 'drizzle-orm'
 
-import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
+import {createPreparedQuery, evaluatedAtParameter} from '#/db/helpers/query-fns.ts'
 
 import {RESTORE_CODE_EXPIRATION, RESTORE_RESEND_FLOOR} from './consts.ts'
 import {activeTable, tableName} from './schemas.ts'
@@ -25,28 +25,17 @@ const {
 	createdAt,
 } = grantCols
 
-/**
- * Expiry flags compare against `statement_timestamp()` (fixed for the
- * statement), so two flags returned together cannot read different times; lock
- * reads omit flags and callers re-read after any lock wait.
- */
-const isWindowActive = sql<boolean>`${windowExpiresAt} > statement_timestamp()`
-
-const isCodeActive = sql<boolean>`${codeExpiresAt} > statement_timestamp()`
-
-const grantSelection = {...grantCols, isWindowActive, isCodeActive}
-
 /// SELECT ///
 
 /**
- * Resolves the public grant id, including the code hash and active flags from
- * one statement snapshot.
+ * Resolves the public grant id, including the code hash and raw timestamps for
+ * comparison against the caller’s captured evaluation time.
  */
 export const select = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
 		qx
-			.select(grantSelection)
+			.select(grantCols)
 			.from(activeTable)
 			.where(eq(grantId, sql.placeholder('id')))
 			.limit(1)
@@ -54,8 +43,8 @@ export const select = createPreparedQuery({
 })
 
 /**
- * Locks one grant row without active flags before a guarded rotate/restore
- * close. The caller reads flags or runs the guarded mutation after any wait.
+ * Locks one grant row before a guarded rotate/restore close. The caller
+ * captures its evaluation time after this lock and passes it to the mutation.
  */
 export const lockForUpdate = createPreparedQuery({
 	vSchema: V.Select,
@@ -70,8 +59,8 @@ export const lockForUpdate = createPreparedQuery({
 })
 
 /**
- * Locks one removed User’s grant group and returns raw columns, without active
- * flags: the lock may wait, so callers read flags from a fresh post-lock select.
+ * Locks one removed User’s grant group and returns raw columns, without derived
+ * flags: callers capture the evaluation time after this lock returns.
  */
 export const selectByUsersArchiveIdForUpdate = createPreparedQuery({
 	vSchema: V.ByUsersArchiveId,
@@ -96,21 +85,21 @@ export const selectByUsersArchiveIdForUpdate = createPreparedQuery({
 export const rotateCode = createPreparedQuery({
 	vSchema: V.Rotate,
 	stmtFn: (qx) => {
-		const at = sql`statement_timestamp()`
+		const evaluatedAt = evaluatedAtParameter()
 
 		return qx
 			.update(activeTable)
 			.set({
 				codeHash: sql.placeholder('nextCodeHash'),
-				codeExpiresAt: sql`LEAST(${at} + ${RESTORE_CODE_EXPIRATION}::interval, ${windowExpiresAt})`,
-				lastSentAt: at,
+				codeExpiresAt: sql`LEAST(${evaluatedAt} + ${RESTORE_CODE_EXPIRATION}::interval, ${windowExpiresAt})`,
+				lastSentAt: evaluatedAt,
 			})
 			.where(
 				and(
 					eq(grantId, sql.placeholder('id')),
 					eq(codeHash, sql.placeholder('codeHash')),
-					sql`${lastSentAt} <= ${at} - ${RESTORE_RESEND_FLOOR}::interval`,
-					sql`${windowExpiresAt} > ${at}`,
+					sql`${lastSentAt} <= ${evaluatedAt} - ${RESTORE_RESEND_FLOOR}::interval`,
+					sql`${windowExpiresAt} > ${evaluatedAt}`,
 					isNull(restoredAt),
 				),
 			)
@@ -133,17 +122,17 @@ export const rotateCode = createPreparedQuery({
 export const markRestored = createPreparedQuery({
 	vSchema: V.MarkRestored,
 	stmtFn: (qx) => {
-		const at = sql`statement_timestamp()`
+		const evaluatedAt = evaluatedAtParameter()
 
 		return qx
 			.update(activeTable)
-			.set({restoredAt: at})
+			.set({restoredAt: evaluatedAt})
 			.where(
 				and(
 					eq(usersArchiveId, sql.placeholder('usersArchiveId')),
 					isNull(restoredAt),
-					sql`${windowExpiresAt} > ${at}`,
-					sql`(${grantId} <> ${sql.placeholder('targetId')}::uuid OR ${codeExpiresAt} > ${at})`,
+					sql`${windowExpiresAt} > ${evaluatedAt}`,
+					sql`(${grantId} <> ${sql.placeholder('targetId')}::uuid OR ${codeExpiresAt} > ${evaluatedAt})`,
 				),
 			)
 			.returning({id: grantId})

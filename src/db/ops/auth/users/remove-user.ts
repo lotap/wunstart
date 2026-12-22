@@ -1,5 +1,6 @@
 import {Effect, type DateTime} from 'effect'
 
+import {captureEvaluatedAt, isLiveAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {DB} from '#/db/index.ts'
 import * as removalGrantsQueries from '#/db/models/email-change-recoveries---user-restore-grants/queries.ts'
 import * as emailChangeRecoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
@@ -89,7 +90,12 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 		 * above.
 		 */
 		const [anchorBeforeRemoval] = yield* emailChangeRecoveriesQueries.selectByUser({userId})
-		const anchorCode = anchorBeforeRemoval?.isWindowActive ? yield* generateRestoreCode() : null
+		const anchorCheckAt = yield* captureEvaluatedAt(db)
+
+		const anchorCode =
+			anchorBeforeRemoval && isLiveAt(anchorBeforeRemoval.windowExpiresAt, anchorCheckAt)
+				? yield* generateRestoreCode()
+				: null
 
 		const attemptRemoval = (code: Effect.Success<ReturnType<typeof generateRestoreCode>> | null) =>
 			retryTransientOrArchiveRace(
@@ -112,13 +118,14 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 						yield* assertLiveSessionForUpdate({sessionId: session.id, userId, tx})
 
 						const [anchor] = yield* emailChangeRecoveriesQueries.selectByUser({userId}, tx)
+						const startAt = yield* captureEvaluatedAt(tx)
 
 						/**
 						 * An anchor live here without a pre-hashed code would mean an anchor
 						 * appeared without an auth-generation bump; fail rather than silently
 						 * drop the ANCHOR grant.
 						 */
-						if (anchor?.isWindowActive && code === null)
+						if (anchor && isLiveAt(anchor.windowExpiresAt, startAt) && code === null)
 							return yield* Effect.die(
 								new Error('Problem preparing the recovery anchor restore code'),
 							)
@@ -145,15 +152,18 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 						/**
 						 * The final write opens the grant group: CURRENT always, ANCHOR
 						 * only while the removal-archived anchor’s window is still live
-						 * at this statement. An expired anchor produces no grant or
-						 * notice instead of being inserted and cleaned up.
+						 * at the captured evaluation time. An expired anchor produces no
+						 * grant or notice instead of being inserted and cleaned up.
 						 */
+						const evaluatedAt = yield* captureEvaluatedAt(tx)
+
 						const openedGrants = yield* removalGrantsQueries.openRemovalGrants(
 							{
 								usersArchiveId: archived.archiveId,
 								currentEmail: lockedUser.email,
 								currentCodeHash: currentRestoreCode.codeHash,
 								anchorCodeHash: code?.codeHash ?? null,
+								evaluatedAt,
 							},
 							tx,
 						)

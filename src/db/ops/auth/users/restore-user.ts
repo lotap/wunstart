@@ -1,6 +1,12 @@
 import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
 import {DateTime, Effect, Schema} from 'effect'
 
+import {
+	captureEvaluatedAt,
+	claimAndCaptureEvaluatedAt,
+	isLiveAt,
+} from '#/db/helpers/evaluated-at-fns.ts'
+import {lockScopes} from '#/db/helpers/lock-scopes-fns.ts'
 import {DB} from '#/db/index.ts'
 import * as emailChangeRecoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
@@ -24,6 +30,7 @@ import {createOpsFailure, opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import type {RestoreUserCredentials} from '#/isomorphic/validations/auth.ts'
 
+import {emailAnchorScope} from './_email-anchor-scope.ts'
 import {sendEmailChangeRecoveryCode} from './_email-change-notifications.ts'
 import {verifyDummyRecoveryCode} from './_email-change-recovery.ts'
 import {
@@ -65,8 +72,10 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 	anonTokenPayload: AnonTokenPayloadCustomClaims
 }) {
 	const registeredAnonId = anonTokenPayload.registered ? anonTokenPayload.id : undefined
+	const db = yield* DB
 
 	const [grant] = yield* restoreGrantsQueries.select({id: grantId})
+	const checkAt = yield* captureEvaluatedAt(db)
 
 	yield* checkRestoreUserAccess({
 		ipAddress,
@@ -95,7 +104,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 			message: RESTORE_ALREADY_RESTORED_MESSAGE,
 		})
 
-	if (!grant.isWindowActive) {
+	if (!isLiveAt(grant.windowExpiresAt, checkAt)) {
 		yield* verifyDummyRecoveryCode(code, ipAddress)
 
 		return yield* createOpsFailure(RestoreGrantExpiredError)({
@@ -107,7 +116,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 		})
 	}
 
-	if (!grant.isCodeActive) {
+	if (!isLiveAt(grant.codeExpiresAt, checkAt)) {
 		yield* verifyDummyRecoveryCode(code, ipAddress)
 
 		return yield* opsFailure({
@@ -137,8 +146,11 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 	let anchorToRearmEmail: string | null = null
 
 	if (grant.kind === 'CURRENT') {
+		const anchorCheckAt = yield* captureEvaluatedAt(db)
+
 		const [anchor] = yield* emailChangeRecoveriesQueries.archiveSelectLiveByUsersArchiveId({
 			usersArchiveId: grant.usersArchiveId,
+			evaluatedAt: anchorCheckAt,
 		})
 
 		if (anchor) {
@@ -165,25 +177,24 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 	)
 
 	const now = yield* DateTime.now
-	const db = yield* DB
 
 	const restored = yield* db
 		.transaction((tx) =>
 			Effect.gen(function* () {
 				/**
-				 * Lock the grant group before re-checking the target. The locked scan
-				 * returns raw columns, so read the target with the active flags after
-				 * the lock: a rotation, close, or expiry that crossed while the lock
-				 * waited is classified below instead of committing.
+				 * Lock the grant group, then capture the initial evaluation time for the
+				 * target checks. The locked scan returns raw columns; later waits trigger
+				 * a final evaluation time before the group close.
 				 */
-				const lockedGrants = yield* restoreGrantsQueries.selectByUsersArchiveIdForUpdate(
-					{usersArchiveId: grant.usersArchiveId},
+				const {claimed: lockedGrants, evaluatedAt: startAt} = yield* claimAndCaptureEvaluatedAt(
 					tx,
+					restoreGrantsQueries.selectByUsersArchiveIdForUpdate(
+						{usersArchiveId: grant.usersArchiveId},
+						tx,
+					),
 				)
 
-				const [target] = lockedGrants.some((locked) => locked.id === grant.id)
-					? yield* restoreGrantsQueries.select({id: grant.id}, tx)
-					: []
+				const target = lockedGrants.find((locked) => locked.id === grant.id)
 
 				if (!target || target.codeHash !== grant.codeHash)
 					return yield* opsFailure({
@@ -203,7 +214,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 						message: RESTORE_ALREADY_RESTORED_MESSAGE,
 					})
 
-				if (!target.isWindowActive)
+				if (!isLiveAt(target.windowExpiresAt, startAt))
 					return yield* createOpsFailure(RestoreGrantExpiredError)({
 						failureCause: 'RESTORE_GRANT_EXPIRED',
 						anonId: registeredAnonId,
@@ -212,7 +223,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 						message: RESTORE_GRANT_EXPIRED_MESSAGE,
 					})
 
-				if (!target.isCodeActive)
+				if (!isLiveAt(target.codeExpiresAt, startAt))
 					return yield* opsFailure({
 						failureCause: 'RESTORE_GRANT_CODE_EXPIRED',
 						anonId: registeredAnonId,
@@ -221,8 +232,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 						message: RESTORE_CODE_EXPIRED_MESSAGE,
 					})
 
-				if (anchorToRearmEmail)
-					yield* emailChangeRecoveriesQueries.lockAnchorEmail({anchorEmail: anchorToRearmEmail}, tx)
+				if (anchorToRearmEmail) yield* lockScopes([emailAnchorScope(anchorToRearmEmail)], tx)
 
 				const [restoredUser] = yield* usersCascades.restore(
 					{
@@ -277,21 +287,23 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				})
 
 				/**
-				 * Close the grant group after every lock-waiting operation: the update
-				 * re-checks the window and the verified target grant’s code against one
-				 * database snapshot, so work that waited past either deadline rolls back
-				 * instead of redeeming an expired grant/code.
+				 * Close the grant group after every lock-waiting operation. Capture one
+				 * final evaluation time after those waits; the close and the optional
+				 * anchor re-arm both check and write against it.
 				 */
+				const evaluatedAt = yield* captureEvaluatedAt(tx)
+
 				const closedGrants = yield* restoreGrantsQueries.markRestored(
 					{
 						usersArchiveId: grant.usersArchiveId,
 						targetId: grant.id,
+						evaluatedAt,
 					},
 					tx,
 				)
 
 				if (!closedGrants.some((closed) => closed.id === grant.id)) {
-					/** Classify from the locked target with fresh active flags. */
+					/** Classify from the locked target with the final evaluation time. */
 					const [freshTarget] = yield* restoreGrantsQueries.select({id: grant.id}, tx)
 
 					if (!freshTarget)
@@ -312,7 +324,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 							message: RESTORE_ALREADY_RESTORED_MESSAGE,
 						})
 
-					if (!freshTarget.isWindowActive)
+					if (!isLiveAt(freshTarget.windowExpiresAt, evaluatedAt))
 						return yield* createOpsFailure(RestoreGrantExpiredError)({
 							failureCause: 'RESTORE_GRANT_EXPIRED',
 							anonId: registeredAnonId,
@@ -321,7 +333,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 							message: RESTORE_GRANT_EXPIRED_MESSAGE,
 						})
 
-					if (!freshTarget.isCodeActive)
+					if (!isLiveAt(freshTarget.codeExpiresAt, evaluatedAt))
 						return yield* opsFailure({
 							failureCause: 'RESTORE_GRANT_CODE_EXPIRED',
 							anonId: registeredAnonId,
@@ -340,10 +352,10 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				}
 
 				/**
-				 * Re-arm the optional CURRENT anchor as the final guarded write after
-				 * every lock-waiting step and the grant close. The INSERT ... SELECT
-				 * checks the archived anchor window at this statement, so an expired
-				 * anchor is never inserted and no recovery code is sent.
+				 * Re-arm the optional CURRENT anchor as the final guarded write using
+				 * the same evaluation time as the group close. The INSERT ... SELECT
+				 * checks the archived anchor window against `evaluatedAt`, so an expired anchor
+				 * is never inserted and no recovery code is sent.
 				 */
 				let rearmedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
 
@@ -353,6 +365,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 							usersArchiveId: grant.usersArchiveId,
 							userId: restoredUser.id,
 							codeHash: anchorCode.codeHash,
+							evaluatedAt,
 						},
 						tx,
 					)
