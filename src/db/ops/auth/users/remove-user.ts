@@ -1,6 +1,7 @@
 import {Effect, type DateTime} from 'effect'
 
 import {DB} from '#/db/index.ts'
+import * as liveAnchorGrantsQueries from '#/db/models/email-change-recoveries---user-restore-grants/queries.ts'
 import * as emailChangeRecoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
 import type {RestoreGrantKind} from '#/db/models/user-restore-grants/schemas.ts'
@@ -179,7 +180,24 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 
 						const insertedGrants = yield* restoreGrantsQueries.insert(grants, tx)
 
-						const currentGrant = insertedGrants.find((grant) => grant.kind === 'CURRENT')
+						/**
+						 * The last write re-checks the archived anchor window at
+						 * execution time and deletes the candidate ANCHOR grant if it
+						 * expired after the read, so the returned grant group contains
+						 * no closed ANCHOR grant.
+						 */
+						const expiredAnchorGrants = yield* liveAnchorGrantsQueries.deleteAnchorGrantUnlessLive(
+							{usersArchiveId: archived.archiveId},
+							tx,
+						)
+
+						const expiredAnchorIds = new Set(expiredAnchorGrants.map((grant) => grant.id))
+
+						const openedGrants = expiredAnchorIds.size
+							? insertedGrants.filter((grant) => !expiredAnchorIds.has(grant.id))
+							: insertedGrants
+
+						const currentGrant = openedGrants.find((grant) => grant.kind === 'CURRENT')
 
 						if (!currentGrant)
 							return yield* Effect.die(new Error('Problem opening the current restore grant'))
@@ -187,7 +205,7 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 						return {
 							status: 'opened-grants',
 							currentGrant,
-							grants: insertedGrants,
+							grants: openedGrants,
 						} satisfies RemovalOutcome
 					}),
 				),
