@@ -52,6 +52,10 @@ export const select = createPreparedQuery({
 /**
  * Selects activities older than the cutoff, oldest first, capped at the given limit.
  *
+ * Locks the selected rows `FOR UPDATE`, so a concurrent User restore re-pointing
+ * an old activity waits before retention copies and deletes it; the archive copy
+ * then matches the row actually deleted instead of carrying a stale target.
+ *
  * The archive cron job pages through with a bounded limit so one run can never
  * select an unbounded backlog into memory or grow its transactions with the
  * table size (see archiveOldActivities).
@@ -65,5 +69,6 @@ export const selectFromOldByCutoff = createPreparedQuery({
 			.where(lte(activeTable.timestamp, sql`now() - ${sql.placeholder('cutoff')}::interval`))
 			.orderBy(asc(activeTable.timestamp))
 			.limit(sql.placeholder('limit'))
+			.for('update')
 			.prepare(`${labelPrefix}_select_from_old_by_cutoff`),
 })

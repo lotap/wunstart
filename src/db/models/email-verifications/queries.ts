@@ -79,6 +79,31 @@ export const lockForUpdate = createPreparedQuery({
 			.prepare(`${labelPrefix}_lock_for_update`),
 })
 
+/**
+ * Locks the existing row for one email + Anon/User identity before the guarded
+ * resend rotation. The lock read has no clock predicate, so the rotation’s
+ * resend-floor guard and expiry write use one post-lock statement snapshot.
+ */
+export const lockByEmailAndEntityId = createPreparedQuery({
+	vSchema: V.ByEmailAndEntityId,
+	stmtFn: (qx) =>
+		qx
+			.select({id})
+			.from(activeTable)
+			.where(
+				and(
+					or(
+						and(isNotNull(anonId), eq(anonId, sql.placeholder('anonId'))),
+						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),
+					),
+					sql`lower(${email}) = lower(${sql.placeholder('email')})`,
+				),
+			)
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_lock_by_email_and_entity_id`),
+})
+
 export const selectByAnon = createPreparedQuery({
 	vSchema: V.ByAnon,
 	stmtFn: (qx) =>
@@ -197,16 +222,20 @@ export const incrementAttempts = createPreparedQuery({
  * attempt budget. Restarting the per-code counter is intentional: it bounds one
  * code generation, while failure weight bounds guesses across codes for every flow
  * and, for unauthenticated presentations, `_attempt-allowance.ts` bounds them
- * before the hash. Neither is touched here.
+ * before the hash. Neither is touched here. Caller must first hold the row lock
+ * from {@link lockByEmailAndEntityId}; the resend-floor guard and new expiry
+ * share one post-lock `statement_timestamp()` snapshot.
  */
 export const rotateExpiringCodeByEmail = createPreparedQuery({
 	vSchema: V.Insert,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
 			.update(activeTable)
 			.set({
 				attempts: 0,
-				expiresAt: sql`clock_timestamp() + ${PASSCODE_EXPIRATION}::interval`,
+				expiresAt: sql`${at} + ${PASSCODE_EXPIRATION}::interval`,
 				passcodeHash: sql.placeholder('passcodeHash'),
 			})
 			.where(
@@ -219,11 +248,12 @@ export const rotateExpiringCodeByEmail = createPreparedQuery({
 					// Rotation window: the row must be at least a minute old. A row minted
 					// less than a minute ago still expires past this threshold, so it fails
 					// the comparison and the re-request is refused instead of rotating.
-					sql`${expiresAt} < clock_timestamp() + ${resendFloor}`,
+					sql`${expiresAt} < ${at} + ${resendFloor}`,
 				),
 			)
 			.returning({id, expiresAt, resendAvailableAt: sql<Date>`${expiresAt} - ${resendFloor}`})
-			.prepare(`${labelPrefix}_rotate_expiring_code_by_email`),
+			.prepare(`${labelPrefix}_rotate_expiring_code_by_email`)
+	},
 })
 
 /// DELETE ///

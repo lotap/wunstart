@@ -1,4 +1,5 @@
-import {DateTime, Effect} from 'effect'
+import {sql} from 'drizzle-orm'
+import {Effect} from 'effect'
 
 import type {Tx} from '#/db/helpers/types.ts'
 import * as emailVerificationsQueries from '#/db/models/email-verifications/queries.ts'
@@ -42,7 +43,5 @@ export const burnPasscode = Effect.fn('emailVerifyBurnPasscode')(function* ({
 			message: INVALID_PASSCODE_MESSAGE,
 		})
 
-	yield* tx
-		.insert(archiveTable)
-		.values({...row, ...identityIds, verifiedAt: DateTime.toDate(yield* DateTime.now)})
+	yield* tx.insert(archiveTable).values({...row, ...identityIds, verifiedAt: sql`now()`})
 })

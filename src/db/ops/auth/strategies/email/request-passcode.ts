@@ -400,7 +400,20 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 						.pipe(
 							Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
 								if (extractPgError(drizzleError) === 'UniqueViolation')
-									return emailVerificationsQueries.rotateExpiringCodeByEmail(verificationInput, tx)
+									return Effect.gen(function* () {
+										/** Lock the existing generation before the guarded rotation. */
+										const [locked] = yield* emailVerificationsQueries.lockByEmailAndEntityId(
+											verificationInput,
+											tx,
+										)
+
+										if (!locked) return []
+
+										return yield* emailVerificationsQueries.rotateExpiringCodeByEmail(
+											verificationInput,
+											tx,
+										)
+									})
 
 								if (!registeredAnonId || !isForeignKeyViolation(drizzleError))
 									return Effect.fail(drizzleError)
