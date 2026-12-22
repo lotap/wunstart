@@ -121,24 +121,22 @@ export const selectFromUnexpiredUnrevoked = createPreparedQuery({
 			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked`),
 })
 
-/** Same liveness predicate as {@link selectFromUnexpiredUnrevoked}, locking the row through the caller’s transaction. */
-export const selectFromUnexpiredUnrevokedForUpdate = createPreparedQuery({
+/**
+ * Locks one session row by primary key for the caller’s transaction, without
+ * liveness predicates: PostgreSQL can evaluate a `FOR UPDATE` statement’s
+ * `clock_timestamp()` filter before waiting on a concurrent row lock, so
+ * callers re-read {@link selectFromUnexpiredUnrevoked} after the lock returns.
+ */
+export const lockForUpdate = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
 		qx
-			.select()
+			.select({id})
 			.from(activeTable)
-			.where(
-				and(
-					eq(id, sql.placeholder('id')),
-					sql`${expiresAt} > clock_timestamp()`,
-					isNull(revokedAt),
-					withinAbsoluteLifetime,
-				),
-			)
+			.where(eq(id, sql.placeholder('id')))
 			.limit(1)
 			.for('update')
-			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked_for_update`),
+			.prepare(`${labelPrefix}_lock_for_update`),
 })
 
 export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({

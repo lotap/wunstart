@@ -125,12 +125,16 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 	return yield* retryTransientDb(
 		db.transaction((tx) =>
 			Effect.gen(function* () {
-				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate(
-					{id: rowData.id},
-					tx,
-				)
+				/**
+				 * Lock the row by id, then re-read liveness with the execution
+				 * clock: a lock wait can cross expiry or the absolute cap, and
+				 * PostgreSQL may have evaluated the filtering statement before
+				 * the wait.
+				 */
+				yield* sessionsQueries.lockForUpdate({id: rowData.id}, tx)
+				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: rowData.id}, tx)
 
-				/** A missing row or one advanced since the outer read reloads and reclassifies. */
+				/** A missing, dead, or advanced row reloads and reclassifies. */
 				if (
 					!locked ||
 					locked.userId !== rowData.userId ||
@@ -416,12 +420,12 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 		db.transaction((tx) =>
 			Effect.gen(function* () {
 				/**
-				 * Lock and revalidate the live row in the same transaction that signs.
-				 * A bare pre-read left a TOCTOU window where a concurrent sign-out-all,
-				 * password/email change, or reuse revocation could commit before signing
-				 * and still receive fresh tokens for a dead session.
+				 * Lock and revalidate the live row in the same transaction that
+				 * signs: lock by id first, then read liveness with the execution
+				 * clock so a wait on the row lock cannot revive an expired session.
 				 */
-				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate({id}, tx)
+				yield* sessionsQueries.lockForUpdate({id}, tx)
+				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id}, tx)
 
 				if (!locked)
 					return yield* authTokenFailure({

@@ -139,7 +139,9 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 				 */
 				const [lockedUser] = yield* usersQueries.selectIdentityForUpdate({id: userId}, tx)
 
-				const [lockedSession] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate(
+				yield* sessionsQueries.lockForUpdate({id: session.id}, tx)
+
+				const [lockedSession] = yield* sessionsQueries.selectFromUnexpiredUnrevoked(
 					{id: session.id},
 					tx,
 				)

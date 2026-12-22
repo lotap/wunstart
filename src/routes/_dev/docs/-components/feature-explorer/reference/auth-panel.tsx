@@ -304,7 +304,7 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'Valid access tokens are decrypted, paired with the refresh JWS by session id, and checked with no Postgres round trip.',
 			'Refresh runs only when the access cookie is missing or invalid. The current generation rotates the session nonce and both token cookies, and records a short-lived grace token on the session for retries.',
-			'A one-generation-old refresh token replays through the grace token, revalidating the live session under a row lock held through signing so a concurrent sign-out or credential change cannot mint for a dead session. Older tokens revoke the session and notify the account owner.',
+			'A one-generation-old refresh token replays through the grace token, locking the session row by id and re-reading execution-clock liveness under a row lock held through signing so a lock wait or concurrent sign-out/credential change cannot mint for a dead session. Older tokens revoke the session and notify the account owner.',
 			'A future-generation refresh token is rejected without revoking the session.',
 			'Refresh pre-checks only the IP network; USER scope is never enforced by auth, so a USER ban never refuses a refresh or falls through to Anon. An IP ban refusal still returns 429 with the cookies unchanged.',
 			'An invalid access token falls through to refresh rather than clearing cookies; only a definitive refresh failure, or a valid access token paired with an unusable or differently paired refresh token (both cookies present), clears both cookies and continues as an Anon.',
@@ -886,10 +886,11 @@ export function AuthPanel() {
 					</PanelRow>
 					<PanelRow label="liveness check">
 						Session liveness is one prepared primary-key lookup per guarded action, never per render
-						or per row. The production Hyperdrive config must be cache-disabled: writes do not
-						invalidate cached reads, so caching cannot be left to its default. Liveness queries
-						contain <InlineCode>clock_timestamp()</InlineCode> and are uncacheable by accident;
-						never rely on that for freshness.
+						or per row; locked rechecks lock the session row by id first, then re-read liveness with
+						execution-time predicates. The production Hyperdrive config must be cache-disabled:
+						writes do not invalidate cached reads, so caching cannot be left to its default.
+						Liveness queries contain <InlineCode>clock_timestamp()</InlineCode> and are uncacheable
+						by accident; never rely on that for freshness.
 					</PanelRow>
 					<PanelRow label="remove account">
 						Requires sudo. Archives the User; the users cascade archives sessions, user-keyed email

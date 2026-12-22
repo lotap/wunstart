@@ -101,10 +101,10 @@ export const assertLiveSessionForUpdate = Effect.fn('assertLiveSessionForUpdate'
 	userId: string
 	tx: Tx
 }) {
-	const [session] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate(
-		{id: sessionId},
-		tx,
-	)
+	/** Lock first, then read liveness with the execution clock after no further lock wait. */
+	yield* sessionsQueries.lockForUpdate({id: sessionId}, tx)
+
+	const [session] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: sessionId}, tx)
 
 	if (!session)
 		return yield* deadSessionFailure({
