@@ -46,6 +46,12 @@ export const insert = createPreparedQuery({
 
 /// SELECT ///
 
+/**
+ * Locks one anchor by id for its archive cascade. A concurrent resend rotation
+ * or recovery attempt reservation either commits before the lock or waits and
+ * loses its guarded update after the row is deleted, so the archive copy
+ * matches the deleted row.
+ */
 export const select = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
@@ -54,6 +60,7 @@ export const select = createPreparedQuery({
 			.from(activeTable)
 			.where(eq(id, sql.placeholder('id')))
 			.limit(1)
+			.for('update')
 			.prepare(`${labelPrefix}_select`),
 })
 
@@ -70,6 +77,23 @@ export const selectByUser = createPreparedQuery({
 			.where(eq(nonsensitiveCols.userId, sql.placeholder('userId')))
 			.limit(1)
 			.prepare(`${labelPrefix}_select_by_user`),
+})
+
+/**
+ * Locks the User’s active anchor row for its archive cascade so a concurrent
+ * resend rotation or recovery attempt reservation cannot change the row
+ * between the select and delete.
+ */
+export const selectByUserForUpdate = createPreparedQuery({
+	vSchema: V.ByUser,
+	stmtFn: (qx) =>
+		qx
+			.select(nonsensitiveCols)
+			.from(activeTable)
+			.where(eq(nonsensitiveCols.userId, sql.placeholder('userId')))
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_select_by_user_for_update`),
 })
 
 /**

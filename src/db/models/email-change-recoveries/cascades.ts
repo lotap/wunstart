@@ -28,7 +28,7 @@ export const archiveVerified = createArchiveFn({
 })
 
 export const archiveByUser = createArchiveFn({
-	selectFn: queries.selectByUser,
+	selectFn: queries.selectByUserForUpdate,
 	selectBy: 'userId',
 	activeTable,
 	archiveTable,

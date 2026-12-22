@@ -69,6 +69,7 @@ export const selectByAnon = createPreparedQuery({
 			.select(nonsensitiveCols)
 			.from(activeTable)
 			.where(eq(anonId, sql.placeholder('anonId')))
+			.for('update')
 			.prepare(`${labelPrefix}_select_by_anon`),
 })
 
@@ -79,6 +80,7 @@ export const selectByUser = createPreparedQuery({
 			.select(nonsensitiveCols)
 			.from(activeTable)
 			.where(eq(userId, sql.placeholder('userId')))
+			.for('update')
 			.prepare(`${labelPrefix}_select_by_user`),
 })
 
@@ -89,6 +91,7 @@ export const selectByEmail = createPreparedQuery({
 			.select(nonsensitiveCols)
 			.from(activeTable)
 			.where(sql`lower(${email}) = lower(${sql.placeholder('email')})`)
+			.for('update')
 			.prepare(`${labelPrefix}_select_by_email`),
 })
 
@@ -120,6 +123,7 @@ export const selectWithPasscode = createPreparedQuery({
 			.from(activeTable)
 			.where(and(eq(id, sql.placeholder('id')), eq(passcodeHash, sql.placeholder('passcodeHash'))))
 			.limit(1)
+			.for('update')
 			.prepare(`${labelPrefix}_select_with_passcode`),
 })
 
