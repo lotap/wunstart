@@ -125,10 +125,22 @@ export const syncSubscription = createSystemOpsFn({fn: _syncSubscription, label:
 
 Alphabetical `---` dir; a read-only join may hold queries + validations only, while a join model may also own schemas/join tables, shared enums, and cascades (`models/activities---bans/`). Namespace and join rules per `Naming` in `references/queries-validations.md`.
 
+## Time- and concurrency-sensitive decisions
+
+Before coding a deadline, allowance, expiry, or race-sensitive write, identify what a timestamp represents and what can change before the write:
+
+- **History time vs decision time.** Audit timestamps, ordering fields, and retention cutoffs describe when a fact occurred or what history is being swept; write them with the database’s transaction time. Deadlines, allowances, and "still active" checks enforced by the database must reflect the time the write actually enforces the decision, after any wait on concurrent work; compute them from database time, never application or provider clocks. Stateless tokens and display formatting are not database decisions; keep their clocks consistent with their own verifier or actor.
+- **One decision, one snapshot.** Every guard, branch, and written timestamp that implements one decision must observe the same instant. Repeated current-time reads in one statement are separate observations and can disagree across a boundary. A statement-scoped time is safe only when nothing later in that statement can wait on state that changes the decision; when the statement can wait, capture one snapshot after that wait or restructure so ownership is established first and the decision happens in a later statement. Flags returned together must share one snapshot.
+- **Make the state stable before deciding.** Lock or otherwise claim the rows and state the decision depends on before reading them, verify after any wait, then write in the same transaction. Where waiting is unacceptable, use an atomic compare-and-set guard that fails closed. If a final guard misses, roll back or retry; never combine stale and fresh observations.
+- **Serialize shared decisions.** When a decision aggregates rows and writes shared derived state, concurrent transactions must serialize on the logical subject before reading the aggregate — including when no row exists yet. Acquire multiple keys in deterministic order so overlapping decisions cannot deadlock. A fresh query alone does not serialize concurrent writers.
+- **Condition the final action; do not compensate.** Optional dependent rows or actions that depend on a deadline or precondition belong in the final conditional write, not in an earlier write followed by a cleanup check. Perform post-commit effects only from state the final write confirmed.
+- **Snapshots must match deletions.** Before archiving or copying rows that concurrent writers can mutate or attach children to, either hold ownership so those writers wait until the copy and delete complete, or make the delete re-check every mutable condition the snapshot depends on and roll back/retry on mismatch.
+- **Name what cannot be atomic.** External delivery, timers, and responses happen after commit. State the accepted residual explicitly instead of implying stronger guarantees.
+
 ## Foreign-integration checklist
 
 - Secrets in env or consumer layers only, never columns.
 - Provider IDs as plain `text()` + unique index; provider enums as free-form text.
 - Webhooks as system ops (`SYSTEM_` label), idempotent by unique external ID + CAS.
-- Dates via DB `now()` (`defaultNow()` / `$onUpdate`), never provider clock math (ingesting the provider's absolute timestamps, e.g. `currentPeriodEnd`, is fine; don't compute durations from the app clock). Keep audit timestamps and retention/window cutoffs on transaction-start `now()`; use execution-time `clock_timestamp()` for security deadlines, allowances, and lock-wait-sensitive guards/writes, locking the row first before a post-lock expiry check or guarded write.
+- Dates via database time (`now()` defaults and updates), never provider clock math (ingesting the provider's absolute timestamps, e.g. `currentPeriodEnd`, is fine; don't compute durations from the app clock). For deadlines, allowances, and race-sensitive writes, apply `Time- and concurrency-sensitive decisions` above.
 - No `relations()`; no enums for sets the provider can extend.

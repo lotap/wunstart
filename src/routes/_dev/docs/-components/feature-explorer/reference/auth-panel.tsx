@@ -209,7 +209,7 @@ const restoreUserChart = `flowchart LR
   fn -->|"requireAnon + rate limit"| mw["requireAnon · rateLimit"] -->|"runOp"| op["restoreUser"]
   op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
   op -->|"verify · hash anchor code"| hash{{"AuthHasher DO"}}
-  op -->|"restore · re-point · convert bans · re-arm anchor · create session · trust network · retire anon · close"| tx[("users_archive → users · trusted_sources · user_restore_grants · activities · bans · bans_archive · email_change_recoveries · email_change_recoveries_archive · sessions · anons · anons_archive")]
+  op -->|"restore · re-point · convert bans · create session · trust network · retire anon · close · re-arm anchor"| tx[("users_archive → users · trusted_sources · user_restore_grants · activities · bans · bans_archive · email_change_recoveries · email_change_recoveries_archive · sessions · anons · anons_archive")]
   op -->|"session + access returned"| cookie[/"handler always sets auth cookies"/]
   op -->|"re-armed anchor code"| mail{{"EmailService"}}
   op -->|"log"| logs
@@ -304,7 +304,7 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'Valid access tokens are decrypted, paired with the refresh JWS by session id, and checked with no Postgres round trip.',
 			'Refresh runs only when the access cookie is missing or invalid. The current generation rotates the session nonce and both token cookies, and records a short-lived grace token on the session for retries.',
-			'A one-generation-old refresh token replays through the grace token, locking the session row by id and re-reading execution-clock liveness under a row lock held through signing so a lock wait or concurrent sign-out/credential change cannot mint for a dead session. Older tokens revoke the session and notify the account owner.',
+			'A one-generation-old refresh token replays through the grace token, locking the session row by id and re-reading liveness from one execution-time snapshot under a row lock held through signing so a lock wait or concurrent sign-out/credential change cannot mint for a dead session. Older tokens revoke the session and notify the account owner.',
 			'A future-generation refresh token is rejected without revoking the session.',
 			'Refresh pre-checks only the IP network; USER scope is never enforced by auth, so a USER ban never refuses a refresh or falls through to Anon. An IP ban refusal still returns 429 with the cookies unchanged.',
 			'An invalid access token falls through to refresh rather than clearing cookies; only a definitive refresh failure, or a valid access token paired with an unusable or differently paired refresh token (both cookies present), clears both cookies and continues as an Anon.',
@@ -445,7 +445,7 @@ const authFlows: FeatureFlow[] = [
 		],
 		charts: [{source: removeAccountChart}],
 		notes: [
-			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then inserts the current restore grant plus an anchor grant candidate that a final guarded delete removes unless the removal-archived anchor is still live at the grant write.',
+			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then writes the restore grants as its final conditional write: the current address always, and the removal-archived anchor only while its window is still live at that write.',
 			'Codes are hashed before the transaction. Notices are best-effort after commit; a send failure never fails the removal.',
 			'The op issues a fresh Anon token; the handler clears auth cookies and sets the anon cookie. A concurrent removal is a no-op success.',
 		],
@@ -480,7 +480,7 @@ const authFlows: FeatureFlow[] = [
 			'Wrong codes charge IP, credential, and the registered Anon when present; never the User. A malformed grant UUID resolves to the client invalid-grant outcome, while an unknown server grant returns the 422 invalid-grant message; a closed grant or expired window is returned as a normal outcome (`already_restored`, `grant_expired`) instead of a 422 failure.',
 			'Reactivation mints a session, records the restoring network as the account’s first trusted source, and retires the Anon inside the restore transaction; a session failure rolls the restore back, and the handler always sets auth cookies on success. USER bans are product-action restrictions and never withhold reactivation.',
 			`Resend rotates the code and restarts its code clock (${RESTORE_CODE_EXPIRATION}, capped at the window deadline); the restore window stays ${RESTORE_WINDOW} from removal.`,
-			'A CURRENT grant re-arms a still-live anchor archived by removal inside the restore transaction and sends it a fresh code after commit; an ANCHOR grant returns the User to the old address and does not re-arm the anchor (it stays archived).',
+			'A CURRENT grant re-arms the removal-archived anchor as a final conditional write after the grant close, only while its window is still live when the anchor is written; the recovery code is sent after commit only when that live row is inserted. An ANCHOR grant returns the User to the old address and does not re-arm the anchor (it stays archived).',
 		],
 		mailpit: true,
 	},
@@ -610,13 +610,14 @@ function RemovalRecoverySection() {
 					contributing weight or evidence, and a live converted{' '}
 					<InlineCode>ARCHIVED_USER</InlineCode> ban takes <InlineCode>USER</InlineCode>); restores
 					model cascades keyed by <InlineCode>usersArchiveId</InlineCode> from the users restore
-					cascade (there is no opt-in registry); re-arms the removal-archived live anchor only
-					through CURRENT and captures it for the post-commit notice; records the restoring network
-					and creates the session, retires the Anon, and mints the access token; then closes every
-					grant in the group last, re-checking the window and the verified target grant’s code on
-					execution time. The group lock serializes CURRENT and ANCHOR grants. A taken address or an
-					expiry crossed during a wait rolls the whole transaction back, with an expired window
-					returned as the expiry outcome.
+					cascade (there is no opt-in registry); records the restoring network and creates the
+					session, retires the Anon, and mints the access token; then closes every grant in the
+					group after every wait, re-checking the window and the verified target grant’s code from
+					one execution-time snapshot. After the close, a CURRENT restore re-arms the
+					removal-archived anchor only if the anchor window is still live at that final write, so an
+					expired anchor is never inserted and its notice is suppressed. The group lock serializes
+					CURRENT and ANCHOR grants. A taken address or an expiry crossed during a wait rolls the
+					whole transaction back, with an expired window returned as the expiry outcome.
 				</PanelRow>
 				<PanelRow label="session">
 					Inside the same restore transaction, the reactivation creates the session and access token
@@ -664,9 +665,9 @@ function SessionsAndTokensSection() {
 					A {REFRESH_GRACE_SECONDS}-second encrypted successor nonce (
 					<InlineCode>graceExpiresAt</InlineCode>, from{' '}
 					<InlineCode>REFRESH_GRACE_SECONDS</InlineCode> in{' '}
-					<InlineCode>src/db/ops/auth/sessions/consts.ts</InlineCode>). A token one generation
-					behind replays through it; anything older revokes the session and notifies the owner. A
-					future generation is rejected without revoking.
+					<InlineCode>src/db/models/sessions/consts.ts</InlineCode>). A token one generation behind
+					replays through it; anything older revokes the session and notifies the owner. A future
+					generation is rejected without revoking.
 				</PanelRow>
 				<PanelRow label="auth generation">
 					Each User carries a monotonic generation that password change, email change, email-change
@@ -894,18 +895,18 @@ export function AuthPanel() {
 						or per row; locked rechecks lock the session row by id first, then re-read liveness with
 						execution-time predicates. The production Hyperdrive config must be cache-disabled:
 						writes do not invalidate cached reads, so caching cannot be left to its default.
-						Liveness queries contain <InlineCode>clock_timestamp()</InlineCode> and are uncacheable
-						by accident; never rely on that for freshness.
+						Liveness queries use execution-time predicates and are uncacheable by accident; never
+						rely on that for freshness.
 					</PanelRow>
 					<PanelRow label="remove account">
 						Requires sudo. Archives the User; the users cascade archives sessions, user-keyed email
 						verifications, and the recovery anchor, archives the account’s trusted sources,
 						re-points activities and bans including archive twins, and re-points archived anon rows
 						to the user archive. The same transaction retires remaining passcodes for the removed
-						current address (including anon-keyed rows, not the recovery anchor address) and inserts
-						the current restore grant plus an anchor grant candidate that a final guarded delete
-						removes unless the removal-archived anchor is still live at the grant write. The op
-						issues a fresh Anon token; the handler clears auth cookies and sets the anon cookie.
+						current address (including anon-keyed rows, not the recovery anchor address) and writes
+						the restore grants as its final conditional write: the current address always, and the
+						removal-archived anchor only while its window is still live at that write. The op issues
+						a fresh Anon token; the handler clears auth cookies and sets the anon cookie.
 					</PanelRow>
 					<PanelRow label="repeat removal">
 						A concurrent removal is treated as success; the desired end state is already true.
