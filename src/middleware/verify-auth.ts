@@ -65,7 +65,7 @@ export const verifyAuth = createMiddleware()
 
 				return next({context: toAuthContext({refreshToken, userId, sudoExpiresAt})})
 			} catch (error) {
-				/** Direct 429 from an op control failure. Propagate untouched */
+				/** Direct KnownServerError from op control mapping (429/503). Propagate untouched */
 				if (error instanceof KnownServerError) throw error
 
 				/**

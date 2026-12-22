@@ -308,7 +308,7 @@ const authFlows: FeatureFlow[] = [
 			'A future-generation refresh token is rejected without revoking the session.',
 			'Refresh pre-checks only the IP network; USER scope is never enforced by auth, so a USER ban never refuses a refresh or falls through to Anon. An IP ban refusal still returns 429 with the cookies unchanged.',
 			'An invalid access token falls through to refresh rather than clearing cookies; only a definitive refresh failure, or a valid access token paired with an unusable or differently paired refresh token (both cookies present), clears both cookies and continues as an Anon.',
-			'Direct op control failures — a ban refusal or allowance denial — surface as a direct 429 with the cookies unchanged; verifyAuth and verifyAnon rethrow KnownServerError before any token fallback. Infrastructure failures during initial verification or fresh Anon signing surface as a 503 with the cookies unchanged; a failed best-effort Anon renewal keeps the current verified token.',
+			'Direct op control failures — a ban refusal or allowance denial — surface as a direct 429, and rollback-safe conflicts still failing after bounded retries surface as a direct 503; both keep the cookies unchanged. verifyAuth and verifyAnon rethrow KnownServerError before any token fallback. Infrastructure failures during initial verification or fresh Anon signing surface as a 503 with the cookies unchanged; a failed best-effort Anon renewal keeps the current verified token.',
 		],
 	},
 	{
@@ -478,7 +478,7 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'The page is signed out only and takes the grant id from the path and the code; the email is never shown or requested.',
 			'Wrong codes charge IP, credential, and the registered Anon when present; never the User. A malformed grant UUID resolves to the client invalid-grant outcome, while an unknown server grant returns the 422 invalid-grant message; a closed grant or expired window is returned as a normal outcome (`already_restored`, `grant_expired`) instead of a 422 failure.',
-			'Reactivation mints a session, records the restoring network as the account’s first trusted source, and retires the Anon inside the restore transaction; a session failure rolls the restore back, and the handler always sets auth cookies on success. USER bans are product-action restrictions and never withhold reactivation.',
+			'Reactivation creates the session, retires the Anon, and records the restoring network as the account’s first trusted source inside the restore transaction; a session failure rolls the restore back, and the handler always sets auth cookies on success. USER bans are product-action restrictions and never withhold reactivation.',
 			`Resend rotates the code and restarts its code clock (${RESTORE_CODE_EXPIRATION}, capped at the window deadline); the current-address grant keeps its ${RESTORE_WINDOW} deadline from removal while the anchor grant preserves the recovery anchor’s original deadline, and neither is extended by resend.`,
 			'A CURRENT grant re-arms the removal-archived anchor as a final conditional write after the grant close, only while its window is still live when the anchor is written; the recovery code is sent after commit only when that live row is inserted. An ANCHOR grant returns the User to the old address and does not re-arm the anchor (it stays archived).',
 		],
@@ -605,29 +605,30 @@ function RemovalRecoverySection() {
 					The signed-out page takes the grant id and the code. A successful transaction locks the
 					grant group, re-inserts the User with the archived id and creation time, the grant email,
 					no password, and the archived <InlineCode>authGeneration</InlineCode> plus one; re-points
-					activities and bans (activity targets re-point while canonical{' '}
-					<InlineCode>activity_ban_scopes</InlineCode> rows stay with the activity; after the lock
-					wait, two active <InlineCode>ARCHIVED_USER</InlineCode>/<InlineCode>USER</InlineCode> bans
-					merge and archive the merged-away row, while an expired sibling archives without
-					contributing weight or evidence, and a live converted{' '}
-					<InlineCode>ARCHIVED_USER</InlineCode> ban takes <InlineCode>USER</InlineCode>); restores
-					model cascades keyed by <InlineCode>usersArchiveId</InlineCode> from the users restore
-					cascade (there is no opt-in registry); records the restoring network and creates the
-					session, retires the Anon, and mints the access token; then captures one database
-					evaluation time after the waits and closes every grant in the group only if the verified
-					target grant’s window and code are live at that evaluation time. With the same time, a
-					CURRENT restore re-arms the removal-archived anchor only if the anchor window is still
-					live, so an expired anchor is never inserted and its notice is suppressed. The group lock
-					serializes CURRENT and ANCHOR grants. A taken address or an expiry crossed during a wait
-					rolls the whole transaction back, with an expired window returned as the expiry outcome.
+					activities (activity targets re-point while canonical{' '}
+					<InlineCode>activity_ban_scopes</InlineCode> rows stay with the activity) through the
+					users restore cascade (there is no opt-in registry); creates the session, retires the
+					Anon, and records the restoring network as the account’s first trusted source; then locks
+					the removed-user ban rows in id order and captures one shared final database evaluation
+					time. That same time merges/archives restored bans: two active{' '}
+					<InlineCode>ARCHIVED_USER</InlineCode>/<InlineCode>USER</InlineCode> bans merge and
+					archive the merged-away row, while an expired sibling drops without weight or evidence,
+					and a live converted <InlineCode>ARCHIVED_USER</InlineCode> takes{' '}
+					<InlineCode>USER</InlineCode>. The access token is minted with the sudo lease, every grant
+					in the group closes only if the verified target grant’s window and code are live at that
+					time, and, with the same time, a CURRENT restore re-arms the removal-archived anchor only
+					if the anchor window is still live, so an expired anchor is never inserted and its notice
+					is suppressed. The group lock serializes CURRENT and ANCHOR grants. A taken address or an
+					expiry crossed during a wait rolls the whole transaction back, with an expired window
+					returned as the expiry outcome.
 				</PanelRow>
 				<PanelRow label="session">
-					Inside the same restore transaction, the reactivation creates the session and access token
-					with the sudo lease, records the restoring network as the account’s first trusted source,
-					and retires the Anon; a session failure rolls the restore back. The handler always sets
-					the auth cookies on success, and the client clears its identity cache before redirecting.
-					Only the anchor recovery-code email is sent after commit. A <InlineCode>USER</InlineCode>{' '}
-					ban is a product-action restriction and never withholds the session.
+					Inside the same restore transaction, the reactivation creates the session, retires the
+					Anon, and records the restoring network as the account’s first trusted source; a session
+					failure rolls the restore back. The handler always sets the auth cookies on success, and
+					the client clears its identity cache before redirecting. Only the anchor recovery-code
+					email is sent after commit. A <InlineCode>USER</InlineCode> ban is a product-action
+					restriction and never withholds the session.
 				</PanelRow>
 				<PanelRow label="limits">
 					Pre-check bans for the client IP, the Anon, and the grant email (excluding{' '}
@@ -696,11 +697,13 @@ function SessionsAndTokensSection() {
 			<Prose>
 				A definitive invalid refresh token clears both auth cookies and continues as an Anon. Op
 				control failures such as a ban refusal or auth attempt allowance denial surface as a direct
-				429 with the cookies unchanged. An infrastructure failure during initial verification or
-				fresh Anon signing is rejected with 503 before the handler; a failed best-effort Anon
-				renewal keeps the verified token. Middleware & identity owns that decision table. Per-token
-				failure weights live in <PanelLink panel="abuse">Rate limits & bans</PanelLink>; the table
-				owns the states and weights.
+				429 with the cookies unchanged; rollback-safe conflicts that exhaust their bounded retries
+				surface as a direct 503 with the shared service-unavailable message. An infrastructure
+				failure during initial verification or fresh Anon signing is rejected with 503 before the
+				handler; a failed best-effort Anon renewal keeps the verified token. Middleware & identity
+				owns that decision table. Per-token failure weights live in{' '}
+				<PanelLink panel="abuse">Rate limits & bans</PanelLink>; the table owns the states and
+				weights.
 			</Prose>
 		</PanelSection>
 	)
@@ -895,10 +898,12 @@ export function AuthPanel() {
 					<PanelRow label="liveness check">
 						Session liveness is one prepared primary-key lookup per guarded action, never per render
 						or per row; locked checks lock the session row by id first, capture a database
-						evaluation time after that wait, and evaluate liveness against it. The production
-						Hyperdrive config must be cache-disabled: writes do not invalidate cached reads, so
-						caching cannot be left to its default. Liveness queries use evaluation-time predicates
-						and are uncacheable by accident; never rely on that for freshness.
+						evaluation time after that wait, and evaluate liveness against it. Once locked live,
+						later waits on other rows do not re-run expiry or absolute-cap checks; a concurrent
+						sign-out or revocation still waits on the Session row lock. The production Hyperdrive
+						config must be cache-disabled: writes do not invalidate cached reads, so caching cannot
+						be left to its default. Liveness queries use evaluation-time predicates and are
+						uncacheable by accident; never rely on that for freshness.
 					</PanelRow>
 					<PanelRow label="remove account">
 						Requires sudo. Archives the User; the users cascade archives sessions, user-keyed email

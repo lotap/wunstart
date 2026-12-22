@@ -83,7 +83,7 @@ const identityOutcomes = [
 	{
 		situation: 'KnownServerError',
 		outcome:
-			'Direct op control failures, such as a ban refusal or auth attempt allowance 429, propagate untouched without clearing cookies. verifyAuth and verifyAnon rethrow KnownServerError first; the request does not fall through to an Anon. Refresh checks IP scope only: a USER ban never refuses refresh or auth, and an IP refusal keeps the cookies.',
+			'Direct op control failures, such as a ban refusal or auth attempt allowance 429, or an exhausted-retry 503, propagate untouched without clearing cookies. verifyAuth and verifyAnon rethrow KnownServerError first; the request does not fall through to an Anon. Refresh checks IP scope only: a USER ban never refuses refresh or auth, and an IP refusal keeps the cookies.',
 		mono: true,
 	},
 	{

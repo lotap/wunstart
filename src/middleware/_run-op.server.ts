@@ -55,16 +55,18 @@ type RunArgs<L extends Layers, T extends Op<L>> = {
  * Convenience function to reduce boilerplate in middleware & server fns
  *
  * - unwraps Effect result into plain value
- * - answers the two control failures as direct 429s carrying their own
- *   messages: `AuthAttemptAllowanceError` and a ban-refusal `RateLimitError`.
- *   The in-memory limiter remains for the request lanes, not op refusals
+ * - answers a ban-refusal `RateLimitError` or `AuthAttemptAllowanceError`
+ *   as a direct 429 carrying its message, and exhausted rollback-safe retry
+ *   conflicts (`ServiceUnavailableError`) as a direct 503 with the shared safe
+ *   message. The in-memory limiter remains for the request lanes, not op
+ *   refusals
  * - any other failure rejects the promise (throws), so callers handle their own
  *   error classification, e.g. the auth middlewares decide the request's
  *   identity state inline (see `verify-auth.ts` / `verify-anon.ts`)
  * - wraps entire op in createServerOnlyFn to prevent client-side leakage
  *
  * @returns The op's success value; or rejects with the op's failure, or
- *          throws a 429 carrying the control failure's message
+ *          throws a 429 or 503 carrying the mapped failure's message
  */
 export const runOp = createServerOnlyFn(
 	async <T extends Op<L>, const L extends Layers>(args: RunArgs<L, T>): Promise<OpResult<T>> => {

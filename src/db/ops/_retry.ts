@@ -33,7 +33,9 @@ const retryOn =
  * lock/statement timeouts. Connection drops are deliberately excluded — they
  * can occur after COMMIT but before the response arrives, so re-running the
  * transaction could duplicate non-repeatable work (activities, credential
- * changes, restore/removal side effects).
+ * changes, restore/removal side effects). Once bounded retries are exhausted,
+ * rollback-safe Postgres errors convert to the weight-0
+ * `ServiceUnavailableError` (`runOp` maps it to 503).
  *
  * Safe around `db.transaction(...)` calls: every statement inside rolls back on
  * failure, so a retry re-runs the work in a fresh transaction. Do not wrap
@@ -55,7 +57,9 @@ export const retryTransientDb = retryOn(isRollbackSafePgError)
  * no active row and can return the winner’s archive row.
  *
  * Connection drops are excluded for the same reason as {@link retryTransientDb}:
- * the first attempt may have committed already.
+ * the first attempt may have committed already. Rollback-safe Postgres errors
+ * convert to `ServiceUnavailableError` after exhaustion; `ArchiveCountMismatchError`
+ * retries but is left as its own class.
  *
  * Use for any transaction that can retire a row another writer may archive
  * (the sign-in/sign-up flows that retire an Anon, for example).
@@ -70,6 +74,8 @@ export const retryTransientOrArchiveRace = retryOn(
  * statement aborted: deadlocks, serialization conflicts, lock/statement timeouts.
  * Never on connection errors, which can fire after a standalone statement already
  * committed (response lost mid-flight) and would double-apply on re-execution.
+ * Once bounded retries are exhausted, rollback-safe Postgres errors convert to
+ * `ServiceUnavailableError`.
  *
  * Use for non-idempotent standalone statements (e.g. `SET attempts = attempts + 1`).
  */
