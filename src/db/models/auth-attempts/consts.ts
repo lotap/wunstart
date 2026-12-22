@@ -19,7 +19,8 @@ export const AUTH_ATTEMPT_WINDOW = '10 minutes'
 export const AUTH_ATTEMPT_ALLOWANCE = {credential: 12, network: 60, account: 12} as const
 
 /**
- * How long an auth attempt row survives after its window closes. Long enough to read a
+ * How long an auth attempt row is retained from `windowStart` (when its window
+ * opened), matching `deleteByCutoff` in `queries.ts`. Long enough to read a
  * just-closed window while investigating; one row per key, so the sweep only has
  * to stop the key set growing, not trim rows within a key
  */

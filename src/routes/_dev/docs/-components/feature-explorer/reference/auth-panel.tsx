@@ -206,8 +206,7 @@ const restoreUserChart = `flowchart LR
   op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
   op -->|"verify · hash anchor code"| hash{{"AuthHasher DO"}}
   op -->|"restore · re-point · convert bans · re-arm anchor · create session · retire anon · close"| tx[("users_archive → users · user_restore_grants · activities · bans · bans_archive · email_change_recoveries · email_change_recoveries_archive · sessions · anons · anons_archive")]
-  op -->|"auth-generation race"| race["reactivated · no session"]
-  op -->|"session + access returned"| cookie[/"handler sets auth cookies"/]
+  op -->|"session + access returned"| cookie[/"handler always sets auth cookies"/]
   op -->|"re-armed anchor code"| mail{{"EmailService"}}
   op -->|"log"| logs
   page -->|"resend"| resendFn["handleResendRestoreCode"] -->|"rotate · send"| mail`
@@ -463,7 +462,7 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'The page is signed out only and takes the grant id from the path and the code; the email is never shown or requested.',
 			'Wrong codes charge IP, credential, and the registered Anon when present; never the User. A malformed grant UUID resolves to the client invalid-grant outcome, while an unknown server grant returns the 422 invalid-grant message; a closed grant or expired window is returned as a normal outcome (`already_restored`, `grant_expired`) instead of a 422 failure.',
-			'Reactivation mints a session and retires the Anon inside the restore transaction unless the auth-generation race wins; the handler sets auth cookies when a session is returned. Only that race leaves the User restored without a session (the page’s `restoredWithoutSession` state). USER bans are product-action restrictions and never withhold reactivation.',
+			'Reactivation mints a session and retires the Anon inside the restore transaction; a session failure rolls the restore back, and the handler always sets auth cookies on success. USER bans are product-action restrictions and never withhold reactivation.',
 			`Resend rotates the code and restarts its code clock (${RESTORE_CODE_EXPIRATION}, capped at the window deadline); the restore window stays ${RESTORE_WINDOW} from removal.`,
 			'A CURRENT grant re-arms a still-live anchor archived by removal inside the restore transaction and sends it a fresh code after commit; an ANCHOR grant returns the User to the old address and does not re-arm the anchor (it stays archived).',
 		],
@@ -600,12 +599,11 @@ function RemovalRecoverySection() {
 				</PanelRow>
 				<PanelRow label="session">
 					Inside the same restore transaction, the reactivation creates the session and access token
-					with the sudo lease and retires the Anon unless the auth-generation race wins; the handler
-					sets the auth cookies when a session is returned. Only the anchor recovery-code email is
-					sent after commit. A <InlineCode>USER</InlineCode> ban is a product-action restriction and
-					never withholds the session; only that race leaves the User restored without a session.
-					The page shows its <InlineCode>restoredWithoutSession</InlineCode> state for the race, and
-					the client clears its identity cache before redirecting.
+					with the sudo lease and retires the Anon; a session failure rolls the restore back. The
+					handler always sets the auth cookies on success, and the client clears its identity cache
+					before redirecting. Only the anchor recovery-code email is sent after commit. A{' '}
+					<InlineCode>USER</InlineCode> ban is a product-action restriction and never withholds the
+					session.
 				</PanelRow>
 				<PanelRow label="limits">
 					Pre-check bans for the client IP, the Anon, and the grant email (excluding{' '}

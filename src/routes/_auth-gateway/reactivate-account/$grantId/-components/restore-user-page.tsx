@@ -70,18 +70,6 @@ function OutcomeHeading({children}: {children: ReactNode}) {
 	)
 }
 
-function RestoredState() {
-	return (
-		<div className="mx-auto flex w-full max-w-sm flex-col items-center p-4 text-center">
-			<OutcomeHeading>Account reactivated</OutcomeHeading>
-			<p className="mb-8 text-base leading-relaxed text-muted-foreground">
-				Your account is back. Sign in to continue; you can set a password from Settings.
-			</p>
-			<RouterButton to="/sign-in">Go to sign in</RouterButton>
-		</div>
-	)
-}
-
 function OutcomeStateView({state}: {state: OutcomeState}) {
 	const copy = OUTCOME_STATES[state.kind]
 
@@ -106,8 +94,6 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 			: null,
 	)
 
-	const [restoredWithoutSession, setRestoredWithoutSession] = useState(false)
-
 	const form = useConfiguredAppForm({
 		defaultValues: {grantId, code: ''},
 		onSubmitSchema: RestoreUserCredentials,
@@ -118,12 +104,6 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 
 			if (result.outcome === 'grant_expired' || result.outcome === 'already_restored') {
 				setOutcome({kind: result.outcome, message: result.message})
-
-				return
-			}
-
-			if (!result.signedIn) {
-				setRestoredWithoutSession(true)
 
 				return
 			}
@@ -151,8 +131,6 @@ export function RestoreUserPage({grantId}: {grantId: string}) {
 	const isSubmitting = useSelector(form.atom, (state) => state.isSubmitting)
 
 	if (outcome) return <OutcomeStateView state={outcome} />
-
-	if (restoredWithoutSession) return <RestoredState />
 
 	return (
 		<div className="mx-auto flex w-full max-w-sm flex-col items-center p-4">

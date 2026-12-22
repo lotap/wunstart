@@ -16,9 +16,8 @@ import {rateLimit} from '#/middleware/rate-limit.ts'
 import {createAnonServerFn} from './_create-server-fn.ts'
 
 /**
- * Signed-out restore of a removed User from a restore grant. A successful restore mints a
- * sign-in-like session unless the auth-generation race wins; the response tells
- * the page which state to show. Terminal grant states are returned as outcomes
+ * Signed-out restore of a removed User from a restore grant. A successful restore
+ * always sets the auth cookies; terminal grant states are returned as outcomes
  * so the page can stop asking for a code.
  */
 export const handleRestoreUser = createAnonServerFn({method: 'POST'})
@@ -43,13 +42,9 @@ export const handleRestoreUser = createAnonServerFn({method: 'POST'})
 				layers: [authLayer, dbLayer, emailLayer],
 			})
 
-			if (result.session && result.access)
-				setAuthCookies({access: result.access, session: result.session})
+			setAuthCookies({access: result.access, session: result.session})
 
-			return {
-				outcome: 'restored' as const,
-				signedIn: Boolean(result.session && result.access),
-			}
+			return {outcome: 'restored' as const}
 		} catch (error) {
 			if (Schema.is(RestoreGrantExpiredError)(error))
 				return {outcome: 'grant_expired' as const, message: error.message}

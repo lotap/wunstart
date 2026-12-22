@@ -126,8 +126,7 @@ export function AuthFeature() {
 					<PanelRow label="Account reactivation">
 						Open the removal notice’s address and enter the {RESTORE_CODE_LENGTH}-digit code. The
 						page never asks for or shows the email. The account is passwordless and reactivation
-						signs you in; only a rare auth-generation race leaves it restored without a session.
-						Details in the Auth reference.
+						signs you in. Details in the Auth reference.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>
