@@ -24,60 +24,55 @@ const _registerAnon = Effect.fn('registerAnon')(function* ({
 	city: string | null
 	region: string | null
 }) {
-	const {
-		id,
-		ipAddresses: _ipAddresses,
-		userAgents: _userAgents,
-		countries: _countries,
-		cities: _cities,
-		regions: _regions,
-		createdAt: tokenCreatedAt,
-	} = anonTokenPayload
-
-	const ipAddresses = appendUniqueBounded(
-		_ipAddresses,
-		ipAddress,
-		ANON_METADATA_COOKIE_CAPS.ipAddresses,
-	)
-
-	const userAgents = appendUniqueBounded(
-		_userAgents,
-		userAgent,
-		ANON_METADATA_COOKIE_CAPS.userAgents,
-	)
-
-	const countries = appendUniqueBounded(_countries, country, ANON_METADATA_COOKIE_CAPS.countries)
-
-	const cities = appendUniqueBounded(_cities, city, ANON_METADATA_COOKIE_CAPS.cities)
-
-	const regions = appendUniqueBounded(_regions, region, ANON_METADATA_COOKIE_CAPS.regions)
-
-	yield* anonQueries.insert({
-		id,
-		tokenCreatedAt,
-		ipAddresses,
-		userAgents,
-		countries,
-		cities,
-		regions,
-	})
-
-	const payload = {
-		...anonTokenPayload,
-		registered: true,
-		ipAddresses,
-		userAgents,
-		countries,
-		cities,
-		regions,
+	const metadata = {
+		ipAddresses: appendUniqueBounded(
+			anonTokenPayload.ipAddresses,
+			ipAddress,
+			ANON_METADATA_COOKIE_CAPS.ipAddresses,
+		),
+		userAgents: appendUniqueBounded(
+			anonTokenPayload.userAgents,
+			userAgent,
+			ANON_METADATA_COOKIE_CAPS.userAgents,
+		),
+		countries: appendUniqueBounded(
+			anonTokenPayload.countries,
+			country,
+			ANON_METADATA_COOKIE_CAPS.countries,
+		),
+		cities: appendUniqueBounded(anonTokenPayload.cities, city, ANON_METADATA_COOKIE_CAPS.cities),
+		regions: appendUniqueBounded(
+			anonTokenPayload.regions,
+			region,
+			ANON_METADATA_COOKIE_CAPS.regions,
+		),
 	}
 
-	const {token} = yield* generateAnonToken(payload)
+	/**
+	 * An unregistered token is stateless, so its id was never persisted or
+	 * referenced. A saved stale token can replay an id whose registration was
+	 * later archived; minting a fresh id on registration prevents resurrecting
+	 * archived ids and old Anon-ban targets. Verification and other flows read
+	 * the registered payload's id, so the row, returned token/payload, and
+	 * logging all use the fresh id. `createdAt` stays the identity's birth and
+	 * the metadata carries over.
+	 */
+	const {token, payload} = yield* generateAnonToken({
+		...metadata,
+		createdAt: anonTokenPayload.createdAt,
+		registered: true,
+	})
+
+	yield* anonQueries.insert({
+		...metadata,
+		id: payload.id,
+		tokenCreatedAt: payload.createdAt,
+	})
 
 	return {
 		token,
 		payload,
-		logging: {anonId: id},
+		logging: {anonId: payload.id},
 	}
 })
 

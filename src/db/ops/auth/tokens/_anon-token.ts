@@ -64,6 +64,8 @@ export const ANON_METADATA_COOKIE_CAPS = {
 
 /**
  * Generates a JSON Web Signature (JWS) token with a random uuid.
+ * `id` defaults to a fresh random uuid; registration omits it so a stateless
+ * unregistered token's id is never reused for the registered Anon.
  * This implementation generates a unique salt per token that is stored in a custom `s` header.
  * Using a unique salt per token mitigates some risks of rainbow table attacks and limits exposure if the derived key is compromised
  */
