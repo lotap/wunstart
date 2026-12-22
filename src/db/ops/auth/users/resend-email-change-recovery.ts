@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {DB} from '#/db/index.ts'
 import {RECOVERY_CODE_LENGTH} from '#/db/models/email-change-recoveries/consts.ts'
 import * as recoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
@@ -87,15 +88,35 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 	let rotatedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
 
 	if (activeAnchors.length === 1 && anchor) {
-		const [rotated] = yield* recoveriesQueries
-			.rotateCode({
-				id: anchor.id,
-				codeHash: anchor.codeHash,
-				nextCodeHash: codeHash,
-			})
-			.pipe(retryRollbackSafeDb)
+		const db = yield* DB
 
-		/** A refused floor, a concurrent resend, or an archived row sends nothing */
+		const [rotated] = yield* retryRollbackSafeDb(
+			db.transaction((tx) =>
+				Effect.gen(function* () {
+					yield* recoveriesQueries.lockAnchorEmail({anchorEmail: anchor.anchorEmail}, tx)
+
+					/** Recheck the whole address under the lock; another active anchor can appear after the entry read. */
+					const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
+						{anchorEmail: anchor.anchorEmail},
+						tx,
+					)).filter((candidate) => candidate.isWindowActive)
+
+					if (activeAnchorsForAddress.length !== 1 || activeAnchorsForAddress[0]?.id !== anchor.id)
+						return []
+
+					return yield* recoveriesQueries.rotateCode(
+						{
+							id: anchor.id,
+							codeHash: anchor.codeHash,
+							nextCodeHash: codeHash,
+						},
+						tx,
+					)
+				}),
+			),
+		)
+
+		/** A refused floor, a concurrent resend, an ambiguous address, or an archived row sends nothing */
 		if (rotated)
 			rotatedAnchor = {
 				anchorEmail: rotated.anchorEmail,

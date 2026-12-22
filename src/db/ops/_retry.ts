@@ -2,7 +2,7 @@ import {Effect, Schedule, Schema} from 'effect'
 
 import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
 
-import {isRollbackSafePgError, isTransientPgError} from './_extract-pg-error.ts'
+import {isRollbackSafePgError} from './_extract-pg-error.ts'
 
 const transientDbRetrySchedule = Schedule.exponential('100 millis', 2).pipe(Schedule.jittered)
 
@@ -18,19 +18,23 @@ const retryOn =
 		)
 
 /**
- * Retries a failing effect only when the failure is a transient Postgres condition
- * (connection drops, deadlocks, serialization conflicts).
+ * Retries a failing effect only on Postgres errors that guarantee the statement
+ * and enclosing transaction were aborted: deadlocks, serialization conflicts,
+ * lock/statement timeouts. Connection drops are deliberately excluded — they
+ * can occur after COMMIT but before the response arrives, so re-running the
+ * transaction could duplicate non-repeatable work (activities, credential
+ * changes, restore/removal side effects).
  *
- * Safe around `db.transaction(...)` calls, because every statement inside rolls back on
- * failure, so a retry re-runs the work in a fresh transaction. For standalone statements prefer
- * {@link retryRollbackSafeDb} unless the statement is read-only or re-execution is
- * otherwise harmless (e.g. guarded by a row-scoped predicate). Do not wrap individual
- * statements inside the transaction, as Postgres aborts the transaction on the first error.
+ * Safe around `db.transaction(...)` calls: every statement inside rolls back on
+ * failure, so a retry re-runs the work in a fresh transaction. Do not wrap
+ * individual statements inside the transaction, as Postgres aborts the
+ * transaction on the first error.
  */
-export const retryTransientDb = retryOn(isTransientPgError)
+export const retryTransientDb = retryOn(isRollbackSafePgError)
 
 /**
- * Retries on transient Postgres failures or a lost concurrent-archive race.
+ * Retries on rollback-guaranteed Postgres failures or a lost concurrent-archive
+ * race.
  *
  * An archive reads its rows, inserts copies, then deletes by id. Two writers
  * can both select the same row; the loser’s delete succeeds but returns zero
@@ -40,11 +44,14 @@ export const retryTransientDb = retryOn(isTransientPgError)
  * duplicate. Let it roll the transaction back and retry; the next attempt sees
  * no active row and can return the winner’s archive row.
  *
+ * Connection drops are excluded for the same reason as {@link retryTransientDb}:
+ * the first attempt may have committed already.
+ *
  * Use for any transaction that can retire a row another writer may archive
  * (the sign-in/sign-up flows that retire an Anon, for example).
  */
 export const retryTransientOrArchiveRace = retryOn(
-	(error) => isTransientPgError(error) || Schema.is(ArchiveCountMismatchError)(error),
+	(error) => isRollbackSafePgError(error) || Schema.is(ArchiveCountMismatchError)(error),
 )
 
 /**

@@ -6,7 +6,7 @@ import * as recoveriesCascades from '#/db/models/email-change-recoveries/cascade
 import {RECOVERY_ANCHOR_RETENTION_WINDOW} from '#/db/models/email-change-recoveries/consts.ts'
 import * as recoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
 import {createSystemOpsFn} from '#/db/ops/_create-ops-fn.ts'
-import {extractPgCode, isTransientPgError} from '#/db/ops/_extract-pg-error.ts'
+import {extractPgCode, isRollbackSafePgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
 
 /**
@@ -33,16 +33,17 @@ const _scrubExpiredRecoveryAnchors = Effect.fn('scrubExpiredRecoveryAnchors')(fu
 			.pipe(
 				/**
 				 * Retry a raced batch in a fresh transaction: ArchiveCountMismatch is a
-				 * concurrent archive, 23503 a parent removed mid-batch, and transient
-				 * errors are retryable. A persistently raced batch stops this run; the
-				 * next daily run resumes from the backlog.
+				 * concurrent archive, 23503 a parent removed mid-batch, and
+				 * rollback-guaranteed Postgres errors are retryable. A persistently
+				 * raced batch stops this run; the next daily run resumes from the
+				 * backlog.
 				 */
 				Effect.retry({
 					times: 2,
 					schedule: Schedule.exponential('100 millis', 2).pipe(Schedule.jittered),
 					while: (error) =>
 						Schema.is(ArchiveCountMismatchError)(error) ||
-						isTransientPgError(error) ||
+						isRollbackSafePgError(error) ||
 						(Schema.is(EffectDrizzleQueryError)(error) && extractPgCode(error) === '23503'),
 				}),
 				Effect.catchTags({

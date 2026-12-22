@@ -54,6 +54,10 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 }) {
 	const [existing] = yield* recoveriesQueries.selectByUser({userId}, tx)
 
+	const affectedAnchorEmail = existing?.isWindowActive ? existing.anchorEmail : previousEmail
+
+	yield* recoveriesQueries.lockAnchorEmail({anchorEmail: affectedAnchorEmail}, tx)
+
 	if (existing?.isWindowActive) {
 		if (existing.anchorEmail.toLowerCase() === newEmail.toLowerCase()) {
 			yield* recoveriesCascades.archive({id: existing.id}, {tx})

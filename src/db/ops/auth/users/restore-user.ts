@@ -133,13 +133,17 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 
 	/** CURRENT re-arms the live anchor; hash outside the transaction. */
 	let anchorCode: {code: string; codeHash: string} | null = null
+	let anchorToRearmEmail: string | null = null
 
 	if (grant.kind === 'CURRENT') {
 		const [anchor] = yield* emailChangeRecoveriesQueries.archiveSelectLiveByUsersArchiveId({
 			usersArchiveId: grant.usersArchiveId,
 		})
 
-		if (anchor) anchorCode = yield* generateRestoreCode().pipe(withPreAuthHashing(ipAddress))
+		if (anchor) {
+			anchorToRearmEmail = anchor.anchorEmail
+			anchorCode = yield* generateRestoreCode().pipe(withPreAuthHashing(ipAddress))
+		}
 	}
 
 	const [archived] = yield* usersQueries.archiveSelectByArchiveId({
@@ -208,6 +212,9 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 						meta: {grantId: grant.id},
 						message: RESTORE_CODE_EXPIRED_MESSAGE,
 					})
+
+				if (anchorToRearmEmail)
+					yield* emailChangeRecoveriesQueries.lockAnchorEmail({anchorEmail: anchorToRearmEmail}, tx)
 
 				const [restoredUser] = yield* usersCascades.restore(
 					{

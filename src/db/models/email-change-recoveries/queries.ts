@@ -1,6 +1,6 @@
 import {and, asc, desc, eq, getColumns, isNotNull, sql} from 'drizzle-orm'
 
-import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
+import {createPreparedQuery, createQueryFn} from '#/db/helpers/query-fns.ts'
 
 import {RECOVERY_CODE_EXPIRATION, RECOVERY_RESEND_FLOOR, RECOVERY_WINDOW} from './consts.ts'
 import {activeTable, archiveTable, tableName} from './schemas.ts'
@@ -85,6 +85,18 @@ export const selectByAnchorEmail = createPreparedQuery({
 			.from(activeTable)
 			.where(sql`lower(${anchorEmail}) = lower(${sql.placeholder('anchorEmail')})`)
 			.prepare(`${labelPrefix}_select_by_anchor_email`),
+})
+
+/**
+ * Serializes anchor creation/change with recovery and resend for one address.
+ * The lock is held until the transaction ends, so the authoritative
+ * `selectByAnchorEmail` count cannot race a concurrent anchor insert or clear.
+ * Every writer that creates or alters a live anchor takes the same lock.
+ */
+export const lockAnchorEmail = createQueryFn({
+	vSchema: V.ByAnchorEmail,
+	query: (qx, input) =>
+		qx.execute(sql`select pg_advisory_xact_lock(hashtextextended(lower(${input.anchorEmail}), 0))`),
 })
 
 /**

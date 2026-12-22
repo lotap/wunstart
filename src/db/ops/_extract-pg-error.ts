@@ -110,13 +110,12 @@ const reasonOf = (cause: unknown): SqlErrorReason | undefined => {
 }
 
 /**
- * True when the failure is a transient Postgres condition worth retrying.
- * Retryability is classified by effect's SqlErrorReason (connection drops, deadlocks, and
- * serialization conflicts are retryable; constraint/auth violations are not).
+ * True when the failure is a rollback-guaranteed Postgres condition worth
+ * retrying. Retryability is classified by effect's SqlErrorReason; connection
+ * drops are retryable at the driver level but excluded here because they can
+ * occur after COMMIT while the response is lost, so retrying could duplicate
+ * non-repeatable work rather than replaying a transaction that rolled back.
  */
-// @effect-diagnostics-next-line unstableApiUsage:off
-export const isTransientPgError = (cause: unknown) => reasonOf(cause)?.isRetryable ?? false
-
 // @effect-diagnostics-next-line unstableApiUsage:off
 const isRollbackSafeReason = (reason: SqlErrorReason) =>
 	// @effect-diagnostics-next-line unstableApiUsage:off
@@ -131,10 +130,9 @@ const isRollbackSafeReason = (reason: SqlErrorReason) =>
 /**
  * True when the failure is a server-issued Postgres error that guarantees the statement
  * (and any enclosing transaction) was aborted: deadlocks, serialization conflicts,
- * lock/statement timeouts. Unlike {@link isTransientPgError} this excludes connection
- * errors: a connection drop can occur after a standalone statement already committed
- * but before the response arrived, so retrying is only safe for statements whose
- * re-execution cannot double-apply.
+ * lock/statement timeouts. Connection errors are excluded because a connection drop
+ * can occur after a statement or transaction already committed but before the
+ * response arrived, so retrying is only safe when the database guaranteed rollback.
  */
 export const isRollbackSafePgError = (cause: unknown) => {
 	const reason = reasonOf(cause)

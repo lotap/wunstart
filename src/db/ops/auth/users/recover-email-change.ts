@@ -178,6 +178,8 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 						message: RECOVERY_GENERIC_FAILURE_MESSAGE,
 					})
 
+				yield* recoveriesQueries.lockAnchorEmail({anchorEmail: anchor.anchorEmail}, tx)
+
 				const passwordRemoved = user.passwordHash !== null
 
 				/**
@@ -194,6 +196,28 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 					!lockedAnchor ||
 					lockedAnchor.userId !== user.id ||
 					lockedAnchor.anchorEmail.toLowerCase() !== email.toLowerCase()
+				)
+					return yield* opsFailure({
+						failureCause: 'ANCHOR_NOT_FOUND',
+						userId: user.id,
+						meta: {anchorId: anchor.id},
+						rateAllowance: Infinity,
+						message: RECOVERY_GENERIC_FAILURE_MESSAGE,
+					})
+
+				/**
+				 * Recheck the ambiguity rule under the address lock: another active
+				 * anchor for this address may have been created after the entry read.
+				 * Fail closed instead of guessing which account the code belongs to.
+				 */
+				const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
+					{anchorEmail: lockedAnchor.anchorEmail},
+					tx,
+				)).filter((candidate) => candidate.isWindowActive)
+
+				if (
+					activeAnchorsForAddress.length !== 1 ||
+					activeAnchorsForAddress[0]?.id !== lockedAnchor.id
 				)
 					return yield* opsFailure({
 						failureCause: 'ANCHOR_NOT_FOUND',
