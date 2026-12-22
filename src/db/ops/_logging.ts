@@ -272,13 +272,14 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			}
 
 			/**
-			 * One bundled statement extends every implicated ban. Racing
-			 * extensions converge because extendMany keeps the larger penalty
-			 * via GREATEST, and it filters expired ids so an expired ban is
-			 * never resurrected. This runs before choosing new bans: if a row
-			 * expired between the fresh lookup and this statement, its scope is
-			 * not extended and the threshold row below creates/resets a ban in
-			 * the same transaction instead of leaving the crossing unenforced.
+			 * Lock the implicated rows first with a predicate-free `FOR UPDATE`,
+			 * then run the bundled extension statement. Racing extensions converge
+			 * because extendMany keeps the larger penalty via GREATEST, and it
+			 * filters expired ids so an expired ban is never resurrected. This runs
+			 * before choosing new bans: if a row expired between the fresh lookup
+			 * and this statement, its scope is not extended and the threshold row
+			 * below creates/resets a ban in the same transaction instead of leaving
+			 * the crossing unenforced.
 			 */
 			const extendedIds = new Set<string>()
 

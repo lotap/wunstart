@@ -168,10 +168,12 @@ export const selectWithCodeForUpdate = createPreparedQuery({
 /// UPDATE ///
 
 /**
- * Rotates the code for a resend. The CAS on the code hash means concurrent
- * resends cannot both mail a code, the execution-clock window guard keeps the
- * recovery-window deadline absolute, and the execution-clock send floor
- * serializes a burst on one anchor.
+ * Rotates the code for a resend. Caller must first hold the anchor row lock
+ * from {@link selectWithCodeForUpdate} and recheck the address under the
+ * address lock in the same transaction. The CAS on the code hash means
+ * concurrent resends cannot both mail a code, the execution-clock window guard
+ * keeps the recovery-window deadline absolute, and the execution-clock send
+ * floor serializes a burst on one anchor.
  */
 export const rotateCode = createPreparedQuery({
 	vSchema: V.Rotate,
@@ -197,10 +199,12 @@ export const rotateCode = createPreparedQuery({
 })
 
 /**
- * Reserves a verification attempt before the Argon2 comparison. The row guards
- * restrict the increment to the same unexpired code generation, so a concurrent
- * resend or the transaction’s burn cannot be overwritten. There is no max: a
- * wrong guess is audited but never retires the anchor.
+ * Reserves a verification attempt before the Argon2 comparison. Caller must
+ * first hold the verified anchor row lock from {@link selectWithCodeForUpdate}
+ * in the same transaction; the row guards then restrict the increment to the
+ * same unexpired code generation, so a concurrent resend or the transaction’s
+ * burn cannot be overwritten. There is no max: a wrong guess is audited but
+ * never retires the anchor.
  */
 export const incrementAttempts = createPreparedQuery({
 	vSchema: V.WithCode,

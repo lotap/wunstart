@@ -155,8 +155,6 @@ export const insertOrMergeMany = createQueryFn({
 
 /// SELECT ///
 
-/// SELECT ///
-
 /**
  * Locks the listed bans for update before their guarded extension. This lock
  * read has no execution-clock predicate; the subsequent update then evaluates
@@ -188,8 +186,10 @@ export const select = createPreparedQuery({
 /// UPDATE ///
 
 /**
- * Extends every listed ban in one statement. Each ban's new expiry depends on
- * its current stored total, so SQL calculates it while updating the row. Doing
+ * Extends every listed ban in one statement. Caller must first lock those ids
+ * with {@link lockManyForUpdate} in the same transaction; this update’s active
+ * filter then runs after the lock wait. Each ban's new expiry depends on its
+ * current stored total, so SQL calculates it while updating the row. Doing
  * this in TypeScript would require reading the totals first, leaving room for
  * another request to change them before the write. A zero weight records the
  * activity without extending the ban; an update never shortens an existing

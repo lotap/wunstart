@@ -163,6 +163,13 @@ export const selectExpiredByCutoff = createPreparedQuery({
 
 /// UPDATE ///
 
+/**
+ * Reserves one attempt before the Argon2 comparison: increments `attempts` only
+ * while the row matches the same passcode hash and entity, remains unexpired,
+ * and is under the per-code max. Caller must first hold the row lock from
+ * {@link lockForUpdate} in the same transaction so the guards run after any
+ * wait.
+ */
 export const incrementAttempts = createPreparedQuery({
 	vSchema: V.Update,
 	stmtFn: (qx) =>
@@ -221,6 +228,12 @@ export const rotateExpiringCodeByEmail = createPreparedQuery({
 
 /// DELETE ///
 
+/**
+ * Deletes the row only if it is unexpired, holds the same passcode hash and
+ * entity, and matches the id. Caller must first hold the row lock from
+ * {@link lockForUpdate} in the same transaction so the expiry guard runs after
+ * any wait.
+ */
 export const deleteFromUnexpiredWithPasscodeAndEntityId = createPreparedQuery({
 	vSchema: V.WithPasscodeAndEntityId,
 	stmtFn: (qx) =>

@@ -167,7 +167,13 @@ export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({
 
 /// UPDATE ///
 
-/** Compare-and-swap rotation: only succeeds if the session is still on the expected generation/hash and not revoked, expired, or past its absolute cap; clamps the new expiry to the cap */
+/**
+ * Compare-and-swap rotation. Caller must first hold the row lock from
+ * {@link lockForUpdate} and have run its fresh live read in the same
+ * transaction. Only succeeds if the session is still on the expected
+ * generation/hash and not revoked, expired, or past its absolute cap; clamps
+ * the new expiry to the cap.
+ */
 export const rotate = createPreparedQuery({
 	vSchema: V.Rotate,
 	stmtFn: (qx) =>

@@ -107,7 +107,9 @@ export const selectByUsersArchiveIdForUpdate = createPreparedQuery({
 
 /**
  * Rotates the code; the CAS, execution-clock send floor and window guard, and
- * `restoredAt IS NULL` guard serialize resends.
+ * `restoredAt IS NULL` guard serialize resends. Caller must first hold the row
+ * lock from {@link lockForUpdate} in the same transaction so the guards run
+ * after any wait.
  */
 export const rotateCode = createPreparedQuery({
 	vSchema: V.Rotate,
@@ -134,10 +136,13 @@ export const rotateCode = createPreparedQuery({
 
 /**
  * Closes the grant group with execution-clock guards for the window and the
- * verified target grant’s code. Sibling grants in the group are closed even if
- * their own code expired (a resend can rotate one grant independently), but the
- * target must be in the returned rows: otherwise the restore classifies the
- * target’s expired window/code and rolls back, so no expired code is redeemed.
+ * verified target grant’s code. Caller must already hold the grant group locks
+ * from {@link selectByUsersArchiveIdForUpdate} for the whole restore
+ * transaction, so the update does not wait on rows it guards. Sibling grants
+ * in the group are closed even if their own code expired (a resend can rotate
+ * one grant independently), but the target must be in the returned rows:
+ * otherwise the restore classifies the target’s expired window/code and rolls
+ * back, so no expired code is redeemed.
  */
 export const markRestored = createPreparedQuery({
 	vSchema: V.MarkRestored,
