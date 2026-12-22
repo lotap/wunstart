@@ -7,9 +7,9 @@ import {dbLayer} from '#/db/index.ts'
 import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
 import {AuthTokenError, DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
 import type {verifyAccess as verifyAccessOpType} from '#/db/ops/auth/tokens/verify-access'
+import {SERVICE_UNAVAILABLE_MESSAGE} from '#/db/ops/messages.ts'
 import {emailLayer} from '#/email/layer.ts'
 
-import {SERVICE_UNAVAILABLE_MESSAGE} from './_messages.ts'
 import {runOp} from './_run-op.server.ts'
 import {
 	ACCESS_TOKEN_COOKIE_NAME,

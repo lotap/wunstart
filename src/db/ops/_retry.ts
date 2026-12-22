@@ -3,18 +3,28 @@ import {Effect, Schedule, Schema} from 'effect'
 import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
 
 import {isRollbackSafePgError} from './_extract-pg-error.ts'
+import {extractErrorProps} from './ops-error.ts'
+import {ServiceUnavailableError, serviceUnavailableFailure} from './service-unavailable-error.ts'
 
 const transientDbRetrySchedule = Schedule.exponential('100 millis', 2).pipe(Schedule.jittered)
 
 const retryOn =
-	(whilePredicate: (cause: unknown) => boolean) =>
-	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+	(
+		whilePredicate: (cause: unknown) => boolean,
+		convertPredicate: (cause: unknown) => boolean = whilePredicate,
+	) =>
+	<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | ServiceUnavailableError, R> =>
 		effect.pipe(
 			Effect.retry({
 				times: 2,
 				schedule: transientDbRetrySchedule,
 				while: whilePredicate,
 			}),
+			Effect.mapError((error) =>
+				convertPredicate(error)
+					? serviceUnavailableFailure({meta: extractErrorProps(error)})
+					: error,
+			),
 		)
 
 /**
@@ -52,6 +62,7 @@ export const retryTransientDb = retryOn(isRollbackSafePgError)
  */
 export const retryTransientOrArchiveRace = retryOn(
 	(error) => isRollbackSafePgError(error) || Schema.is(ArchiveCountMismatchError)(error),
+	isRollbackSafePgError,
 )
 
 /**

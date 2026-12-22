@@ -5,6 +5,7 @@ import {AuthAttemptAllowanceError} from '#/db/ops/auth-attempt-allowance-error.t
 import {DeadSessionError} from '#/db/ops/auth/tokens/token-error.ts'
 import type {OpsErrorContract} from '#/db/ops/ops-error.ts'
 import {RateLimitError} from '#/db/ops/rate-limit-error.ts'
+import {ServiceUnavailableError} from '#/db/ops/service-unavailable-error.ts'
 
 import {clearAuthCookies} from './_set-auth-cookies.ts'
 import {throwKnownServerError} from './known-server-error.ts'
@@ -73,6 +74,10 @@ export const runOp = createServerOnlyFn(
 			Effect.tapError((cause) => {
 				if (Schema.is(AuthAttemptAllowanceError)(cause) || Schema.is(RateLimitError)(cause)) {
 					return Effect.sync(() => throwKnownServerError(429, cause.message))
+				}
+
+				if (Schema.is(ServiceUnavailableError)(cause)) {
+					return Effect.sync(() => throwKnownServerError(503, cause.message))
 				}
 
 				return Effect.void

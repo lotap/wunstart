@@ -11,9 +11,9 @@ import {
 	REGION_MAX_LENGTH,
 	USER_AGENT_MAX_LENGTH,
 } from '#/db/helpers/validators.ts'
+import {SERVICE_UNAVAILABLE_MESSAGE} from '#/db/ops/messages.ts'
 import {isValidTimeZone} from '#/lib/timezone.ts'
 
-import {SERVICE_UNAVAILABLE_MESSAGE} from './_messages.ts'
 import {throwKnownServerError} from './known-server-error.ts'
 
 const PERCENT_ENCODED_PATTERN = /%[0-9A-Fa-f]{2}/
