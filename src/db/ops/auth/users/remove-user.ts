@@ -142,6 +142,19 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 						 */
 						yield* retireUserPasscodes({emails: [lockedUser.email]}, {tx})
 
+						/**
+						 * The archive cascade archived any anchor that was active for
+						 * this removal. Read the removal-archived row with execution-
+						 * clock flags after every wait, so an anchor whose window closed
+						 * during the archive or passcode work does not open an ANCHOR
+						 * restore grant.
+						 */
+						const [liveAnchor] =
+							yield* emailChangeRecoveriesQueries.archiveSelectLiveByUsersArchiveId(
+								{usersArchiveId: archived.archiveId},
+								tx,
+							)
+
 						const grants: Array<{
 							usersArchiveId: bigint
 							kind: RestoreGrantKind
@@ -156,11 +169,11 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 							},
 						]
 
-						if (anchor?.isWindowActive && code !== null)
+						if (liveAnchor && code !== null)
 							grants.push({
 								usersArchiveId: archived.archiveId,
 								kind: 'ANCHOR',
-								email: anchor.anchorEmail,
+								email: liveAnchor.anchorEmail,
 								codeHash: code.codeHash,
 							})
 

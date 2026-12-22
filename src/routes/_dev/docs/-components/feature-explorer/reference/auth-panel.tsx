@@ -445,7 +445,7 @@ const authFlows: FeatureFlow[] = [
 		],
 		charts: [{source: removeAccountChart}],
 		notes: [
-			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then inserts the current restore grant plus the anchor grant when the anchor is live.',
+			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then inserts the current restore grant plus the anchor grant only when the removal-archived anchor is still live with execution-clock flags after those waits.',
 			'Codes are hashed before the transaction. Notices are best-effort after commit; a send failure never fails the removal.',
 			'The op issues a fresh Anon token; the handler clears auth cookies and sets the anon cookie. A concurrent removal is a no-op success.',
 		],
@@ -604,14 +604,19 @@ function RemovalRecoverySection() {
 					grant group, re-inserts the User with the archived id and creation time, the grant email,
 					no password, and the archived <InlineCode>authGeneration</InlineCode> plus one; re-points
 					activities and bans (activity targets re-point while canonical{' '}
-					<InlineCode>activity_ban_scopes</InlineCode> rows stay with the activity; an{' '}
-					<InlineCode>ARCHIVED_USER</InlineCode> ban converts to <InlineCode>USER</InlineCode>,
-					merging into an existing pre-removal <InlineCode>USER</InlineCode> ban and archiving the
-					merged-away row); restores model cascades keyed by <InlineCode>usersArchiveId</InlineCode>{' '}
-					from the users restore cascade (there is no opt-in registry); re-arms the removal-archived
-					live anchor only through CURRENT and captures it for the post-commit notice; then closes
-					every grant in the group. The group lock serializes CURRENT and ANCHOR grants. A taken
-					address rolls the whole transaction back.
+					<InlineCode>activity_ban_scopes</InlineCode> rows stay with the activity; after the lock
+					wait, two active <InlineCode>ARCHIVED_USER</InlineCode>/<InlineCode>USER</InlineCode> bans
+					merge and archive the merged-away row, while an expired sibling archives without
+					contributing weight or evidence, and a live converted{' '}
+					<InlineCode>ARCHIVED_USER</InlineCode> ban takes <InlineCode>USER</InlineCode>); restores
+					model cascades keyed by <InlineCode>usersArchiveId</InlineCode> from the users restore
+					cascade (there is no opt-in registry); re-arms the removal-archived live anchor only
+					through CURRENT and captures it for the post-commit notice; records the restoring network
+					and creates the session, retires the Anon, and mints the access token; then closes every
+					grant in the group last, re-checking the window and the verified target grant’s code on
+					execution time. The group lock serializes CURRENT and ANCHOR grants. A taken address or an
+					expiry crossed during a wait rolls the whole transaction back, with an expired window
+					returned as the expiry outcome.
 				</PanelRow>
 				<PanelRow label="session">
 					Inside the same restore transaction, the reactivation creates the session and access token
@@ -898,7 +903,8 @@ export function AuthPanel() {
 						re-points activities and bans including archive twins, and re-points archived anon rows
 						to the user archive. The same transaction retires remaining passcodes for the removed
 						current address (including anon-keyed rows, not the recovery anchor address) and inserts
-						the current restore grant plus a live anchor grant. The op issues a fresh Anon token;
+						the current restore grant plus an anchor grant only when the removal-archived anchor is
+						still live with execution-clock flags after the waits. The op issues a fresh Anon token;
 						the handler clears auth cookies and sets the anon cookie.
 					</PanelRow>
 					<PanelRow label="repeat removal">

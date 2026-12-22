@@ -115,11 +115,14 @@ export const rotateCode = createPreparedQuery({
 })
 
 /**
- * Closes the grant group with an execution-clock window guard; zero rows means
- * the restore must roll back.
+ * Closes the grant group with execution-clock guards for the window and the
+ * verified target grant’s code. Sibling grants in the group are closed even if
+ * their own code expired (a resend can rotate one grant independently), but the
+ * target must be in the returned rows: otherwise the restore classifies the
+ * target’s expired window/code and rolls back, so no expired code is redeemed.
  */
 export const markRestored = createPreparedQuery({
-	vSchema: V.ByUsersArchiveId,
+	vSchema: V.MarkRestored,
 	stmtFn: (qx) =>
 		qx
 			.update(activeTable)
@@ -129,6 +132,7 @@ export const markRestored = createPreparedQuery({
 					eq(usersArchiveId, sql.placeholder('usersArchiveId')),
 					isNull(restoredAt),
 					isWindowActive,
+					sql`(${grantId} <> ${sql.placeholder('targetId')}::uuid OR ${isCodeActive})`,
 				),
 			)
 			.returning({id: grantId})

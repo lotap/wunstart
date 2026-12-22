@@ -236,20 +236,6 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 
 				if (!restoredUser) return yield* Effect.die(new Error('Problem restoring the removed user'))
 
-				const closedGrants = yield* restoreGrantsQueries.markRestored(
-					{usersArchiveId: grant.usersArchiveId},
-					tx,
-				)
-
-				if (!closedGrants.length)
-					return yield* opsFailure({
-						failureCause: 'RESTORE_GRANT_CLOSE_FAILED',
-						userId: restoredUser.id,
-						rateAllowance: Infinity,
-						meta: {grantId: grant.id},
-						message: RESTORE_ALREADY_RESTORED_MESSAGE,
-					})
-
 				/**
 				 * A CURRENT restore re-arms the live anchor inside the cascade; capture
 				 * its notice data now so only the email send runs after commit.
@@ -309,6 +295,69 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 					sessionId: createdSession.id,
 					sudoExpiresAt: DateTime.add(now, {milliseconds: SUDO_EXPIRATION_WINDOW}),
 				})
+
+				/**
+				 * Close the grant group last, after every lock-waiting operation:
+				 * the update re-checks the window and the verified target grant’s
+				 * code on execution time, so work that waited past either deadline
+				 * rolls back instead of redeeming an expired grant/code.
+				 */
+				const closedGrants = yield* restoreGrantsQueries.markRestored(
+					{
+						usersArchiveId: grant.usersArchiveId,
+						targetId: grant.id,
+					},
+					tx,
+				)
+
+				if (!closedGrants.some((closed) => closed.id === grant.id)) {
+					/** Classify from the locked target with fresh execution-clock flags. */
+					const [freshTarget] = yield* restoreGrantsQueries.select({id: grant.id}, tx)
+
+					if (!freshTarget)
+						return yield* opsFailure({
+							failureCause: 'RESTORE_GRANT_CLOSE_FAILED',
+							userId: restoredUser.id,
+							rateAllowance: Infinity,
+							meta: {grantId: grant.id},
+							message: RESTORE_ALREADY_RESTORED_MESSAGE,
+						})
+
+					if (freshTarget.restoredAt !== null)
+						return yield* createOpsFailure(RestoreAlreadyCompletedError)({
+							failureCause: 'RESTORE_GRANT_ALREADY_COMPLETED',
+							anonId: registeredAnonId,
+							rateAllowance: Infinity,
+							meta: {grantId: grant.id},
+							message: RESTORE_ALREADY_RESTORED_MESSAGE,
+						})
+
+					if (!freshTarget.isWindowActive)
+						return yield* createOpsFailure(RestoreGrantExpiredError)({
+							failureCause: 'RESTORE_GRANT_EXPIRED',
+							anonId: registeredAnonId,
+							rateAllowance: Infinity,
+							meta: {grantId: grant.id},
+							message: RESTORE_GRANT_EXPIRED_MESSAGE,
+						})
+
+					if (!freshTarget.isCodeActive)
+						return yield* opsFailure({
+							failureCause: 'RESTORE_GRANT_CODE_EXPIRED',
+							anonId: registeredAnonId,
+							rateAllowance: Infinity,
+							meta: {grantId: grant.id},
+							message: RESTORE_CODE_EXPIRED_MESSAGE,
+						})
+
+					return yield* opsFailure({
+						failureCause: 'RESTORE_GRANT_CLOSE_FAILED',
+						userId: restoredUser.id,
+						rateAllowance: Infinity,
+						meta: {grantId: grant.id},
+						message: RESTORE_ALREADY_RESTORED_MESSAGE,
+					})
+				}
 
 				return {
 					restoredUser,

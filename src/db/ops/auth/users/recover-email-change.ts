@@ -299,7 +299,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 					{tx},
 				)
 
-				yield* recoveriesCascades.archive({id: lockedAnchor.id}, {tx})
+				yield* recoveriesCascades.archiveVerified({id: lockedAnchor.id}, {tx})
 
 				return {
 					restoredEmail: updated.email,

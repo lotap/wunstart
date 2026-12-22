@@ -13,6 +13,20 @@ export const archive = createArchiveFn({
 	archiveTable,
 })
 
+/**
+ * Archives a verified anchor only while its window and code are still active
+ * at the delete statement’s execution time. Later archive/passcode work can
+ * wait on row locks past expiry; the guarded delete then matches fewer rows,
+ * raises `ArchiveCountMismatchError`, and rolls the revert transaction back.
+ */
+export const archiveVerified = createArchiveFn({
+	selectFn: queries.select,
+	activeTable,
+	archiveTable,
+	deleteGuard: () =>
+		sql`${activeTable.windowExpiresAt} > clock_timestamp() AND ${activeTable.codeExpiresAt} > clock_timestamp()`,
+})
+
 export const archiveByUser = createArchiveFn({
 	selectFn: queries.selectByUser,
 	selectBy: 'userId',
