@@ -394,7 +394,9 @@ export function AbusePanel() {
 						sending. A denial is answered by <InlineCode>runOp</InlineCode> as a direct 429 and adds
 						no limiter weight of its own, but the request was already counted by the request lanes
 						when it entered, so a retry loop still spends their budgets. Allowances and the window
-						live in <InlineCode>src/db/models/auth-attempts/consts.ts</InlineCode>.
+						live in <InlineCode>src/db/models/auth-attempts/consts.ts</InlineCode>. The daily purge
+						selects a bounded batch by cutoff and rechecks the cutoff on the outer delete, so an
+						upsert that resets a row keeps its fresh count.
 					</PanelRow>
 					<PanelRow label="trusted source">
 						Account-level <InlineCode>trusted_sources</InlineCode> rows record networks proven by a

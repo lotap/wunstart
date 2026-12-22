@@ -1,4 +1,4 @@
-import {getColumns, sql} from 'drizzle-orm'
+import {and, getColumns, sql} from 'drizzle-orm'
 
 import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
@@ -65,6 +65,10 @@ export const upsert = createPreparedQuery({
  * credential-stuffing run inflates, one row per (scope, target), so an unbounded
  * DELETE would grow one transaction and its `RETURNING` buffer with the backlog.
  * The caller loops until a short batch. The cutoff uses transaction-start `now()`.
+ * The outer row is rechecked against the cutoff after any lock wait: the
+ * uncorrelated subquery only bounds the batch, so a concurrent upsert that
+ * resets `windowStart` resets the row out of deletion instead of losing its
+ * fresh count.
  */
 export const deleteByCutoff = createPreparedQuery({
 	vSchema: V.ByCutoff,
@@ -72,11 +76,14 @@ export const deleteByCutoff = createPreparedQuery({
 		qx
 			.delete(activeTable)
 			.where(
-				sql`(${scope}, ${target}) IN (
-					SELECT ${scope}, ${target} FROM ${activeTable}
-					WHERE ${windowStart} < now() - ${sql.placeholder('cutoff')}::interval
-					LIMIT ${sql.placeholder('limit')}
-				)`,
+				and(
+					sql`(${scope}, ${target}) IN (
+						SELECT ${scope}, ${target} FROM ${activeTable}
+						WHERE ${windowStart} < now() - ${sql.placeholder('cutoff')}::interval
+						LIMIT ${sql.placeholder('limit')}
+					)`,
+					sql`${windowStart} < now() - ${sql.placeholder('cutoff')}::interval`,
+				),
 			)
 			.returning({scope})
 			.prepare(`${labelPrefix}_delete_by_cutoff`),
