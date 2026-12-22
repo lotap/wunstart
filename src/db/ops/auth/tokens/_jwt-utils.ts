@@ -8,7 +8,7 @@ import {Effect, Redacted, Schema} from 'effect'
 import {errors, type JWTHeaderParameters} from 'jose'
 
 import {AUTH_INTERNAL_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
-import {opsFailure} from '#/db/ops/ops-error.ts'
+import {logFailureCause, opsFailure} from '#/db/ops/ops-error.ts'
 
 /** Operation names recorded on a `JwtHandlerError`. */
 const JWT_HANDLER_OPERATIONS = ['sign', 'verify', 'encrypt', 'decrypt', 'parse'] as const
@@ -33,11 +33,27 @@ const tokenInfrastructureFailure = (operation: TokenInfrastructureOperation) =>
 export const tokenMintFailure = (operation: 'sign' | 'encrypt' | 'hkdf') =>
 	tokenInfrastructureFailure(operation)
 
+/**
+ * Diagnostic cause log for a mint failure; activity meta keeps only the
+ * operation and `createOpsFn` writes the Activity row separately.
+ */
+export const logTokenMintFailureCause = (operation: 'sign' | 'encrypt' | 'hkdf', cause: unknown) =>
+	logFailureCause('Token mint failed', operation, cause)
+
 /** Infrastructure failure while deriving a token key. */
 class JwtKeyDerivationError extends Schema.TaggedError<
 	JwtKeyDerivationError,
 	{readonly brand: unique symbol}
 >()('JwtKeyDerivationError', {cause: Schema.Defect()}) {}
+
+/** Intermediate mint-side error carrying the raw cause before weight-0 mapping. */
+export class TokenMintError extends Schema.TaggedError<
+	TokenMintError,
+	{readonly brand: unique symbol}
+>()('TokenMintError', {
+	operation: Schema.Literals(['sign', 'encrypt'] as const),
+	cause: Schema.Defect(),
+}) {}
 
 /**
  * HKDF `info` tag binding a key to one token type, supplied by the verifier
@@ -75,9 +91,10 @@ export function deriveHashKey({
 }
 
 /**
- * Mint-path key derivation maps HKDF failures to a weight-0 internal ops
- * failure. Verification intentionally keeps `JwtKeyDerivationError` inside
- * `JwtHandlerError` so `jwtFailureVerdict` still classifies it as `hkdf`.
+ * Mint-path key derivation logs the sanitized cause and maps HKDF failures to a
+ * weight-0 internal ops failure. Verification intentionally keeps
+ * `JwtKeyDerivationError` inside `JwtHandlerError` so `jwtFailureVerdict` still
+ * classifies it as `hkdf`.
  */
 export const generateSaltedKey = Effect.fn('generateSaltedKey')(function* (
 	secretsEntries: [keyId: string, secret: Redacted.Redacted][],
@@ -92,7 +109,10 @@ export const generateSaltedKey = Effect.fn('generateSaltedKey')(function* (
 		secret: Redacted.value(secret),
 		salt,
 		purpose,
-	}).pipe(Effect.mapError(() => tokenMintFailure('hkdf')))
+	}).pipe(
+		Effect.tapError((error) => logTokenMintFailureCause('hkdf', error.cause)),
+		Effect.mapError(() => tokenMintFailure('hkdf')),
+	)
 
 	return {keyId, salt, key}
 })

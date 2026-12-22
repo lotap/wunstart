@@ -8,6 +8,8 @@ import {
 	generateSaltedKey,
 	getKeyFromSecretsMap,
 	JwtHandlerError,
+	logTokenMintFailureCause,
+	TokenMintError,
 	tokenMintFailure,
 } from './_jwt-utils.ts'
 import {ACCESS_TOKEN_EXPIRATION_MILLISECONDS} from './consts.ts'
@@ -53,8 +55,11 @@ export const generateAccessToken = Effect.fn('generateAccessToken')(function* ({
 				.setProtectedHeader({alg, enc, kid: keyId, s: salt})
 				.setExpirationTime(DateTime.toDate(exp))
 				.encrypt(key, {crit: {kid: true, s: true}}),
-		catch: () => tokenMintFailure('encrypt'),
-	})
+		catch: (cause) => new TokenMintError({operation: 'encrypt', cause}),
+	}).pipe(
+		Effect.tapError((error) => logTokenMintFailureCause(error.operation, error.cause)),
+		Effect.mapError((error) => tokenMintFailure(error.operation)),
+	)
 
 	return {exp, token}
 })

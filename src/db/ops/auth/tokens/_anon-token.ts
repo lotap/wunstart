@@ -23,6 +23,8 @@ import {
 	generateSaltedKey,
 	getKeyFromSecretsMap,
 	JwtHandlerError,
+	logTokenMintFailureCause,
+	TokenMintError,
 	tokenMintFailure,
 } from './_jwt-utils.ts'
 
@@ -108,8 +110,11 @@ export const generateAnonToken = Effect.fn('generateAnonToken')(function* ({
 				 */
 				.setExpirationTime(DateTime.toDateUtc(DateTime.add(now, {weeks: ANON_COOKIE_WEEKS})))
 				.sign(key),
-		catch: () => tokenMintFailure('sign'),
-	})
+		catch: (cause) => new TokenMintError({operation: 'sign', cause}),
+	}).pipe(
+		Effect.tapError((error) => logTokenMintFailureCause(error.operation, error.cause)),
+		Effect.mapError((error) => tokenMintFailure(error.operation)),
+	)
 
 	return {token, payload}
 })

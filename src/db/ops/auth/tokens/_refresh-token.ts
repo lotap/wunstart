@@ -15,6 +15,8 @@ import {
 	generateSaltedKey,
 	getKeyFromSecretsMap,
 	JwtHandlerError,
+	logTokenMintFailureCause,
+	TokenMintError,
 	tokenMintFailure,
 } from './_jwt-utils.ts'
 
@@ -76,8 +78,11 @@ export const generateRefreshToken = Effect.fn('generateRefreshToken')(function* 
 				.setProtectedHeader({alg, kid: keyId, s: salt})
 				.setExpirationTime(DateTime.toDate(exp))
 				.sign(key, {crit: {kid: true, s: true}}),
-		catch: () => tokenMintFailure('sign'),
-	})
+		catch: (cause) => new TokenMintError({operation: 'sign', cause}),
+	}).pipe(
+		Effect.tapError((error) => logTokenMintFailureCause(error.operation, error.cause)),
+		Effect.mapError((error) => tokenMintFailure(error.operation)),
+	)
 })
 
 /** Verifies the signature of the given JWS token using {@link getKeyFromSecretsMap} and returns its payload */

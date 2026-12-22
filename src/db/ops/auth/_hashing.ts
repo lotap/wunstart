@@ -1,7 +1,7 @@
 import {Effect, Schedule, Schema} from 'effect'
 
 import {AUTH_INTERNAL_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
-import {opsFailure} from '#/db/ops/ops-error.ts'
+import {logFailureCause, opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 
 import {HASHING_CONFIG} from './_hashing-config.ts'
@@ -60,6 +60,9 @@ export const hashTarget = Effect.fn('hashTarget')(function* (password: string) {
 		catch: (cause: unknown) => new HashingError({operation: 'hash', cause}),
 	}).pipe(
 		retryHasher,
+		Effect.tapError((error) =>
+			logFailureCause('Hashing failed after retries', error.operation, error.cause),
+		),
 		Effect.mapError((error) => hashingFailure(error.operation)),
 	)
 })
@@ -73,6 +76,9 @@ export const verifyTarget = Effect.fn('verifyTarget')(function* (hash: string, p
 		catch: (cause: unknown) => new HashingError({operation: 'verify', cause}),
 	}).pipe(
 		retryHasher,
+		Effect.tapError((error) =>
+			logFailureCause('Hashing failed after retries', error.operation, error.cause),
+		),
 		Effect.mapError((error) => hashingFailure(error.operation)),
 	)
 })

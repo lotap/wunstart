@@ -12,6 +12,8 @@ import {
 	generateSaltedKey,
 	getKeyFromSecretsMap,
 	JwtHandlerError,
+	logTokenMintFailureCause,
+	TokenMintError,
 	tokenMintFailure,
 } from './_jwt-utils.ts'
 import {generateNonce} from './_refresh-token.ts'
@@ -54,8 +56,11 @@ export const encryptRefreshGraceToken = Effect.fn('encryptRefreshGraceToken')(fu
 			new EncryptJWT({previousNonce, nonce, generation})
 				.setProtectedHeader({alg, enc, kid: keyId, s: salt})
 				.encrypt(key, {crit: {kid: true, s: true}}),
-		catch: () => tokenMintFailure('encrypt'),
-	})
+		catch: (cause) => new TokenMintError({operation: 'encrypt', cause}),
+	}).pipe(
+		Effect.tapError((error) => logTokenMintFailureCause(error.operation, error.cause)),
+		Effect.mapError((error) => tokenMintFailure(error.operation)),
+	)
 })
 
 /**

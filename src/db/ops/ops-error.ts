@@ -1,4 +1,4 @@
-import {Cause, Option, Schema, Struct} from 'effect'
+import {Cause, Effect, Option, Schema, Struct} from 'effect'
 
 import {NonNegativeInt} from '#/db/helpers/validators.ts'
 import {
@@ -172,3 +172,11 @@ export function extractErrorProps(cause: unknown): ExtractedErrorProps {
 
 	return {value: String(cause)}
 }
+
+/**
+ * Emits a structured server log with sanitized cause props. Diagnostic only:
+ * this writes no Activity row and carries no policy weight. `createOpsFn`
+ * persists the returned OpsError as an Activity separately.
+ */
+export const logFailureCause = (message: string, operation: string, cause: unknown) =>
+	Effect.logError(message, {operation, ...extractErrorProps(cause)})

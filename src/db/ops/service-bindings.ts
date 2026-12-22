@@ -1,9 +1,9 @@
 import type {env} from 'cloudflare:workers'
-import {Context, Effect, Layer} from 'effect'
+import {Context, Effect, Layer, Schema} from 'effect'
 
 import {AUTH_INTERNAL_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 
-import {opsFailure} from './ops-error.ts'
+import {logFailureCause, opsFailure} from './ops-error.ts'
 
 /**
  * Layer-build failure: the Workers runtime or the `AUTH_HASHER` binding is
@@ -17,6 +17,12 @@ const bindingFailure = () =>
 		meta: {operation: 'binding'},
 		message: AUTH_INTERNAL_FAILURE_MESSAGE,
 	})
+
+/** Intermediate binding error carrying the raw cause before weight-0 mapping. */
+class BindingError extends Schema.TaggedError<BindingError, {readonly brand: unique symbol}>()(
+	'BindingError',
+	{cause: Schema.Defect()},
+) {}
 
 export class HashingStub extends Context.Service<
 	HashingStub,
@@ -40,18 +46,26 @@ export class HashingStub extends Context.Service<
 		return Layer.effect(
 			HashingStub,
 			Effect.gen(function* () {
-				// The lazy import and the binding lookup each have their own typed error handler,
-				// so a missing AUTH_HASHER surfaces as a weight-0 internal ops failure, not a defect
+				// The lazy import and the binding lookup each carry a typed error, so a missing
+				// AUTH_HASHER surfaces as a weight-0 internal ops failure, not a defect
 				const {env} = yield* Effect.tryPromise({
 					try: () => import('cloudflare:workers'),
-					catch: bindingFailure,
-				})
+					catch: (cause) => new BindingError({cause}),
+				}).pipe(
+					Effect.tapError((error) =>
+						logFailureCause('HashingStub runtime import failed', 'binding', error.cause),
+					),
+				)
 
 				return yield* Effect.try({
 					try: () => env.AUTH_HASHER.get(env.AUTH_HASHER.idFromName(name)),
-					catch: bindingFailure,
-				})
-			}),
+					catch: (cause) => new BindingError({cause}),
+				}).pipe(
+					Effect.tapError((error) =>
+						logFailureCause('HashingStub binding failed', 'binding', error.cause),
+					),
+				)
+			}).pipe(Effect.mapError(() => bindingFailure())),
 		)
 	}
 }
