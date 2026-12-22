@@ -1,4 +1,4 @@
-import {eq, getColumns, sql} from 'drizzle-orm'
+import {eq, getColumns, sql, type SQL, type SQLWrapper} from 'drizzle-orm'
 
 import {createPreparedQuery, createQueryFn} from '#/db/helpers/query-fns.ts'
 import {EXCESSIVE_ACTIVITIES_THRESHOLD} from '#/db/models/activities/consts.ts'
@@ -16,6 +16,33 @@ import * as V from './validations.ts'
 const labelPrefix = tableName
 
 const {id} = getColumns(activeTable)
+
+/**
+ * SQL for a ban row's expiry after adding an incoming activity's weight: zero
+ * weight keeps the current expiry; positive weight takes the later of the
+ * current expiry and the exponential penalty from the post-delta total.
+ * Mirrors calculatePenaltySeconds; keep the formula and casts in sync.
+ */
+const penaltyExpiresAtSql = (
+	expiresAt: SQLWrapper,
+	totalWeight: SQLWrapper,
+	weightDelta: SQLWrapper,
+): SQL<Date> => sql<Date>`CASE
+	WHEN ${weightDelta}::bigint > 0 THEN GREATEST(
+		${expiresAt},
+		now() + make_interval(secs => LEAST(
+			ceil(power(
+				2::double precision,
+				LEAST(
+					(${totalWeight} + ${weightDelta})::double precision / ${EXCESSIVE_ACTIVITIES_THRESHOLD}::double precision - 1,
+					${PENALTY_EXPONENT_GUARD}::double precision
+				)
+			)) * ${PENALTY_INTERVAL_INITIAL_SECONDS}::double precision,
+			${PENALTY_INTERVAL_MAX_SECONDS}::double precision
+		)::double precision)
+	)
+	ELSE ${expiresAt}
+END`
 
 /// INSERT ///
 
@@ -43,22 +70,26 @@ export const insert = createPreparedQuery({
 /**
  * Inserts bans and resolves conflicts for the same scope and target.
  *
- * An active existing row merges: activity ids and archive ids are sets, the
- * later expiry wins, and total weight is additive. An expired existing row is
- * reset: the incoming total weight and evidence arrays replace the stored
- * ones, so reusing the row never carries a prior window's weight or ids into
- * the new ban. The later expiry wins either way.
+ * An active existing row extends by the incoming activity's weight: activity
+ * ids and archive ids are sets, total weight adds the incoming activity
+ * weight, and expiry uses the shared penalty formula, matching what
+ * `extendMany` would do had it seen the row. An expired existing row is
+ * reset: the incoming total weight, evidence arrays, and expiry replace the
+ * stored ones, so reusing the row never carries a prior window's weight or
+ * ids into the new ban.
  */
 export const insertOrMergeMany = createQueryFn({
-	vSchema: V.InsertMany,
-	query: (qx, inputs) => {
+	vSchema: V.InsertOrMergeMany,
+	query: (qx, {bans, activityWeight}) => {
 		const {scope, ipNetwork, failedCredential, userId, anonId, usersArchiveId, anonsArchiveId} =
 			getColumns(activeTable)
+
+		const weightDeltaSql = sql`${activityWeight}`
 
 		return qx
 			.insert(activeTable)
 			.values(
-				inputs.map((input) => {
+				bans.map((input) => {
 					const {penaltySeconds, ...rest} = input
 
 					return {
@@ -93,11 +124,14 @@ export const insertOrMergeMany = createQueryFn({
 							FROM unnest(${activeTable.activitiesArchiveIds} || excluded.activities_archive_ids) AS x
 						), '{}')
 					END`,
-					expiresAt: sql`GREATEST(${activeTable.expiresAt}, excluded.expires_at)`,
-					/** Active-row merge: over-counting overlapping windows is safe; under-counting is not. */
+					expiresAt: sql`CASE
+						WHEN ${activeTable.expiresAt} < now() THEN excluded.expires_at
+						ELSE ${penaltyExpiresAtSql(activeTable.expiresAt, activeTable.totalWeight, weightDeltaSql)}
+					END`,
+					/** Active rows extend by the incoming activity weight; expired rows reset to the new ban's total. */
 					totalWeight: sql`CASE
 						WHEN ${activeTable.expiresAt} < now() THEN excluded.total_weight
-						ELSE ${activeTable.totalWeight} + excluded.total_weight
+						ELSE ${activeTable.totalWeight} + ${weightDeltaSql}::bigint
 					END`,
 				},
 			})
@@ -125,9 +159,9 @@ export const select = createPreparedQuery({
  * Extends every listed ban in one statement. Each ban's new expiry depends on
  * its current stored total, so SQL calculates it while updating the row. Doing
  * this in TypeScript would require reading the totals first, leaving room for
- * another request to change them before the write. Keep this formula in sync
- * with calculatePenaltySeconds. A zero weight records the activity without
- * extending the ban; an update never shortens an existing expiry.
+ * another request to change them before the write. A zero weight records the
+ * activity without extending the ban; an update never shortens an existing
+ * expiry.
  */
 export const extendMany = createPreparedQuery({
 	vSchema: V.ExtendMany,
@@ -137,22 +171,11 @@ export const extendMany = createPreparedQuery({
 			.set({
 				activityIds: sql`${activeTable.activityIds} || ${sql.placeholder('activityId')}::uuid`,
 				totalWeight: sql`${activeTable.totalWeight} + ${sql.placeholder('weightDelta')}::bigint`,
-				expiresAt: sql`CASE
-					WHEN ${sql.placeholder('weightDelta')}::bigint > 0 THEN GREATEST(
-						${activeTable.expiresAt},
-						now() + make_interval(secs => LEAST(
-							ceil(power(
-								2::double precision,
-								LEAST(
-									(${activeTable.totalWeight} + ${sql.placeholder('weightDelta')})::double precision / ${EXCESSIVE_ACTIVITIES_THRESHOLD}::double precision - 1,
-									${PENALTY_EXPONENT_GUARD}::double precision
-								)
-							)) * ${PENALTY_INTERVAL_INITIAL_SECONDS}::double precision,
-							${PENALTY_INTERVAL_MAX_SECONDS}::double precision
-						)::double precision)
-					)
-					ELSE ${activeTable.expiresAt}
-				END`,
+				expiresAt: penaltyExpiresAtSql(
+					activeTable.expiresAt,
+					activeTable.totalWeight,
+					sql.placeholder('weightDelta'),
+				),
 			})
 			.where(
 				sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[]) AND ${activeTable.expiresAt} >= now()`,

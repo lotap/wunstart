@@ -84,6 +84,11 @@ export const Insert = Schema.Union([
 
 export const InsertMany = Schema.Array(Insert)
 
+export const InsertOrMergeMany = Schema.Struct({
+	bans: InsertMany,
+	activityWeight: NonNegativeBigInt,
+})
+
 /// SELECT ///
 
 export const Select = selectPrimitive.mapFields(Struct.pick(['id']))
