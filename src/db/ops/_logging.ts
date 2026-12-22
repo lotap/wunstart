@@ -227,17 +227,14 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			}
 
 			/**
-			 * Serialize per implicated ban target before writing anything, then lock
-			 * every existing matching ban row — including expired rows — before the
-			 * activity write and evaluatedAt capture. This keeps retention row waits
-			 * out of the post-capture statement.
+			 * Serialize per implicated ban target before writing anything. Sorted keys
+			 * keep concurrent loggers touching overlapping scopes in deterministic order.
 			 */
 			const banTargetLockKeys = Object.entries(banTargets).flatMap(([scope, target]) =>
 				target === null ? [] : [lockScopeKey('ban_target', scope, target)],
 			)
 
 			yield* lockScopes(banTargetLockKeys, tx)
-			yield* bansQueries.lockByTargetsForUpdate(targetInput, tx)
 
 			const [rowData] = yield* activitiesQueries.insert(
 				{...resolvedInput, ipNetwork: activityIpNetwork},
@@ -254,6 +251,16 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				applicableBanScopes.map((scope) => ({activityId, scope})),
 				tx,
 			)
+
+			/**
+			 * Lock every existing matching ban row — including expired rows — after
+			 * the activity insert has taken FK KEY SHARE locks on parent entities and
+			 * before the fresh ban read and evaluatedAt capture. Removal/retirement
+			 * locks the parent entity FOR UPDATE before cascading to bans, so taking
+			 * ban rows first would invert that order and deadlock against the cascade.
+			 * This also keeps retention row waits out of the post-capture statements.
+			 */
+			yield* bansQueries.lockByTargetsForUpdate(targetInput, tx)
 
 			/**
 			 * Logging queries fresh for only the scopes this activity counts toward:
@@ -284,8 +291,8 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			}
 
 			/**
-			 * The existing matching ban rows were locked in the claim phase. Run
-			 * the bundled extension statement; racing extensions converge because
+			 * The existing matching ban rows were locked above. Run the bundled
+			 * extension statement; racing extensions converge because
 			 * extendMany keeps the larger penalty via GREATEST, and it filters expired
 			 * ids so an expired ban is never resurrected. This runs before choosing new
 			 * bans: if a row expired between the fresh lookup and this statement, its
@@ -298,9 +305,10 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 
 			/**
 			 * All waits that can change the ban evaluation are finished here: target
-			 * locks and matching ban rows were claimed at entry, and the activity
-			 * insert completed. Capture one evaluation time for both the extension and
-			 * the new-ban write.
+			 * advisory locks were claimed at entry, the activity insert and its entity
+			 * FK locks completed, and matching ban rows were locked before the fresh
+			 * lookup. Capture one evaluation time for both the extension and the
+			 * new-ban write.
 			 */
 			const evaluatedAt = yield* captureEvaluatedAt(tx)
 

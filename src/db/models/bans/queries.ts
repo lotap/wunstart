@@ -143,8 +143,9 @@ export const insertOrMergeMany = createQueryFn({
 /**
  * Locks every existing ban row matching any implicated target, including
  * expired rows, in ascending id order before the caller captures evaluatedAt.
- * Logging calls this in its claim phase; retention uses the same id order for
- * its archiving updates.
+ * Logging calls this after inserting the activity (so its FK parent locks are
+ * held first) and before the fresh ban read; retention uses the same id order
+ * for its archiving updates.
  */
 export const lockByTargetsForUpdate = createPreparedQuery({
 	vSchema: ByManyActivityTargets,
