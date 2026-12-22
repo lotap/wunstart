@@ -219,9 +219,10 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 				/**
 				 * Recheck the ambiguity rule under the address lock: another active
 				 * anchor for this address may have been created after the entry read.
-				 * The post-lock read also gives execution-clock window/code flags, so
-				 * a window or code that expired while the row lock waited fails closed
-				 * on the same generic path instead of being redeemed.
+				 * The post-lock read also gives window/code active flags from one
+				 * statement snapshot, so a window or code that expired while the
+				 * row lock waited fails closed on the same generic path instead of
+				 * being redeemed.
 				 */
 				const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
 					{anchorEmail: lockedAnchor.anchorEmail},

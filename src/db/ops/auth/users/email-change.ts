@@ -167,23 +167,10 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 					yield* retireUserPasscodes({userId, emails: [user.email, newEmail]}, {tx})
 
 					/**
-					 * Arm, keep, or clear the recovery anchor in the same transaction as
-					 * the address change. It is anchored to the pre-change address, never
-					 * to the address this change adds
-					 */
-					const anchor = yield* applyEmailChangeAnchor({
-						userId,
-						previousEmail: user.email,
-						newEmail,
-						codeHash: recoveryCodeHash,
-						tx,
-					})
-
-					/**
 					 * Auth state changed: bump the generation so a sign-in that verified the
 					 * old address before this commit cannot insert a session afterwards,
 					 * then, when requested, revoke every existing session and reissue this
-					 * device
+					 * device.
 					 */
 					const [generation] = yield* usersQueries.incrementAuthGeneration({id: userId}, tx)
 
@@ -205,6 +192,22 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 								tx,
 							)
 						: null
+
+					/**
+					 * Arm, keep, or clear the recovery anchor last, after the session
+					 * archive/reissue waits, in the same transaction as the address
+					 * change. It is anchored to the pre-change address, never to the
+					 * address this change adds; the clear delete rechecks the window at
+					 * execution time so an expiry during the change retries as the
+					 * archive-and-arm branch.
+					 */
+					const anchor = yield* applyEmailChangeAnchor({
+						userId,
+						previousEmail: user.email,
+						newEmail,
+						codeHash: recoveryCodeHash,
+						tx,
+					})
 
 					return {
 						email: rowData.email,

@@ -26,10 +26,10 @@ type EmailChangeAnchorResult =
  * forward change, removal, or the daily retention sweep archives it.
  *
  * Taking the address advisory lock or the anchor row lock can wait, so the
- * active/expired decision comes from a fresh post-lock re-read with
- * execution-clock flags after both locks. If the anchor expired during either
- * wait, the change archives it and arms a new anchor for the previous address,
- * taking that address’s lock too when it differs from the initially locked one.
+ * active/expired decision comes from a fresh post-lock re-read of active flags
+ * after both locks. If the anchor expired during either wait, the change
+ * archives it and arms a new anchor for the previous address, taking that
+ * address’s lock too when it differs from the initially locked one.
  *
  * The caller holds the User row lock (the auth-generation assertion), so a
  * concurrent forward change, revert, or removal for this User cannot archive
@@ -43,7 +43,9 @@ type EmailChangeAnchorResult =
  * retry runs after the anchor window has closed, it arms a fresh anchor for
  * the previous address instead of clearing — accepted: the return-to-anchor
  * clear applies only while the window is active, so after expiry the change is
- * an ordinary forward change.
+ * an ordinary forward change. The clear’s `archiveLive` delete rechecks the
+ * window at statement execution, so an expiry crossed before the delete raises
+ * that archive mismatch and takes the same expired-branch retry.
  */
 export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(function* ({
 	userId,
@@ -67,24 +69,31 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 	/**
 	 * Taking the address advisory lock and the anchor row lock can wait, so
 	 * lock the active anchor row first, then choose clear/keep/create from a
-	 * fresh post-lock read with execution-clock flags. An anchor that expired
-	 * while either wait was held is archived as expired and the change arms a
-	 * new anchor for `previousEmail`.
+	 * fresh post-lock read of active flags. An anchor that expired while either
+	 * wait was held is archived as expired and the change arms a new anchor for
+	 * `previousEmail`.
 	 */
 	yield* recoveriesQueries.selectByUserForUpdate({userId}, tx)
 
-	const [freshExisting] = yield* recoveriesQueries.selectByUser({userId}, tx)
+	const [lockedExisting] = yield* recoveriesQueries.selectByUser({userId}, tx)
 
-	const affectedAnchorEmail = freshExisting?.isWindowActive
-		? freshExisting.anchorEmail
+	const affectedAnchorEmail = lockedExisting?.isWindowActive
+		? lockedExisting.anchorEmail
 		: previousEmail
 
-	if (affectedAnchorEmail.toLowerCase() !== initialAffectedAnchorEmail.toLowerCase())
+	let freshExisting = lockedExisting
+
+	if (affectedAnchorEmail.toLowerCase() !== initialAffectedAnchorEmail.toLowerCase()) {
 		yield* recoveriesQueries.lockAnchorEmail({anchorEmail: affectedAnchorEmail}, tx)
+
+		/** The second address lock can wait; re-read flags after it before deciding. */
+		const [refreshedExisting] = yield* recoveriesQueries.selectByUser({userId}, tx)
+		freshExisting = refreshedExisting
+	}
 
 	if (freshExisting?.isWindowActive) {
 		if (freshExisting.anchorEmail.toLowerCase() === newEmail.toLowerCase()) {
-			yield* recoveriesCascades.archive({id: freshExisting.id}, {tx})
+			yield* recoveriesCascades.archiveLive({id: freshExisting.id}, {tx})
 
 			return {
 				kind: 'cleared',
@@ -92,11 +101,15 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 			} satisfies EmailChangeAnchorResult
 		}
 
-		return {
-			kind: 'kept',
-			anchorEmail: freshExisting.anchorEmail,
-			windowExpiresAt: freshExisting.windowExpiresAt,
-		} satisfies EmailChangeAnchorResult
+		/** Final keep guard: if the window closed after the read, fall through as expired. */
+		const [liveAnchor] = yield* recoveriesQueries.selectLiveByUser({userId}, tx)
+
+		if (liveAnchor)
+			return {
+				kind: 'kept',
+				anchorEmail: liveAnchor.anchorEmail,
+				windowExpiresAt: liveAnchor.windowExpiresAt,
+			} satisfies EmailChangeAnchorResult
 	}
 
 	if (freshExisting)

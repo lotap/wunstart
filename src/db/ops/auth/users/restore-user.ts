@@ -172,9 +172,9 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 			Effect.gen(function* () {
 				/**
 				 * Lock the grant group before re-checking the target. The locked scan
-				 * returns raw columns, so read the target with the execution-clock
-				 * select after the lock: a rotation, close, or expiry that crossed while
-				 * the lock waited is classified below instead of committing.
+				 * returns raw columns, so read the target with the active flags after
+				 * the lock: a rotation, close, or expiry that crossed while the lock
+				 * waited is classified below instead of committing.
 				 */
 				const lockedGrants = yield* restoreGrantsQueries.selectByUsersArchiveIdForUpdate(
 					{usersArchiveId: grant.usersArchiveId},
@@ -229,31 +229,11 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 						archiveId: grant.usersArchiveId,
 						/** ANCHOR restores to the old address; CURRENT to the current one */
 						email: target.email,
-						anchorCodeHash: anchorCode?.codeHash ?? null,
 					},
 					{tx},
 				)
 
 				if (!restoredUser) return yield* Effect.die(new Error('Problem restoring the removed user'))
-
-				/**
-				 * A CURRENT restore re-arms the live anchor inside the cascade; capture
-				 * its notice data now so only the email send runs after commit.
-				 */
-				let rearmedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
-
-				if (target.kind === 'CURRENT' && anchorCode !== null) {
-					const [anchor] = yield* emailChangeRecoveriesQueries.selectByUser(
-						{userId: restoredUser.id},
-						tx,
-					)
-
-					if (anchor?.isWindowActive)
-						rearmedAnchor = {
-							anchorEmail: anchor.anchorEmail,
-							windowExpiresAt: anchor.windowExpiresAt,
-						}
-				}
 
 				/**
 				 * A session failure rolls the whole restore back, so a successful
@@ -297,10 +277,10 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				})
 
 				/**
-				 * Close the grant group last, after every lock-waiting operation:
-				 * the update re-checks the window and the verified target grant’s
-				 * code on execution time, so work that waited past either deadline
-				 * rolls back instead of redeeming an expired grant/code.
+				 * Close the grant group after every lock-waiting operation: the update
+				 * re-checks the window and the verified target grant’s code against one
+				 * database snapshot, so work that waited past either deadline rolls back
+				 * instead of redeeming an expired grant/code.
 				 */
 				const closedGrants = yield* restoreGrantsQueries.markRestored(
 					{
@@ -311,7 +291,7 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				)
 
 				if (!closedGrants.some((closed) => closed.id === grant.id)) {
-					/** Classify from the locked target with fresh execution-clock flags. */
+					/** Classify from the locked target with fresh active flags. */
 					const [freshTarget] = yield* restoreGrantsQueries.select({id: grant.id}, tx)
 
 					if (!freshTarget)
@@ -357,6 +337,31 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 						meta: {grantId: grant.id},
 						message: RESTORE_ALREADY_RESTORED_MESSAGE,
 					})
+				}
+
+				/**
+				 * Re-arm the optional CURRENT anchor as the final guarded write after
+				 * every lock-waiting step and the grant close. The INSERT ... SELECT
+				 * checks the archived anchor window at this statement, so an expired
+				 * anchor is never inserted and no recovery code is sent.
+				 */
+				let rearmedAnchor: {anchorEmail: string; windowExpiresAt: Date} | null = null
+
+				if (target.kind === 'CURRENT' && anchorCode !== null) {
+					const [liveAnchor] = yield* emailChangeRecoveriesQueries.insertRearmedAnchor(
+						{
+							usersArchiveId: grant.usersArchiveId,
+							userId: restoredUser.id,
+							codeHash: anchorCode.codeHash,
+						},
+						tx,
+					)
+
+					if (liveAnchor)
+						rearmedAnchor = {
+							anchorEmail: liveAnchor.anchorEmail,
+							windowExpiresAt: liveAnchor.windowExpiresAt,
+						}
 				}
 
 				return {

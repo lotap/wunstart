@@ -17,31 +17,34 @@ const {codeHash, ...nonsensitiveCols} = withCodeCols
 const {id, anchorEmail, windowExpiresAt, lastSentAt} = nonsensitiveCols
 
 /**
- * Expiry flags compare against `clock_timestamp()` (execution time), not
- * `now()` (transaction start), so a flag read after a lock wait reflects a
- * window or code boundary crossed during the wait.
+ * Expiry flags compare against `statement_timestamp()` (fixed for the
+ * statement), so two flags returned together cannot read different times; lock
+ * reads omit flags and callers re-read after any lock wait.
  */
-const isWindowActive = sql<boolean>`${windowExpiresAt} > clock_timestamp()`
+const isWindowActive = sql<boolean>`${windowExpiresAt} > statement_timestamp()`
 
-const isCodeActive = sql<boolean>`${activeTable.codeExpiresAt} > clock_timestamp()`
+const isCodeActive = sql<boolean>`${activeTable.codeExpiresAt} > statement_timestamp()`
 
 /// INSERT ///
 
 export const insert = createPreparedQuery({
 	vSchema: V.Insert,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
 			.insert(activeTable)
 			.values({
 				userId: sql.placeholder('userId'),
 				anchorEmail: sql.placeholder('anchorEmail'),
 				codeHash: sql.placeholder('codeHash'),
-				codeExpiresAt: sql`LEAST(clock_timestamp() + ${RECOVERY_CODE_EXPIRATION}::interval, clock_timestamp() + ${RECOVERY_WINDOW}::interval)`,
-				windowExpiresAt: sql`clock_timestamp() + ${RECOVERY_WINDOW}::interval`,
-				lastSentAt: sql`clock_timestamp()`,
+				codeExpiresAt: sql`LEAST(${at} + ${RECOVERY_CODE_EXPIRATION}::interval, ${at} + ${RECOVERY_WINDOW}::interval)`,
+				windowExpiresAt: sql`${at} + ${RECOVERY_WINDOW}::interval`,
+				lastSentAt: at,
 			})
 			.returning({id, anchorEmail, windowExpiresAt})
-			.prepare(`${labelPrefix}_insert`),
+			.prepare(`${labelPrefix}_insert`)
+	},
 })
 
 /// SELECT ///
@@ -65,8 +68,8 @@ export const select = createPreparedQuery({
 })
 
 /**
- * The single anchor row for a User, with an execution-clock active flag so the
- * caller never compares its clock with the database’s.
+ * The single anchor row for a User, with an active flag from one statement
+ * snapshot so the caller never compares its clock with the database’s.
  */
 export const selectByUser = createPreparedQuery({
 	vSchema: V.ByUser,
@@ -80,8 +83,30 @@ export const selectByUser = createPreparedQuery({
 })
 
 /**
+ * The User’s anchor row only while its window is live at statement execution.
+ * The anchor change uses this as the final keep decision after its row lock and
+ * all other waits; a closed window returns no row and the change archives the
+ * expired anchor and arms a new one.
+ */
+export const selectLiveByUser = createPreparedQuery({
+	vSchema: V.ByUser,
+	stmtFn: (qx) =>
+		qx
+			.select(nonsensitiveCols)
+			.from(activeTable)
+			.where(
+				and(
+					eq(nonsensitiveCols.userId, sql.placeholder('userId')),
+					sql`${windowExpiresAt} > statement_timestamp()`,
+				),
+			)
+			.limit(1)
+			.prepare(`${labelPrefix}_select_live_by_user`),
+})
+
+/**
  * Locks the User’s active anchor row for archive or change decisions; the
- * caller runs any fresh execution-clock flag read after this lock returns.
+ * caller runs any fresh decision-time flag read after this lock returns.
  */
 export const selectByUserForUpdate = createPreparedQuery({
 	vSchema: V.ByUser,
@@ -148,9 +173,8 @@ export const selectExpiredByCutoff = createPreparedQuery({
 /**
  * Locks the verified anchor generation by id and code hash inside the revert
  * transaction, returning the full row without active flags. Expiry is
- * deliberately not a predicate here: a statement that waits on the row lock
- * can evaluate `clock_timestamp()` before the wait, so the caller checks
- * execution-clock flags from a fresh post-lock read.
+ * deliberately not a predicate here: a lock wait can cross a deadline, so the
+ * caller checks active flags from a fresh post-lock read.
  */
 export const selectWithCodeForUpdate = createPreparedQuery({
 	vSchema: V.WithCode,
@@ -170,31 +194,90 @@ export const selectWithCodeForUpdate = createPreparedQuery({
  * Rotates the code for a resend. Caller must first hold the anchor row lock
  * from {@link selectWithCodeForUpdate} and recheck the address under the
  * address lock in the same transaction. The CAS on the code hash means
- * concurrent resends cannot both mail a code, the execution-clock window guard
- * keeps the recovery-window deadline absolute, and the execution-clock send
- * floor serializes a burst on one anchor.
+ * concurrent resends cannot both mail a code, the window guard keeps the
+ * recovery-window deadline absolute, and the send floor serializes a burst on
+ * one anchor. The send floor, window guard, new code expiry, and `lastSentAt`
+ * share one post-lock statement snapshot instead of separate clock reads.
  */
 export const rotateCode = createPreparedQuery({
 	vSchema: V.Rotate,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
 			.update(activeTable)
 			.set({
 				codeHash: sql.placeholder('nextCodeHash'),
-				codeExpiresAt: sql`LEAST(clock_timestamp() + ${RECOVERY_CODE_EXPIRATION}::interval, ${windowExpiresAt})`,
+				codeExpiresAt: sql`LEAST(${at} + ${RECOVERY_CODE_EXPIRATION}::interval, ${windowExpiresAt})`,
 				attempts: 0,
-				lastSentAt: sql`clock_timestamp()`,
+				lastSentAt: at,
 			})
 			.where(
 				and(
 					eq(id, sql.placeholder('id')),
 					eq(codeHash, sql.placeholder('codeHash')),
-					isWindowActive,
-					sql`${lastSentAt} <= clock_timestamp() - ${RECOVERY_RESEND_FLOOR}::interval`,
+					sql`${windowExpiresAt} > ${at}`,
+					sql`${lastSentAt} <= ${at} - ${RECOVERY_RESEND_FLOOR}::interval`,
 				),
 			)
 			.returning({id, anchorEmail, windowExpiresAt})
-			.prepare(`${labelPrefix}_rotate_code`),
+			.prepare(`${labelPrefix}_rotate_code`)
+	},
+})
+
+/**
+ * Re-arms the removal-archived recovery anchor as the restore op's final write
+ * after every lock-waiting operation and the grant close. A single INSERT ...
+ * SELECT evaluates the anchor window at statement execution, so an expired
+ * anchor is never inserted and no candidate active row needs deletion; the
+ * returned row supplies the post-commit notice data only when live.
+ */
+export const insertRearmedAnchor = createQueryFn({
+	vSchema: V.RearmRestored,
+	query: (qx, {usersArchiveId, userId, codeHash: nextCodeHash}) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
+			.insert(activeTable)
+			.select((qb) =>
+				qb
+					.select({
+						id: archiveTable.id,
+						createdAt: archiveTable.createdAt,
+						userId: sql<string>`${userId}::uuid`.as('user_id'),
+						anchorEmail: archiveTable.anchorEmail,
+						codeHash: sql<string>`${nextCodeHash}::text`.as('code_hash'),
+						codeExpiresAt:
+							sql<Date>`LEAST(${at} + ${RECOVERY_CODE_EXPIRATION}::interval, ${archiveTable.windowExpiresAt})`.as(
+								'code_expires_at',
+							),
+						windowExpiresAt: archiveTable.windowExpiresAt,
+						attempts: sql<number>`0`.as('attempts'),
+						lastSentAt: sql`${at}`.as('last_sent_at'),
+					})
+					.from(archiveTable)
+					.where(
+						and(
+							eq(archiveTable.usersArchiveId, usersArchiveId),
+							eq(archiveTable.archivedByRemoval, true),
+							isNotNull(archiveTable.anchorEmail),
+							isNotNull(archiveTable.windowExpiresAt),
+							sql`${archiveTable.windowExpiresAt} > ${at}`,
+							sql`NOT EXISTS (
+								SELECT 1
+								FROM ${activeTable}
+								WHERE ${activeTable.userId} = ${userId}
+							)`,
+						),
+					)
+					.orderBy(desc(archiveTable.archiveId))
+					.limit(1),
+			)
+			.returning({
+				anchorEmail: activeTable.anchorEmail,
+				windowExpiresAt: activeTable.windowExpiresAt,
+			})
+	},
 })
 
 /**
@@ -226,9 +309,10 @@ export const incrementAttempts = createPreparedQuery({
 /// ARCHIVE ///
 
 /**
- * The live anchor archived by this removal, newest first if duplicates exist.
- * The window check uses execution time because restore runs it after lock
- * waits.
+ * The live anchor archived by removal, newest first if duplicates exist. The
+ * window check uses database time; restore’s early read only decides whether to
+ * hash a code, and its final guarded rearm re-checks the window before
+ * inserting.
  */
 export const archiveSelectLiveByUsersArchiveId = createPreparedQuery({
 	vSchema: V.ByUsersArchiveId,
@@ -247,7 +331,7 @@ export const archiveSelectLiveByUsersArchiveId = createPreparedQuery({
 					eq(archiveTable.archivedByRemoval, true),
 					isNotNull(archiveTable.anchorEmail),
 					isNotNull(archiveTable.windowExpiresAt),
-					sql`${archiveTable.windowExpiresAt} > clock_timestamp()`,
+					sql`${archiveTable.windowExpiresAt} > statement_timestamp()`,
 				),
 			)
 			.orderBy(desc(archiveTable.archiveId))

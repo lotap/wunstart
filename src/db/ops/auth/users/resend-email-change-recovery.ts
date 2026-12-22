@@ -109,9 +109,9 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 					if (!lockedAnchor) return []
 
 					/**
-					 * Recheck the whole address under the lock with execution-clock flags:
-					 * another active anchor can appear after the entry read, and an anchor
-					 * whose window closed while waiting is no longer active.
+					 * Recheck the whole address under the lock with post-wait active
+					 * flags: another active anchor can appear after the entry read, and
+					 * an anchor whose window closed while waiting is no longer active.
 					 */
 					const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
 						{anchorEmail: lockedAnchor.anchorEmail},

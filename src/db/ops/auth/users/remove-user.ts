@@ -1,10 +1,8 @@
 import {Effect, type DateTime} from 'effect'
 
 import {DB} from '#/db/index.ts'
-import * as liveAnchorGrantsQueries from '#/db/models/email-change-recoveries---user-restore-grants/queries.ts'
+import * as removalGrantsQueries from '#/db/models/email-change-recoveries---user-restore-grants/queries.ts'
 import * as emailChangeRecoveriesQueries from '#/db/models/email-change-recoveries/queries.ts'
-import * as restoreGrantsQueries from '#/db/models/user-restore-grants/queries.ts'
-import type {RestoreGrantKind} from '#/db/models/user-restore-grants/schemas.ts'
 import {archive as archiveUser} from '#/db/models/users/cascades.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
@@ -21,7 +19,7 @@ import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {sendAccountRemovalNotice} from './_account-removal-notifications.ts'
 import {generateRestoreCode} from './_restore-user-code.ts'
 
-type OpenedGrant = Effect.Success<ReturnType<typeof restoreGrantsQueries.insert>>[number]
+type OpenedGrant = Effect.Success<ReturnType<typeof removalGrantsQueries.openRemovalGrants>>[number]
 
 type RemovalOutcome =
 	| {status: 'removed-concurrently'}
@@ -84,10 +82,11 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 		const db = yield* DB
 
 		/**
-		 * Hash outside the transaction. The locked transaction re-reads the anchor
-		 * with execution-clock flags, so a window that closes while the lock waits
-		 * drops the ANCHOR grant; any concurrent email change that could arm or
-		 * replace one bumps the auth generation and is rejected above.
+		 * Hash outside the transaction. The final grant write rechecks the
+		 * archived anchor window at statement execution, so an anchor that closes
+		 * during the transaction gets no ANCHOR grant; any concurrent email change
+		 * that could arm or replace one bumps the auth generation and is rejected
+		 * above.
 		 */
 		const [anchorBeforeRemoval] = yield* emailChangeRecoveriesQueries.selectByUser({userId})
 		const anchorCode = anchorBeforeRemoval?.isWindowActive ? yield* generateRestoreCode() : null
@@ -144,58 +143,20 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 						yield* retireUserPasscodes({emails: [lockedUser.email]}, {tx})
 
 						/**
-						 * The archive cascade archived any anchor that was active for
-						 * this removal. Read the removal-archived row with execution-
-						 * clock flags after every wait, so an anchor whose window closed
-						 * during the archive or passcode work does not open an ANCHOR
-						 * restore grant.
+						 * The final write opens the grant group: CURRENT always, ANCHOR
+						 * only while the removal-archived anchor’s window is still live
+						 * at this statement. An expired anchor produces no grant or
+						 * notice instead of being inserted and cleaned up.
 						 */
-						const [liveAnchor] =
-							yield* emailChangeRecoveriesQueries.archiveSelectLiveByUsersArchiveId(
-								{usersArchiveId: archived.archiveId},
-								tx,
-							)
-
-						const grants: Array<{
-							usersArchiveId: bigint
-							kind: RestoreGrantKind
-							email: string
-							codeHash: string
-						}> = [
+						const openedGrants = yield* removalGrantsQueries.openRemovalGrants(
 							{
 								usersArchiveId: archived.archiveId,
-								kind: 'CURRENT',
-								email: lockedUser.email,
-								codeHash: currentRestoreCode.codeHash,
+								currentEmail: lockedUser.email,
+								currentCodeHash: currentRestoreCode.codeHash,
+								anchorCodeHash: code?.codeHash ?? null,
 							},
-						]
-
-						if (liveAnchor && code !== null)
-							grants.push({
-								usersArchiveId: archived.archiveId,
-								kind: 'ANCHOR',
-								email: liveAnchor.anchorEmail,
-								codeHash: code.codeHash,
-							})
-
-						const insertedGrants = yield* restoreGrantsQueries.insert(grants, tx)
-
-						/**
-						 * The last write re-checks the archived anchor window at
-						 * execution time and deletes the candidate ANCHOR grant if it
-						 * expired after the read, so the returned grant group contains
-						 * no closed ANCHOR grant.
-						 */
-						const expiredAnchorGrants = yield* liveAnchorGrantsQueries.deleteAnchorGrantUnlessLive(
-							{usersArchiveId: archived.archiveId},
 							tx,
 						)
-
-						const expiredAnchorIds = new Set(expiredAnchorGrants.map((grant) => grant.id))
-
-						const openedGrants = expiredAnchorIds.size
-							? insertedGrants.filter((grant) => !expiredAnchorIds.has(grant.id))
-							: insertedGrants
 
 						const currentGrant = openedGrants.find((grant) => grant.kind === 'CURRENT')
 

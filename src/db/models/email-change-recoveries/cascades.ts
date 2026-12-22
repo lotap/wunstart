@@ -1,9 +1,7 @@
 import {inArray, sql} from 'drizzle-orm'
 
 import {createArchiveFn, createArchiveManyFn} from '#/db/helpers/archive-fns.ts'
-import {createRestoreFn} from '#/db/helpers/restore-fns.ts'
 
-import {RECOVERY_CODE_EXPIRATION} from './consts.ts'
 import * as queries from './queries.ts'
 import {activeTable, archiveTable} from './schemas.ts'
 
@@ -23,8 +21,25 @@ export const archiveVerified = createArchiveFn({
 	selectFn: queries.select,
 	activeTable,
 	archiveTable,
-	deleteGuard: () =>
-		sql`${activeTable.windowExpiresAt} > clock_timestamp() AND ${activeTable.codeExpiresAt} > clock_timestamp()`,
+	deleteGuard: () => {
+		const at = sql`statement_timestamp()`
+
+		return sql`${activeTable.windowExpiresAt} > ${at} AND ${activeTable.codeExpiresAt} > ${at}`
+	},
+})
+
+/**
+ * Archives an anchor only while its window is live at the delete statement’s
+ * execution time. The return-to-anchor clear uses this guard: if the window
+ * closed after the post-lock read, the delete matches no row and the enclosing
+ * transaction retries as the expired branch (archive and arm a new anchor)
+ * instead of returning `cleared`.
+ */
+export const archiveLive = createArchiveFn({
+	selectFn: queries.select,
+	activeTable,
+	archiveTable,
+	deleteGuard: () => sql`${activeTable.windowExpiresAt} > statement_timestamp()`,
 })
 
 export const archiveByUser = createArchiveFn({
@@ -50,46 +65,4 @@ export const archiveManyExpiredByCutoff = createArchiveManyFn({
 			.set({anchorEmail: null})
 			.where(inArray(archiveTable.archiveId, archiveIds)),
 	],
-})
-
-/// RESTORE ///
-
-type RestoreInput = {
-	usersArchiveId: bigint
-	userId: string
-	codeHash: string
-}
-
-type ArchivedAnchor = {
-	id: string
-	createdAt: Date
-	anchorEmail: string
-	windowExpiresAt: Date
-}
-
-/**
- * Re-arms a live anchor after a CURRENT restore; the code is hashed before the
- * transaction. `updatedAt` stays on transaction time; the code expiry and resend
- * floor anchor use execution time.
- */
-export const restoreByUsersArchiveId = createRestoreFn<
-	RestoreInput,
-	ArchivedAnchor,
-	typeof activeTable
->({
-	selectFn: queries.archiveSelectLiveByUsersArchiveId,
-	activeTable,
-	archiveTable,
-	toActiveRow: (archived, input) => ({
-		id: archived.id,
-		createdAt: archived.createdAt,
-		updatedAt: sql`now()`,
-		userId: input.userId,
-		anchorEmail: archived.anchorEmail,
-		codeHash: input.codeHash,
-		codeExpiresAt: sql`LEAST(clock_timestamp() + ${RECOVERY_CODE_EXPIRATION}::interval, ${archived.windowExpiresAt})`,
-		windowExpiresAt: archived.windowExpiresAt,
-		attempts: 0,
-		lastSentAt: sql`clock_timestamp()`,
-	}),
 })

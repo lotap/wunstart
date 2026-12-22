@@ -22,6 +22,13 @@ const selectPrimitive = createSelectSchema(activeTable, overrides)
 
 export const Insert = insertPrimitive.mapFields(Struct.pick(['userId', 'anchorEmail', 'codeHash']))
 
+/** Restore’s final guarded re-arm selects one archived removal anchor for this user/code. */
+export const RearmRestored = Schema.Struct({
+	usersArchiveId: Schema.BigInt,
+	userId: UUID,
+	codeHash: Argon2Hash,
+})
+
 /// SELECT ///
 
 export const Select = selectPrimitive.mapFields(Struct.pick(['id']))

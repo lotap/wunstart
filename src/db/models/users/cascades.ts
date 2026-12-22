@@ -120,12 +120,10 @@ export const archive = createArchiveFn({
 
 /// RESTORE ///
 
-/** The restored identity and the anchor code hashed before the transaction */
+/** The restored identity */
 type RestoreInput = {
 	archiveId: bigint
 	email: string
-	/** `null` when the restore did not use the CURRENT grant or no anchor was live */
-	anchorCodeHash: string | null
 }
 
 type ActiveBan = typeof bans.$inferSelect
@@ -152,6 +150,9 @@ const mergeActiveBans = (
 			null,
 		)
 
+	/** Both rows are locked; one statement timestamp keeps both guards identical. */
+	const at = sql`statement_timestamp()`
+
 	return tx
 		.update(bans)
 		.set({
@@ -170,12 +171,12 @@ const mergeActiveBans = (
 		.where(
 			and(
 				eq(bans.id, existingUserBan.id),
-				sql`${bans.expiresAt} >= clock_timestamp()`,
+				sql`${bans.expiresAt} >= ${at}`,
 				sql`EXISTS (
 					SELECT 1
 					FROM ${bans} AS sibling
 					WHERE sibling.id = ${archivedUserBan.id}
-						AND sibling.expires_at >= clock_timestamp()
+						AND sibling.expires_at >= ${at}
 				)`,
 			),
 		)
@@ -215,7 +216,9 @@ const reconcileRestoredUserBans = (tx: Tx, userId: string, archiveId: bigint) =>
 			const activeBanRows = yield* tx
 				.select({id: bans.id})
 				.from(bans)
-				.where(and(inArray(bans.id, removedBanIds), sql`${bans.expiresAt} >= clock_timestamp()`))
+				.where(
+					and(inArray(bans.id, removedBanIds), sql`${bans.expiresAt} >= statement_timestamp()`),
+				)
 
 			const activeBanIds = new Set(activeBanRows.map((row) => row.id))
 			const existingActive = existingUserBan ? activeBanIds.has(existingUserBan.id) : false
@@ -264,8 +267,9 @@ const reconcileRestoredUserBans = (tx: Tx, userId: string, archiveId: bigint) =>
 
 /**
  * Restores the archived User and re-points its active rows. Bans earned while
- * removed become USER-scope and merge with any pre-removal ban. The CURRENT
- * grant re-arms a live anchor; the caller closes the grant group afterward.
+ * removed become USER-scope and merge with any pre-removal ban. The restore op
+ * re-arms the removal-archived recovery anchor as a final guarded insert after
+ * closing the grant group.
  */
 export const restore = createRestoreFn<
 	RestoreInput,
@@ -291,21 +295,5 @@ export const restore = createRestoreFn<
 			.where(eq(activities.usersArchiveId, input.archiveId)),
 
 		reconcileRestoredUserBans(tx, archived.id, input.archiveId),
-
-		/** Only CURRENT restores with a live anchor supply a code hash. */
-		input.anchorCodeHash === null
-			? Effect.void
-			: emailChangeRecoveriesCascades
-					.restoreByUsersArchiveId(
-						{
-							usersArchiveId: input.archiveId,
-							userId: archived.id,
-							codeHash: input.anchorCodeHash,
-						},
-						{tx},
-					)
-					// The anchor's window can close between the notice and the restore;
-					// a restore without a live anchor is still a complete restore.
-					.pipe(Effect.catchTag('RestoreNotFoundError', () => Effect.void)),
 	],
 })

@@ -1,6 +1,12 @@
 import {Schema} from 'effect'
 
-/** Removed-User archive id selecting a restore grant group. */
-export const ByUsersArchiveId = Schema.Struct({
+import {Argon2Hash} from '#/db/helpers/validators.ts'
+import {Email} from '#/isomorphic/validators.ts'
+
+/** Removal grant write: current address code, plus the anchor code when one was prepared. */
+export const OpenRemovalGrants = Schema.Struct({
 	usersArchiveId: Schema.BigInt,
+	currentEmail: Email,
+	currentCodeHash: Argon2Hash,
+	anchorCodeHash: Schema.NullOr(Argon2Hash),
 })
