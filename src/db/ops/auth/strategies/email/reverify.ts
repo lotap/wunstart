@@ -13,7 +13,10 @@ import {
 	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
 	GENERIC_AUTH_FAILURE_MESSAGE,
 } from '#/db/ops/auth/messages.ts'
-import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
+import {
+	assertLiveSessionForUpdate,
+	verifyLiveSession,
+} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
@@ -41,8 +44,9 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 }) {
 	/**
 	 * Capture the generation before checking that the session is live. A sign-out
-	 * before the check fails it; a sign-out after changes the generation and fails
-	 * the transaction. Reading later would let a just-revoked session look valid.
+	 * before the check fails it; a sign-out after fails the locked session
+	 * revalidation in the transaction (sign-out-all also changes the generation).
+	 * Reading later would let a just-revoked session look valid.
 	 */
 	const [user] = yield* usersQueries.select({id: userId})
 
@@ -109,6 +113,7 @@ const _emailReverify = Effect.fn('emailReverify')(function* ({
 					expectedAuthGeneration: authGeneration,
 					tx,
 				})
+				yield* assertLiveSessionForUpdate({sessionId: session.id, userId, tx})
 
 				/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or rotation got there first */
 				yield* burnPasscode({

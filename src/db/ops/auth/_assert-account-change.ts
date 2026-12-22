@@ -23,7 +23,7 @@ export const assertAccountChangeAllowed = Effect.fn('assertAccountChangeAllowed'
 	refreshToken: string
 	sudoExpiresAt?: DateTime.Utc
 }) {
-	yield* verifyLiveSession({refreshToken, userId})
+	const session = yield* verifyLiveSession({refreshToken, userId})
 	yield* assertSudoLease({userId, sudoExpiresAt})
 
 	const currentBansAndExcessiveActivities = yield* checkCurrentBansAndExcessiveActivities({
@@ -35,4 +35,6 @@ export const assertAccountChangeAllowed = Effect.fn('assertAccountChangeAllowed'
 			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			userId,
 		})
+
+	return session
 })

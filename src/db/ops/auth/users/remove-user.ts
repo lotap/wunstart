@@ -12,6 +12,7 @@ import {assertAccountChangeAllowed} from '#/db/ops/auth/_assert-account-change.t
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {assertLiveSessionForUpdate} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateAnonToken} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
@@ -55,12 +56,18 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 	return yield* Effect.gen(function* () {
 		/**
 		 * Capture the generation before checking that the session is live. A
-		 * sign-out before the check fails it; a sign-out after changes the
-		 * generation and fails the locked removal.
+		 * sign-out before the check fails it; a sign-out after fails the locked
+		 * session revalidation in the removal transaction (sign-out-all also
+		 * changes the generation and fails the locked removal).
 		 */
 		const [entryIdentity] = yield* usersQueries.selectAuthGeneration({id: userId})
 
-		yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
+		const session = yield* assertAccountChangeAllowed({
+			ipAddress,
+			userId,
+			refreshToken,
+			sudoExpiresAt,
+		})
 
 		if (!entryIdentity)
 			return yield* opsFailure({
@@ -101,6 +108,7 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 								rateAllowance: Infinity,
 								message: GENERIC_AUTH_FAILURE_MESSAGE,
 							})
+						yield* assertLiveSessionForUpdate({sessionId: session.id, userId, tx})
 
 						const [anchor] = yield* emailChangeRecoveriesQueries.selectByUser({userId}, tx)
 

@@ -11,7 +11,10 @@ import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
-import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
+import {
+	assertLiveSessionForUpdate,
+	verifyLiveSession,
+} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
@@ -40,8 +43,9 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 }) {
 	/**
 	 * Capture the generation before checking that the session is live. A sign-out
-	 * before the check fails it; a sign-out after changes the generation and fails
-	 * the transaction. Reading later would let a just-revoked session look valid.
+	 * before the check fails it; a sign-out after fails the locked session
+	 * revalidation in the transaction (sign-out-all also changes the generation).
+	 * Reading later would let a just-revoked session look valid.
 	 */
 	const [user] = yield* usersQueries.select({id: userId})
 
@@ -127,6 +131,7 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 			.transaction((tx) =>
 				Effect.gen(function* () {
 					yield* assertAuthGeneration({userId, expectedAuthGeneration: authGeneration, tx})
+					yield* assertLiveSessionForUpdate({sessionId: session.id, userId, tx})
 
 					const sudoExpiresAt = DateTime.add(yield* DateTime.now, {
 						milliseconds: SUDO_EXPIRATION_WINDOW,

@@ -72,6 +72,11 @@ const getSessionRow = Effect.fn('getSessionRow')(function* (sessionId: string) {
  * Rotates the session to the next refresh generation (Compare And Swap on the current nonce) and
  * mints a fresh access/refresh token pair plus a grace token for the next rotation.
  *
+ * The rotation and token signing run in one transaction while the session row
+ * is locked, so a concurrent sign-out or credential change cannot commit
+ * between the CAS and minting tokens for the dead row. The nonce hash and
+ * grace-token encryption stay outside the transaction (Durable Object work).
+ *
  * Returns none if the CAS missed (caller reloads and reclassifies).
  */
 const attemptRotation = Effect.fn('attemptRotation')(function* ({
@@ -101,10 +106,11 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 			message: SESSION_EXPIRED_MESSAGE,
 		})
 
-	const now = yield* DateTime.now
-	const slidingExpiresAt = DateTime.add(now, {days: SESSION_EXPIRATION_DAYS})
-	const graceExpiresAt = DateTime.add(now, {seconds: REFRESH_GRACE_SECONDS})
-
+	/**
+	 * Generate the successor nonce/hash and grace token before the transaction
+	 * opens: hashing is Durable Object work and must not hold a database
+	 * connection or row lock.
+	 */
 	const {
 		token: graceToken,
 		nonce: nextNonce,
@@ -114,50 +120,76 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 		previousNonce: nonce,
 	})
 
-	const [updatedSession] = yield* sessionsQueries.rotate({
-		id: rowData.id,
-		currentNonceHash: rowData.nonceHash,
-		refreshGeneration: rowData.refreshGeneration,
-		nextNonceHash,
-		graceExpiresAt,
-		expiresAt: slidingExpiresAt,
-		graceToken,
-		ipAddress,
-		userAgent,
-		country,
-		newCities: city ? [city] : [],
-		newRegions: region ? [region] : [],
-	})
+	const db = yield* DB
 
-	/**
-	 * Compare And Swap miss - row not updated,
-	 * likely a concurrent process has changed it
-	 */
-	if (!updatedSession) return Option.none()
+	return yield* retryTransientDb(
+		db.transaction((tx) =>
+			Effect.gen(function* () {
+				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate(
+					{id: rowData.id},
+					tx,
+				)
 
-	/** Sign new tokens with the committed generation and clamped expiry */
-	const sessionExpiresAt = DateTime.fromDateUnsafe(updatedSession.expiresAt)
+				/** A missing row or one advanced since the outer read reloads and reclassifies. */
+				if (
+					!locked ||
+					locked.userId !== rowData.userId ||
+					locked.refreshGeneration !== rowData.refreshGeneration ||
+					locked.nonceHash !== rowData.nonceHash
+				)
+					return Option.none()
 
-	const [access, newRefreshToken] = yield* Effect.all(
-		[
-			generateAccessToken({userId: rowData.userId, sessionId: rowData.id}),
-			generateRefreshToken({
-				exp: sessionExpiresAt,
-				sessionId: rowData.id,
-				generation: updatedSession.refreshGeneration,
-				nonce: nextNonce,
+				const now = yield* DateTime.now
+				const slidingExpiresAt = DateTime.add(now, {days: SESSION_EXPIRATION_DAYS})
+				const graceExpiresAt = DateTime.add(now, {seconds: REFRESH_GRACE_SECONDS})
+
+				const [updatedSession] = yield* sessionsQueries.rotate(
+					{
+						id: locked.id,
+						currentNonceHash: locked.nonceHash,
+						refreshGeneration: locked.refreshGeneration,
+						nextNonceHash,
+						graceExpiresAt,
+						expiresAt: slidingExpiresAt,
+						graceToken,
+						ipAddress,
+						userAgent,
+						country,
+						newCities: city ? [city] : [],
+						newRegions: region ? [region] : [],
+					},
+					tx,
+				)
+
+				/** Compare And Swap miss - row not updated, likely a concurrent process changed it. */
+				if (!updatedSession) return Option.none()
+
+				/** Sign new tokens under the lock with the committed generation and clamped expiry. */
+				const sessionExpiresAt = DateTime.fromDateUnsafe(updatedSession.expiresAt)
+
+				const [access, newRefreshToken] = yield* Effect.all(
+					[
+						generateAccessToken({userId: locked.userId, sessionId: locked.id}),
+						generateRefreshToken({
+							exp: sessionExpiresAt,
+							sessionId: locked.id,
+							generation: updatedSession.refreshGeneration,
+							nonce: nextNonce,
+						}),
+					],
+					{concurrency: 'unbounded'},
+				)
+
+				return Option.some({
+					userId: updatedSession.userId,
+					newAccessToken: access.token,
+					accessTokenExpiresAt: access.exp,
+					newRefreshToken,
+					sessionExpiresAt,
+				})
 			}),
-		],
-		{concurrency: 'unbounded'},
+		),
 	)
-
-	return Option.some({
-		userId: updatedSession.userId,
-		newAccessToken: access.token,
-		accessTokenExpiresAt: access.exp,
-		newRefreshToken,
-		sessionExpiresAt,
-	})
 })
 
 /**
@@ -510,7 +542,12 @@ const classifySession = Effect.fn('classifySession')(function* ({
 			timezone,
 		})
 
-	/** Several generations old: reuse. Revoke the family */
+	/**
+	 * Several generations old: reuse. Revoke the family.
+	 * Accepted caveat: a one-generation-behind grace retry that races another
+	 * rotation becomes several generations old after reload and lands here; that
+	 * fail-safe false alarm is accepted (the user signs in again).
+	 */
 	if (generation < rowData.refreshGeneration - 1)
 		return yield* revokeForReuse({
 			session: rowData,

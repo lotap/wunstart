@@ -23,7 +23,10 @@ import {
 	ANON_SESSION_EXPIRED_MESSAGE,
 	AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE,
 } from '#/db/ops/auth/messages.ts'
-import {verifyLiveSession} from '#/db/ops/auth/sessions/_verify-live-session.ts'
+import {
+	assertLiveSessionForUpdate,
+	verifyLiveSession,
+} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {
@@ -118,7 +121,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 	 * Capture the auth generation before liveness so the locked write below
 	 * serializes against a concurrent password/email change or sign-out-all.
 	 */
-	let sessionGuard: {userId: string; authGeneration: number} | undefined
+	let sessionGuard: {userId: string; sessionId: string; authGeneration: number} | undefined
 
 	if (userId) {
 		const [entryIdentity] = yield* usersQueries.selectAuthGeneration({id: userId})
@@ -127,7 +130,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		if (!refreshToken)
 			return yield* Effect.die(new Error('emailRequestPasscode: userId requires a refreshToken'))
 
-		yield* verifyLiveSession({refreshToken, userId})
+		const session = yield* verifyLiveSession({refreshToken, userId})
 
 		if (!entryIdentity)
 			return yield* opsFailure({
@@ -138,7 +141,11 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 				message: EMAIL_REQUEST_GENERIC_FAILURE_MESSAGE,
 			})
 
-		sessionGuard = {userId, authGeneration: entryIdentity.authGeneration}
+		sessionGuard = {
+			userId,
+			sessionId: session.id,
+			authGeneration: entryIdentity.authGeneration,
+		}
 	}
 
 	/**
@@ -329,12 +336,18 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		const [data] = yield* retryTransientDb(
 			db.transaction((tx) =>
 				Effect.gen(function* () {
-					if (sessionGuard)
+					if (sessionGuard) {
 						yield* assertAuthGeneration({
 							userId: sessionGuard.userId,
 							expectedAuthGeneration: sessionGuard.authGeneration,
 							tx,
 						})
+						yield* assertLiveSessionForUpdate({
+							sessionId: sessionGuard.sessionId,
+							userId: sessionGuard.userId,
+							tx,
+						})
+					}
 
 					return yield* tx
 						.transaction((savepointTx) =>

@@ -12,6 +12,7 @@ import {retireUserPasscodes} from '#/db/ops/auth/_retire-user-passcodes.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {GENERIC_AUTH_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {reissueSession} from '#/db/ops/auth/sessions/_reissue-session.ts'
+import {assertLiveSessionForUpdate} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
@@ -44,12 +45,18 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 }) {
 	/**
 	 * Capture the generation before checking that the session is live. A sign-out
-	 * before the check fails it; a sign-out after changes the generation and fails
-	 * the transaction. Reading later would let a just-revoked session look valid.
+	 * before the check fails it; a sign-out after fails the locked session
+	 * revalidation in the transaction (sign-out-all also changes the generation).
+	 * Reading later would let a just-revoked session look valid.
 	 */
 	const [entryIdentity] = yield* usersQueries.selectAuthGeneration({id: userId})
 
-	yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
+	const session = yield* assertAccountChangeAllowed({
+		ipAddress,
+		userId,
+		refreshToken,
+		sudoExpiresAt,
+	})
 
 	if (!entryIdentity)
 		return yield* opsFailure({
@@ -85,6 +92,7 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 						expectedAuthGeneration: entryIdentity.authGeneration,
 						tx,
 					})
+					yield* assertLiveSessionForUpdate({sessionId: session.id, userId, tx})
 
 					const [updated] = yield* usersQueries.updatePasswordHash({id: userId, passwordHash}, tx)
 

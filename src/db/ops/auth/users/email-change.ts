@@ -20,6 +20,7 @@ import {
 	GENERIC_AUTH_FAILURE_MESSAGE,
 } from '#/db/ops/auth/messages.ts'
 import {reissueSession} from '#/db/ops/auth/sessions/_reissue-session.ts'
+import {assertLiveSessionForUpdate} from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {burnPasscode} from '#/db/ops/auth/strategies/email/_burn-passcode.ts'
 import {verify} from '#/db/ops/auth/strategies/email/_verify.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
@@ -59,12 +60,18 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 }) {
 	/**
 	 * Capture the generation before checking that the session is live. A sign-out
-	 * before the check fails it; a sign-out after changes the generation and fails
-	 * the transaction. Reading later would let a just-revoked session look valid.
+	 * before the check fails it; a sign-out after fails the locked session
+	 * revalidation in the transaction (sign-out-all also changes the generation).
+	 * Reading later would let a just-revoked session look valid.
 	 */
 	const [user] = yield* usersQueries.select({id: userId})
 
-	yield* assertAccountChangeAllowed({ipAddress, userId, refreshToken, sudoExpiresAt})
+	const session = yield* assertAccountChangeAllowed({
+		ipAddress,
+		userId,
+		refreshToken,
+		sudoExpiresAt,
+	})
 
 	if (!user)
 		return yield* opsFailure({
@@ -123,6 +130,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 						expectedAuthGeneration: user.authGeneration,
 						tx,
 					})
+					yield* assertLiveSessionForUpdate({sessionId: session.id, userId, tx})
 
 					/** Burn the passcode so it cannot be reused. Fails if a concurrent submission or rotation got there first */
 					yield* burnPasscode({

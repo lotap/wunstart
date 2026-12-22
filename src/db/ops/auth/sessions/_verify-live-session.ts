@@ -1,5 +1,7 @@
 import {Effect} from 'effect'
 
+import type {Tx} from '#/db/helpers/types.ts'
+import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import {REFRESH_FAILURE_CAUSES} from '#/db/ops/auth/tokens/refresh-token-policies.ts'
 import {deadSessionFailure} from '#/db/ops/auth/tokens/token-error.ts'
 import {SESSION_EXPIRED_MESSAGE} from '#/isomorphic/auth-messages.ts'
@@ -76,6 +78,48 @@ export const verifyLiveSession = Effect.fn('verifyLiveSession')(function* ({
 			failureCause: 'SESSION_USER_MISMATCH',
 			userId,
 			meta: {sessionId: session.id},
+			rateAllowance: Infinity,
+			message: SESSION_EXPIRED_MESSAGE,
+		})
+
+	return session
+})
+
+/**
+ * Locks the already-authorized session row inside the caller's mutation
+ * transaction and rechecks that it is still live for the user. A concurrent
+ * sign-out (or reuse revocation) that commits after the entry-time
+ * {@link verifyLiveSession} call makes this check fail, so the mutation cannot
+ * commit — or reissue a session — on behalf of a dead session.
+ */
+export const assertLiveSessionForUpdate = Effect.fn('assertLiveSessionForUpdate')(function* ({
+	sessionId,
+	userId,
+	tx,
+}: {
+	sessionId: string
+	userId: string
+	tx: Tx
+}) {
+	const [session] = yield* sessionsQueries.selectFromUnexpiredUnrevokedForUpdate(
+		{id: sessionId},
+		tx,
+	)
+
+	if (!session)
+		return yield* deadSessionFailure({
+			failureCause: 'SESSION_NOT_FOUND',
+			userId,
+			meta: {sessionId},
+			rateAllowance: Infinity,
+			message: SESSION_EXPIRED_MESSAGE,
+		})
+
+	if (session.userId !== userId)
+		return yield* deadSessionFailure({
+			failureCause: 'SESSION_USER_MISMATCH',
+			userId,
+			meta: {sessionId},
 			rateAllowance: Infinity,
 			message: SESSION_EXPIRED_MESSAGE,
 		})
