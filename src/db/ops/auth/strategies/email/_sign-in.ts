@@ -2,6 +2,7 @@ import {DateTime, Effect} from 'effect'
 
 import {DB} from '#/db/index.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
+import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {recordTrustedSource} from '#/db/ops/auth/_trusted-sources.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
@@ -49,6 +50,15 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 		const {session, access, retiredAnon} = yield* retryTransientOrArchiveRace(
 			db.transaction((tx) =>
 				Effect.gen(function* () {
+					/**
+					 * Lock the User row before the verification row. Signed-in passcode
+					 * requests lock the User and Session rows before claiming the
+					 * verification row; taking it first here inverts that order and can
+					 * deadlock. The assertion also rejects a credential change committed
+					 * after verification before any passcode is burned.
+					 */
+					yield* assertAuthGeneration({userId, expectedAuthGeneration: authGeneration, tx})
+
 					/**
 					 * Burn the passcode so it cannot be reused. Fails if a concurrent
 					 * submission or rotation got there first. Must run before retireAnon so
