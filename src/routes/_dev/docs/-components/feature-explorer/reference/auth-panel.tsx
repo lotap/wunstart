@@ -7,6 +7,7 @@ import {
 } from '#/db/models/email-change-recoveries/consts.ts'
 import {PASSCODE_EXPIRATION} from '#/db/models/email-verifications/consts.ts'
 import {
+	REFRESH_GRACE_SECONDS,
 	SESSION_ABSOLUTE_EXPIRATION_DAYS,
 	SESSION_EXPIRATION_DAYS,
 } from '#/db/models/sessions/consts.ts'
@@ -27,7 +28,6 @@ import {
 } from '#/db/models/user-restore-grants/consts.ts'
 import {ANON_COOKIE_WEEKS} from '#/db/ops/auth/anons/consts.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
-import {REFRESH_GRACE_SECONDS} from '#/db/ops/auth/sessions/consts.ts'
 import {PASSCODE_MAX_ATTEMPTS_PER_CODE} from '#/db/ops/auth/strategies/email/consts.ts'
 import {ACCESS_TOKEN_EXPIRATION_MILLISECONDS} from '#/db/ops/auth/tokens/consts.ts'
 

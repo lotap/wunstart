@@ -15,35 +15,38 @@ const {id, userId, sourceKind, network, lastSeenAt, expiresAt} = getColumns(acti
 /// INSERT ///
 
 /**
- * Records a network proof for the User, sliding the trust window from
- * execution time and keeping `createdAt` at the first proof. `clock_timestamp`
- * is evaluated at statement execution (after any lock wait), not at
- * transaction start, and the conflict update never moves `lastSeenAt` or
- * `expiresAt` backward. Callers use `recordTrustedSource` inside the
- * credential-backed success transaction; refresh and failures never reach this
- * query.
+ * Records a network proof for the User, sliding the trust window from one
+ * `statement_timestamp()` snapshot after any lock wait and keeping `createdAt`
+ * at the first proof. The conflict update uses the same snapshot for
+ * `lastSeenAt` and `expiresAt`, so trust timestamps cannot diverge, and never
+ * moves either backward. Callers use `recordTrustedSource` inside the
+ * credential-backed success transaction holding the User-row lock; refresh and
+ * failures never reach this query.
  */
 export const upsertNetwork = createPreparedQuery({
 	vSchema: V.UpsertNetwork,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
 			.insert(activeTable)
 			.values({
 				userId: sql.placeholder('userId'),
 				sourceKind: 'NETWORK',
 				network: sql.placeholder('network'),
-				lastSeenAt: sql`clock_timestamp()`,
-				expiresAt: sql`clock_timestamp() + ${TRUSTED_SOURCE_WINDOW}::interval`,
+				lastSeenAt: at,
+				expiresAt: sql`${at} + ${TRUSTED_SOURCE_WINDOW}::interval`,
 			})
 			.onConflictDoUpdate({
 				target: [userId, sourceKind, network],
 				set: {
-					lastSeenAt: sql`GREATEST(${lastSeenAt}, clock_timestamp())`,
-					expiresAt: sql`GREATEST(${expiresAt}, clock_timestamp() + ${TRUSTED_SOURCE_WINDOW}::interval)`,
+					lastSeenAt: sql`GREATEST(${lastSeenAt}, ${at})`,
+					expiresAt: sql`GREATEST(${expiresAt}, ${at} + ${TRUSTED_SOURCE_WINDOW}::interval)`,
 				},
 			})
 			.returning({id})
-			.prepare(`${labelPrefix}_upsert_network`),
+			.prepare(`${labelPrefix}_upsert_network`)
+	},
 })
 
 /// SELECT ///

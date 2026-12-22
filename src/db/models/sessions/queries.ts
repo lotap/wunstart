@@ -1,14 +1,20 @@
-import {and, desc, eq, getColumns, isNull, sql} from 'drizzle-orm'
+import {and, desc, eq, getColumns, isNull, sql, type SQLWrapper} from 'drizzle-orm'
 
 import {appendUniqueBoundedSql, createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
-import {SESSION_ABSOLUTE_EXPIRATION_DAYS, SESSION_EXPIRATION_DAYS} from './consts.ts'
+import {
+	REFRESH_GRACE_SECONDS,
+	SESSION_ABSOLUTE_EXPIRATION_DAYS,
+	SESSION_EXPIRATION_DAYS,
+} from './consts.ts'
 import {activeTable, tableName} from './schemas.ts'
 import * as V from './validations.ts'
 
 /// PRIMITIVES ///
 
 const labelPrefix = tableName
+
+const sessionColumns = getColumns(activeTable)
 
 const {
 	id,
@@ -20,42 +26,46 @@ const {
 	cities,
 	regions,
 	expiresAt,
+	graceExpiresAt,
 	nonceHash,
 	refreshGeneration,
 	revokedAt,
-} = getColumns(activeTable)
+} = sessionColumns
 
 /**
- * Liveness checks compare against `clock_timestamp()` (execution time), not
- * `now()` (transaction start), so a lock wait cannot revive an expired session.
+ * Liveness checks compare against execution time, not `now()` (transaction
+ * start), so a lock wait cannot revive an expired session.
  */
-const withinAbsoluteLifetime =
+const withinAbsoluteLifetimeAt = (at: SQLWrapper) =>
 	SESSION_ABSOLUTE_EXPIRATION_DAYS === null
 		? sql`true`
-		: sql`${createdAt} + make_interval(days => ${SESSION_ABSOLUTE_EXPIRATION_DAYS}) > clock_timestamp()`
+		: sql`${createdAt} + make_interval(days => ${SESSION_ABSOLUTE_EXPIRATION_DAYS}) > ${at}`
 
 /** The rotation expiry, clamped to the absolute cap when configured. */
-const clampedExpiresAt =
+const rotatedExpiresAtAt = (at: SQLWrapper) =>
 	SESSION_ABSOLUTE_EXPIRATION_DAYS === null
-		? sql`${sql.placeholder('expiresAt')}`
-		: sql`LEAST(${sql.placeholder('expiresAt')}, ${createdAt} + make_interval(days => ${SESSION_ABSOLUTE_EXPIRATION_DAYS}))`
+		? sql`${at} + make_interval(days => ${SESSION_EXPIRATION_DAYS}::int)`
+		: sql`LEAST(${at} + make_interval(days => ${SESSION_EXPIRATION_DAYS}::int), ${createdAt} + make_interval(days => ${SESSION_ABSOLUTE_EXPIRATION_DAYS}))`
 
 /// INSERT ///
 
 /**
  * Inserts a session. `createdAt` anchors the absolute cap and `expiresAt` the
- * sliding expiry; both use execution time, so waiting on a User lock before the
- * insert does not consume the session's lifetime.
+ * sliding expiry; both use one `statement_timestamp()` snapshot after any User
+ * lock wait, so the cap and sliding expiry agree and waiting does not consume
+ * the session's lifetime.
  */
 export const insert = createPreparedQuery({
 	vSchema: V.Insert,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
 			.insert(activeTable)
 			.values({
 				userId: sql.placeholder('userId'),
-				createdAt: sql`clock_timestamp()`,
-				expiresAt: sql`clock_timestamp() + make_interval(days => ${SESSION_EXPIRATION_DAYS}::int)`,
+				createdAt: at,
+				expiresAt: sql`${at} + make_interval(days => ${SESSION_EXPIRATION_DAYS}::int)`,
 				ipAddresses: sql`ARRAY[${sql.placeholder('ipAddress')}::inet]`,
 				userAgents: sql`ARRAY[${sql.placeholder('userAgent')}::text]`,
 				countries: sql`ARRAY[${sql.placeholder('country')}::text]`,
@@ -64,7 +74,8 @@ export const insert = createPreparedQuery({
 				nonceHash: sql.placeholder('nonceHash'),
 			})
 			.returning({id, expiresAt, refreshGeneration})
-			.prepare(`${labelPrefix}_insert`),
+			.prepare(`${labelPrefix}_insert`)
+	},
 })
 
 /// SELECT ///
@@ -105,27 +116,33 @@ export const selectByUser = createPreparedQuery({
 
 export const selectFromUnexpiredUnrevoked = createPreparedQuery({
 	vSchema: V.Select,
-	stmtFn: (qx) =>
-		qx
-			.select()
+	stmtFn: (qx) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
+			.select({
+				...sessionColumns,
+				isGraceActive: sql<boolean>`coalesce(${graceExpiresAt} > ${at}, false)`,
+			})
 			.from(activeTable)
 			.where(
 				and(
 					eq(id, sql.placeholder('id')),
-					sql`${expiresAt} > clock_timestamp()`,
+					sql`${expiresAt} > ${at}`,
 					isNull(revokedAt),
-					withinAbsoluteLifetime,
+					withinAbsoluteLifetimeAt(at),
 				),
 			)
 			.limit(1)
-			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked`),
+			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked`)
+	},
 })
 
 /**
  * Locks one session row by primary key for the caller’s transaction, without
  * liveness predicates: PostgreSQL can evaluate a `FOR UPDATE` statement’s
- * `clock_timestamp()` filter before waiting on a concurrent row lock, so
- * callers re-read {@link selectFromUnexpiredUnrevoked} after the lock returns.
+ * expiry predicate before waiting on a concurrent row lock, so callers re-read
+ * {@link selectFromUnexpiredUnrevoked} after the lock returns.
  */
 export const lockForUpdate = createPreparedQuery({
 	vSchema: V.Select,
@@ -141,8 +158,10 @@ export const lockForUpdate = createPreparedQuery({
 
 export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({
 	vSchema: V.ByUser,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
 			.select({
 				id,
 				createdAt,
@@ -156,13 +175,14 @@ export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({
 			.where(
 				and(
 					eq(userId, sql.placeholder('userId')),
-					sql`${expiresAt} > clock_timestamp()`,
+					sql`${expiresAt} > ${at}`,
 					isNull(revokedAt),
-					withinAbsoluteLifetime,
+					withinAbsoluteLifetimeAt(at),
 				),
 			)
 			.orderBy(desc(createdAt))
-			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked_by_user`),
+			.prepare(`${labelPrefix}_select_from_unexpired_unrevoked_by_user`)
+	},
 })
 
 /// UPDATE ///
@@ -171,13 +191,16 @@ export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({
  * Compare-and-swap rotation. Caller must first hold the row lock from
  * {@link lockForUpdate} and have run its fresh live read in the same
  * transaction. Only succeeds if the session is still on the expected
- * generation/hash and not revoked, expired, or past its absolute cap; clamps
- * the new expiry to the cap.
+ * generation/hash and not revoked, expired, or past its absolute cap; the
+ * expiry guard, cap, and written expiries share one post-lock statement
+ * snapshot.
  */
 export const rotate = createPreparedQuery({
 	vSchema: V.Rotate,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const at = sql`statement_timestamp()`
+
+		return qx
 			.update(activeTable)
 			.set({
 				ipAddresses: appendUniqueBoundedSql(
@@ -196,8 +219,8 @@ export const rotate = createPreparedQuery({
 				regions: appendUniqueBoundedSql(regions, sql`${sql.placeholder('newRegions')}::text[]`),
 				nonceHash: sql`${sql.placeholder('nextNonceHash')}`,
 				refreshGeneration: sql`${sql.placeholder('refreshGeneration')} + 1`,
-				expiresAt: clampedExpiresAt,
-				graceExpiresAt: sql`${sql.placeholder('graceExpiresAt')}`,
+				expiresAt: rotatedExpiresAtAt(at),
+				graceExpiresAt: sql`${at} + make_interval(secs => ${REFRESH_GRACE_SECONDS}::int)`,
 				graceToken: sql`${sql.placeholder('graceToken')}`,
 			})
 			.where(
@@ -206,12 +229,13 @@ export const rotate = createPreparedQuery({
 					eq(nonceHash, sql.placeholder('currentNonceHash')),
 					eq(refreshGeneration, sql.placeholder('refreshGeneration')),
 					isNull(revokedAt),
-					sql`${expiresAt} > clock_timestamp()`,
-					withinAbsoluteLifetime,
+					sql`${expiresAt} > ${at}`,
+					withinAbsoluteLifetimeAt(at),
 				),
 			)
 			.returning({userId, expiresAt, refreshGeneration})
-			.prepare(`${labelPrefix}_rotate`),
+			.prepare(`${labelPrefix}_rotate`)
+	},
 })
 
 /** Revokes a session family. Clears grace state so no successor secret survives on a dead row */

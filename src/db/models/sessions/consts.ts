@@ -4,6 +4,9 @@
  */
 export const SESSION_EXPIRATION_DAYS = 30
 
+/** Lifetime of the successor nonce minted by a refresh rotation. */
+export const REFRESH_GRACE_SECONDS = 30
+
 /**
  * Absolute lifetime cap measured from session creation. The cap is derived from
  * `createdAt`, never stored, so tightening or removing it applies to existing

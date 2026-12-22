@@ -1,7 +1,6 @@
 import {DateTime, Effect, Option, Schema} from 'effect'
 
 import {DB} from '#/db/index.ts'
-import {SESSION_EXPIRATION_DAYS} from '#/db/models/sessions/consts.ts'
 import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
@@ -32,7 +31,6 @@ import {renderSessionEndedNotification} from '#/email/templates/session-ended-no
 import {SESSION_EXPIRED_MESSAGE} from '#/isomorphic/auth-messages.ts'
 
 import {decodeRefreshSession} from './_refresh-session.ts'
-import {REFRESH_GRACE_SECONDS} from './consts.ts'
 
 /** Unexpected internal session state that prevents safe refresh resolution. Wrapped as INTERNAL_ERROR by createOpsFn */
 class RefreshStateError extends Schema.TaggedError<
@@ -126,10 +124,10 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 		db.transaction((tx) =>
 			Effect.gen(function* () {
 				/**
-				 * Lock the row by id, then re-read liveness with the execution
-				 * clock: a lock wait can cross expiry or the absolute cap, and
-				 * PostgreSQL may have evaluated the filtering statement before
-				 * the wait.
+				 * Lock the row by id, then re-read liveness from one statement
+				 * snapshot after the lock wait: a wait can cross expiry or the
+				 * absolute cap, and PostgreSQL may have evaluated the filtering
+				 * statement before the wait.
 				 */
 				yield* sessionsQueries.lockForUpdate({id: rowData.id}, tx)
 				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id: rowData.id}, tx)
@@ -143,18 +141,12 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 				)
 					return Option.none()
 
-				const now = yield* DateTime.now
-				const slidingExpiresAt = DateTime.add(now, {days: SESSION_EXPIRATION_DAYS})
-				const graceExpiresAt = DateTime.add(now, {seconds: REFRESH_GRACE_SECONDS})
-
 				const [updatedSession] = yield* sessionsQueries.rotate(
 					{
 						id: locked.id,
 						currentNonceHash: locked.nonceHash,
 						refreshGeneration: locked.refreshGeneration,
 						nextNonceHash,
-						graceExpiresAt,
-						expiresAt: slidingExpiresAt,
 						graceToken,
 						ipAddress,
 						userAgent,
@@ -421,8 +413,8 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 			Effect.gen(function* () {
 				/**
 				 * Lock and revalidate the live row in the same transaction that
-				 * signs: lock by id first, then read liveness with the execution
-				 * clock so a wait on the row lock cannot revive an expired session.
+				 * signs: lock by id first, then read liveness and grace expiry
+				 * from one statement snapshot after the wait.
 				 */
 				yield* sessionsQueries.lockForUpdate({id}, tx)
 				const [locked] = yield* sessionsQueries.selectFromUnexpiredUnrevoked({id}, tx)
@@ -464,7 +456,7 @@ const replayFromGraceToken = Effect.fn('replayFromGraceToken')(function* ({
 				 * An authentic gen-1 token after the grace window is reuse: revoke the
 				 * family under the same row lock and classify it after commit.
 				 */
-				if (lockedGraceExpiresAt.getTime() <= DateTime.nowUnsafe().epochMilliseconds) {
+				if (!locked.isGraceActive) {
 					const [revoked] = yield* sessionsQueries.revoke({id}, tx)
 
 					if (!revoked) return {status: 'stale'} as const

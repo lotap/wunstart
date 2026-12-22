@@ -60,7 +60,7 @@ export const ByUser = selectPrimitive.mapFields(Struct.pick(['userId']))
  * so a concurrent rotation makes the update match zero rows instead of last-writer-wins.
  */
 export const Rotate = selectPrimitive
-	.mapFields(Struct.pick(['id', 'refreshGeneration', 'expiresAt', 'graceExpiresAt', 'graceToken']))
+	.mapFields(Struct.pick(['id', 'refreshGeneration', 'graceToken']))
 	.mapFields(
 		Struct.assign({
 			currentNonceHash: Argon2Hash,

@@ -15,7 +15,8 @@ import * as trustedSourcesQueries from '#/db/models/trusted-sources/queries.ts'
  * Callers must run `recordTrustedSource` inside the auth transaction that
  * already holds the User-row lock (all current credential-success callers and
  * removal do); the lock serializes per-User cap pruning across concurrent
- * networks, and `clock_timestamp()`/`GREATEST` plus `recordedSourceId` protect
+ * networks, and one `statement_timestamp()` snapshot/`GREATEST` plus
+ * `recordedSourceId` protect
  * same-row monotonicity and just-recorded survival.
  *
  * The network key comes from `ipNetwork`; a non-client sentinel is ignored and
