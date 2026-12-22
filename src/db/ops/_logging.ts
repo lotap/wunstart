@@ -1,7 +1,9 @@
 import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
 import {Cause, Effect, Exit, Schema} from 'effect'
 
+import {captureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {ipNetwork} from '#/db/helpers/ip-network.ts'
+import {lockScopeKey, lockScopes} from '#/db/helpers/lock-scopes-fns.ts'
 import type {Tx} from '#/db/helpers/types.ts'
 import {DB} from '#/db/index.ts'
 import * as activitiesBansQueries from '#/db/models/activities---bans/queries.ts'
@@ -221,12 +223,10 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			 * in the same deterministic order so they cannot deadlock.
 			 */
 			const banTargetLockKeys = Object.entries(banTargets).flatMap(([scope, target]) =>
-				target === null ? [] : [`ban_target:${scope}:${target}`],
+				target === null ? [] : [lockScopeKey('ban_target', scope, target)],
 			)
 
-			banTargetLockKeys.sort()
-
-			for (const key of banTargetLockKeys) yield* bansQueries.lockTarget({key}, tx)
+			yield* lockScopes(banTargetLockKeys, tx)
 
 			const [rowData] = yield* activitiesQueries.insert(
 				{...resolvedInput, ipNetwork: activityIpNetwork},
@@ -291,10 +291,23 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			 */
 			const extendedIds = new Set<string>()
 
-			if (extendableBans.length) {
-				const ids = extendableBans.map((ban) => ban.id)
-				yield* bansQueries.lockManyForUpdate({ids}, tx)
-				const extended = yield* bansQueries.extendMany({ids, activityId, weightDelta}, tx)
+			const extendableIds = extendableBans.map((ban) => ban.id)
+
+			if (extendableIds.length) yield* bansQueries.lockManyForUpdate({ids: extendableIds}, tx)
+
+			/**
+			 * All waits that can change the ban evaluation are finished here: target
+			 * locks were claimed at entry, the activity insert completed, and any
+			 * extending rows are locked. Capture one evaluation time for both the
+			 * extension and the new-ban write.
+			 */
+			const evaluatedAt = yield* captureEvaluatedAt(tx)
+
+			if (extendableIds.length) {
+				const extended = yield* bansQueries.extendMany(
+					{ids: extendableIds, activityId, weightDelta, evaluatedAt},
+					tx,
+				)
 
 				for (const ban of extended) extendedIds.add(ban.id)
 			}
@@ -350,6 +363,7 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 						 */
 						bans: payloads as (typeof BansInsertMany)['Encoded'],
 						activityWeight: weightDelta,
+						evaluatedAt,
 					},
 					tx,
 				)

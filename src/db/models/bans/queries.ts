@@ -1,6 +1,11 @@
 import {eq, getColumns, sql, type SQL, type SQLWrapper} from 'drizzle-orm'
 
-import {createPreparedQuery, createQueryFn} from '#/db/helpers/query-fns.ts'
+import {
+	createPreparedQuery,
+	createQueryFn,
+	evaluatedAtParameter,
+	evaluatedAtSql,
+} from '#/db/helpers/query-fns.ts'
 import {EXCESSIVE_ACTIVITIES_THRESHOLD} from '#/db/models/activities/consts.ts'
 
 import {
@@ -20,7 +25,7 @@ const {id} = getColumns(activeTable)
 /**
  * SQL for a ban’s penalty duration in seconds from its total weight, matching
  * `calculatePenaltySeconds`; keep the formula and casts in sync. The caller
- * anchors the interval to its execution-time timestamp snapshot.
+ * anchors the interval to the evaluation timestamp supplied by the caller.
  */
 const penaltySecondsSql = (totalWeight: SQLWrapper): SQL<number> => sql<number>`LEAST(
 	ceil(power(
@@ -38,45 +43,23 @@ const penaltySecondsSql = (totalWeight: SQLWrapper): SQL<number> => sql<number>`
  * weight keeps the current expiry; positive weight takes the later of the
  * current expiry and the exponential penalty from the post-delta total.
  * Mirrors calculatePenaltySeconds; keep the formula and casts in sync. The
- * caller supplies one execution-time timestamp snapshot for the whole
- * statement, so the guard and penalty cannot split across volatile clock reads.
+ * caller supplies one `evaluatedAt` for the whole statement, so the guard and
+ * penalty share the same timestamp.
  */
 const penaltyExpiresAtSql = (
 	expiresAt: SQLWrapper,
 	totalWeight: SQLWrapper,
 	weightDelta: SQLWrapper,
-	at: SQLWrapper,
+	evaluatedAt: SQLWrapper,
 ): SQL<Date> => sql<Date>`CASE
 	WHEN ${weightDelta}::bigint > 0 THEN GREATEST(
 		${expiresAt},
-		${at} + make_interval(secs => ${penaltySecondsSql(sql`${totalWeight} + ${weightDelta}`)})
+		${evaluatedAt} + make_interval(secs => ${penaltySecondsSql(sql`${totalWeight} + ${weightDelta}`)})
 	)
 	ELSE ${expiresAt}
 END`
 
 /// INSERT ///
-
-/** Inserts a ban whose penalty starts from execution time, not transaction start. */
-export const insert = createPreparedQuery({
-	vSchema: V.Insert,
-	stmtFn: (qx) =>
-		qx
-			.insert(activeTable)
-			.values({
-				scope: sql.placeholder('scope'),
-				ipNetwork: sql.placeholder('ipNetwork'),
-				userId: sql.placeholder('userId'),
-				anonId: sql.placeholder('anonId'),
-				failedCredential: sql.placeholder('failedCredential'),
-				usersArchiveId: sql.placeholder('usersArchiveId'),
-				anonsArchiveId: sql.placeholder('anonsArchiveId'),
-				activityIds: sql.placeholder('activityIds'),
-				activitiesArchiveIds: sql.placeholder('activitiesArchiveIds'),
-				expiresAt: sql`clock_timestamp() + make_interval(secs => ${sql.placeholder('penaltySeconds')}::double precision)`,
-			})
-			.returning({id})
-			.prepare(`${labelPrefix}_insert`),
-})
 
 /**
  * Inserts bans and resolves conflicts for the same scope and target.
@@ -87,16 +70,12 @@ export const insert = createPreparedQuery({
  * `extendMany` would do had it seen the row. An expired existing row is
  * reset: the incoming total weight, evidence arrays, and expiry replace the
  * stored ones, so reusing the row never carries a prior window's weight or
- * ids into the new ban. The conflict branches share a `clock` CTE referenced
- * across multiple expressions (materialized once by PostgreSQL) and only by
- * the conflict branches, so its single `clock_timestamp()` is evaluated after
- * any conflict lock wait and every CASE and expiry expression uses one
- * snapshot; the inserted-row expiry is only a statement-time value for a fresh
- * row that does not conflict.
+ * ids into the new ban. Caller must hold the target claims and supply the
+ * captured `evaluatedAt`; every branch compares and writes against it.
  */
 export const insertOrMergeMany = createQueryFn({
 	vSchema: V.InsertOrMergeMany,
-	query: (qx, {bans, activityWeight}) => {
+	query: (qx, {bans, activityWeight, evaluatedAt: evaluatedAtValue}) => {
 		const {
 			scope,
 			ipNetwork,
@@ -113,14 +92,9 @@ export const insertOrMergeMany = createQueryFn({
 
 		const weightDeltaSql = sql`${activityWeight}`
 
-		const clock = qx
-			.$with('clock')
-			.as(qx.select({at: sql<Date>`clock_timestamp()`.as('at')}).from(sql`(SELECT 1) AS one`))
-
-		const at = sql`(SELECT at FROM clock)`
+		const evaluatedAt = evaluatedAtSql(evaluatedAtValue)
 
 		return qx
-			.with(clock)
 			.insert(activeTable)
 			.values(
 				bans.map((input) => {
@@ -128,7 +102,7 @@ export const insertOrMergeMany = createQueryFn({
 
 					return {
 						...rest,
-						expiresAt: sql`statement_timestamp() + make_interval(secs => ${penaltySeconds}::double precision)`,
+						expiresAt: sql`${evaluatedAt} + make_interval(secs => ${penaltySeconds}::double precision)`,
 					}
 				}),
 			)
@@ -145,27 +119,27 @@ export const insertOrMergeMany = createQueryFn({
 				set: {
 					/** Active rows merge; arrays are unordered sets with the empty union coalesced. */
 					activityIds: sql`CASE
-						WHEN ${expiresAt} < ${at} THEN excluded.activity_ids
+						WHEN ${expiresAt} < ${evaluatedAt} THEN excluded.activity_ids
 						ELSE COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activityIds} || excluded.activity_ids) AS x
 						), '{}')
 					END`,
 					activitiesArchiveIds: sql`CASE
-						WHEN ${expiresAt} < ${at} THEN excluded.activities_archive_ids
+						WHEN ${expiresAt} < ${evaluatedAt} THEN excluded.activities_archive_ids
 						ELSE COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activitiesArchiveIds} || excluded.activities_archive_ids) AS x
 						), '{}')
 					END`,
 					expiresAt: sql`CASE
-						WHEN ${expiresAt} < ${at}
-							THEN ${at} + make_interval(secs => ${penaltySecondsSql(sql`excluded.total_weight`)})
-						ELSE ${penaltyExpiresAtSql(expiresAt, totalWeight, weightDeltaSql, at)}
+						WHEN ${expiresAt} < ${evaluatedAt}
+							THEN ${evaluatedAt} + make_interval(secs => ${penaltySecondsSql(sql`excluded.total_weight`)})
+						ELSE ${penaltyExpiresAtSql(expiresAt, totalWeight, weightDeltaSql, evaluatedAt)}
 					END`,
 					/** Active rows extend by the incoming activity weight; expired rows reset to the new ban's total. */
 					totalWeight: sql`CASE
-						WHEN ${expiresAt} < ${at} THEN excluded.total_weight
+						WHEN ${expiresAt} < ${evaluatedAt} THEN excluded.total_weight
 						ELSE ${totalWeight} + ${weightDeltaSql}::bigint
 					END`,
 				},
@@ -192,25 +166,6 @@ export const lockManyForUpdate = createPreparedQuery({
 			.prepare(`${labelPrefix}_lock_many_for_update`),
 })
 
-/**
- * Serializes activity logging for one ban target. Logging takes these
- * transaction-scoped advisory locks for every scope its activity implicates,
- * in deterministic key order, before inserting the activity or reading the
- * fresh threshold. Concurrent activities for the same target therefore run
- * one after another, so the later transaction sees the earlier transaction’s
- * committed activity and ban instead of both missing the other’s weight.
- */
-export const lockTarget = createPreparedQuery({
-	vSchema: V.LockTarget,
-	stmtFn: (qx) =>
-		qx
-			.select({
-				locked: sql`pg_advisory_xact_lock(hashtextextended(${sql.placeholder('key')}::text, 0))`,
-			})
-			.from(sql`(SELECT 1) AS lock_target`)
-			.prepare(`${labelPrefix}_lock_target`),
-})
-
 /** Selects one active ban by id for the archive cascade. */
 export const select = createPreparedQuery({
 	vSchema: V.Select,
@@ -233,14 +188,13 @@ export const select = createPreparedQuery({
  * this in TypeScript would require reading the totals first, leaving room for
  * another request to change them before the write. A zero weight records the
  * activity without extending the ban; an update never shortens an existing
- * expiry. The active filter and penalty share `statement_timestamp()`, fixed
- * for the statement after the caller’s lock wait, so the guard and the new
- * expiry cannot read different times.
+ * expiry. Caller must hold the target claims and supply the captured
+ * `evaluatedAt` for both the active filter and the new expiry.
  */
 export const extendMany = createPreparedQuery({
 	vSchema: V.ExtendMany,
 	stmtFn: (qx) => {
-		const at = sql`statement_timestamp()`
+		const evaluatedAt = evaluatedAtParameter()
 
 		return qx
 			.update(activeTable)
@@ -251,11 +205,11 @@ export const extendMany = createPreparedQuery({
 					activeTable.expiresAt,
 					activeTable.totalWeight,
 					sql.placeholder('weightDelta'),
-					at,
+					evaluatedAt,
 				),
 			})
 			.where(
-				sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[]) AND ${activeTable.expiresAt} >= ${at}`,
+				sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[]) AND ${activeTable.expiresAt} >= ${evaluatedAt}`,
 			)
 			.returning({id})
 			.prepare(`${labelPrefix}_extend_many`)

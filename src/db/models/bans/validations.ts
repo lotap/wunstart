@@ -1,7 +1,13 @@
 import {createInsertSchema, createSelectSchema} from 'drizzle-orm/effect-schema'
 import {Effect, Schema, Struct} from 'effect'
 
-import {NonNegativeBigInt, PositiveInt, UUID, withNullDefault} from '#/db/helpers/validators.ts'
+import {
+	DateValue,
+	NonNegativeBigInt,
+	PositiveInt,
+	UUID,
+	withNullDefault,
+} from '#/db/helpers/validators.ts'
 
 import {PENALTY_INTERVAL_INITIAL_SECONDS} from './consts.ts'
 import {activeTable} from './schemas.ts'
@@ -87,6 +93,7 @@ export const InsertMany = Schema.Array(Insert)
 export const InsertOrMergeMany = Schema.Struct({
 	bans: InsertMany,
 	activityWeight: NonNegativeBigInt,
+	evaluatedAt: DateValue,
 })
 
 /// SELECT ///
@@ -101,17 +108,13 @@ export const LockMany = Schema.Struct({
 	}),
 )
 
-/** One serialized ban target key for the logging transaction’s advisory lock. */
-export const LockTarget = Schema.Struct({
-	key: Schema.String.check(Schema.isMinLength(1)),
-})
-
 /// UPDATE ///
 
 export const ExtendMany = Schema.Struct({
 	ids: Schema.Array(UUID),
 	activityId: UUID,
 	weightDelta: NonNegativeBigInt,
+	evaluatedAt: DateValue,
 }).check(
 	Schema.makeFilter(({ids}) => ids.length > 0, {
 		message: 'ExtendBans: ids must not be empty',

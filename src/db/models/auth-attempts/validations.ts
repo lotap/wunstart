@@ -1,7 +1,7 @@
 import {createInsertSchema, createSelectSchema} from 'drizzle-orm/effect-schema'
 import {Schema, Struct} from 'effect'
 
-import {PGVerboseInterval, PositiveInt} from '#/db/helpers/validators.ts'
+import {DateValue, PGVerboseInterval, PositiveInt} from '#/db/helpers/validators.ts'
 
 import {activeTable, attemptScopes} from './schemas.ts'
 
@@ -28,6 +28,7 @@ export const Upsert = insertPrimitive
 		Struct.assign({
 			window: PGVerboseInterval,
 			allowance: PositiveInt,
+			evaluatedAt: DateValue,
 		}),
 	)
 

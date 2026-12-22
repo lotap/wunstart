@@ -1,7 +1,10 @@
 import {Effect} from 'effect'
 
+import {claimAndCaptureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {ipNetwork} from '#/db/helpers/ip-network.ts'
 import {isClientIpAddress} from '#/db/helpers/ip-sentinels.ts'
+import {lockScopeKey, lockScopes} from '#/db/helpers/lock-scopes-fns.ts'
+import {DB} from '#/db/index.ts'
 import {AUTH_ATTEMPT_ALLOWANCE, AUTH_ATTEMPT_WINDOW} from '#/db/models/auth-attempts/consts.ts'
 import * as authAttemptsQueries from '#/db/models/auth-attempts/queries.ts'
 import type {AttemptScope} from '#/db/models/auth-attempts/validations.ts'
@@ -24,14 +27,29 @@ const upsertAuthAttemptAndGetAllowed = Effect.fn('upsertAuthAttemptAndGetAllowed
 	target: string
 	allowance: number
 }) {
-	const [countRow] = yield* authAttemptsQueries
-		.upsert({
-			scope,
-			target,
-			window: AUTH_ATTEMPT_WINDOW,
-			allowance,
-		})
-		.pipe(retryRollbackSafeDb)
+	const db = yield* DB
+
+	const [countRow] = yield* retryRollbackSafeDb(
+		db.transaction((tx) =>
+			Effect.gen(function* () {
+				const {evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
+					tx,
+					lockScopes([lockScopeKey('auth_attempt', scope, target)], tx),
+				)
+
+				return yield* authAttemptsQueries.upsert(
+					{
+						scope,
+						target,
+						window: AUTH_ATTEMPT_WINDOW,
+						allowance,
+						evaluatedAt,
+					},
+					tx,
+				)
+			}),
+		),
+	)
 
 	return {allowed: countRow !== undefined}
 })
