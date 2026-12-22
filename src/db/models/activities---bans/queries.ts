@@ -401,9 +401,63 @@ const selectMatchedBansArchiveCTE = (qx: QueryExecutor) => {
 }
 
 /**
+ * Locks active bans whose activityIds reference any archived activity id, in
+ * deterministic id order, before the retention update statement. The lock waits
+ * on a concurrent logging reset happen here; the update below recomputes its
+ * matched rows in a fresh statement against the post-wait row version.
+ */
+export const lockBansForArchivedActivities = createPreparedQuery({
+	vSchema: V.ByActivityAndArchiveIds,
+	stmtFn: (qx) => {
+		const pairs = selectPairedIdsCTE(qx)
+
+		return qx
+			.with(pairs)
+			.select({id: bans.id})
+			.from(bans)
+			.where(
+				sql`EXISTS (
+					SELECT 1 FROM ${pairs}
+					WHERE ${bans.activityIds} @> ARRAY[${pairs.activityId}]
+				)`,
+			)
+			.orderBy(bans.id)
+			.for('update')
+			.prepare('bans_lock_for_archived_activities')
+	},
+})
+
+/**
+ * Archive-twin counterpart of {@link lockBansForArchivedActivities}, locking by
+ * archiveId in deterministic order before the archive update statement.
+ */
+export const lockArchiveBansForArchivedActivities = createPreparedQuery({
+	vSchema: V.ByActivityAndArchiveIds,
+	stmtFn: (qx) => {
+		const pairs = selectPairedIdsCTE(qx)
+
+		return qx
+			.with(pairs)
+			.select({archiveId: bansArchive.archiveId})
+			.from(bansArchive)
+			.where(
+				sql`EXISTS (
+					SELECT 1 FROM ${pairs}
+					WHERE ${bansArchive.activityIds} @> ARRAY[${pairs.activityId}]
+				)`,
+			)
+			.orderBy(bansArchive.archiveId)
+			.for('update')
+			.prepare('bans_archive_lock_for_archived_activities')
+	},
+})
+
+/**
  * Re-points every ban that references any of the given archived activities in one
  * set-based statement: removes the archived ids from activityIds and appends the
- * matching archive ids to activitiesArchiveIds.
+ * matching archive ids to activitiesArchiveIds. Callers lock matched rows first
+ * via {@link lockBansForArchivedActivities}; this statement recomputes its
+ * matched CTE against the fresh snapshot after any lock wait.
  *
  * Used by the activities archive cascade (see archiveManyOldByCutoff), where it replaces
  * one UPDATE-per-archived-row with a single statement whose cost scales with the number

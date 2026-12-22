@@ -1,4 +1,4 @@
-import {and, getColumns, sql} from 'drizzle-orm'
+import {and, eq, getColumns, sql} from 'drizzle-orm'
 
 import {createPreparedQuery, evaluatedAtParameter} from '#/db/helpers/query-fns.ts'
 
@@ -55,6 +55,26 @@ export const upsert = createPreparedQuery({
 			.returning({count})
 			.prepare(`${labelPrefix}_upsert`)
 	},
+})
+
+/// SELECT ///
+
+/**
+ * Locks the existing `(scope, target)` row before the caller captures
+ * evaluatedAt. A concurrent purge DELETE can hold this row; waiting here
+ * happens before time capture, so the later upsert cannot write a pre-wait
+ * window start after the lock wait.
+ */
+export const lockByScopeAndTargetForUpdate = createPreparedQuery({
+	vSchema: V.ByScopeAndTarget,
+	stmtFn: (qx) =>
+		qx
+			.select({count})
+			.from(activeTable)
+			.where(and(eq(scope, sql.placeholder('scope')), eq(target, sql.placeholder('target'))))
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_lock_by_scope_and_target_for_update`),
 })
 
 /// DELETE ///

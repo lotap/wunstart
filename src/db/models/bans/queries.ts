@@ -6,6 +6,7 @@ import {
 	evaluatedAtParameter,
 	evaluatedAtSql,
 } from '#/db/helpers/query-fns.ts'
+import {ByManyActivityTargets} from '#/db/models/activities---bans/validations.ts'
 import {EXCESSIVE_ACTIVITIES_THRESHOLD} from '#/db/models/activities/consts.ts'
 
 import {
@@ -20,7 +21,8 @@ import * as V from './validations.ts'
 
 const labelPrefix = tableName
 
-const {id} = getColumns(activeTable)
+const {id, scope, ipNetwork, failedCredential, userId, anonId, usersArchiveId, anonsArchiveId} =
+	getColumns(activeTable)
 
 /**
  * SQL for a ban’s penalty duration in seconds from its total weight, matching
@@ -76,19 +78,7 @@ END`
 export const insertOrMergeMany = createQueryFn({
 	vSchema: V.InsertOrMergeMany,
 	query: (qx, {bans, activityWeight, evaluatedAt: evaluatedAtValue}) => {
-		const {
-			scope,
-			ipNetwork,
-			failedCredential,
-			userId,
-			anonId,
-			usersArchiveId,
-			anonsArchiveId,
-			activityIds,
-			activitiesArchiveIds,
-			expiresAt,
-			totalWeight,
-		} = getColumns(activeTable)
+		const {activityIds, activitiesArchiveIds, expiresAt, totalWeight} = getColumns(activeTable)
 
 		const weightDeltaSql = sql`${activityWeight}`
 
@@ -151,19 +141,30 @@ export const insertOrMergeMany = createQueryFn({
 /// SELECT ///
 
 /**
- * Locks the listed bans for update before their guarded extension. This lock
- * read has no clock predicate; the subsequent update then evaluates its active
- * filter after any wait this lock incurred.
+ * Locks every existing ban row matching any implicated target, including
+ * expired rows, in ascending id order before the caller captures evaluatedAt.
+ * Logging calls this in its claim phase; retention uses the same id order for
+ * its archiving updates.
  */
-export const lockManyForUpdate = createPreparedQuery({
-	vSchema: V.LockMany,
+export const lockByTargetsForUpdate = createPreparedQuery({
+	vSchema: ByManyActivityTargets,
 	stmtFn: (qx) =>
 		qx
 			.select({id})
 			.from(activeTable)
-			.where(sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[])`)
+			.where(
+				sql`(
+					(${scope} = 'IP_ADDRESS'::ban_scopes AND ${ipNetwork} = ${sql.placeholder('ipNetwork')}::cidr)
+					OR (${scope} = 'FAILED_CREDENTIAL'::ban_scopes AND ${failedCredential} = ${sql.placeholder('failedCredential')}::text)
+					OR (${scope} = 'ANON'::ban_scopes AND ${anonId} = ${sql.placeholder('anonId')}::uuid)
+					OR (${scope} = 'ARCHIVED_ANON'::ban_scopes AND ${anonsArchiveId} = ${sql.placeholder('anonsArchiveId')}::bigint)
+					OR (${scope} = 'USER'::ban_scopes AND ${userId} = ${sql.placeholder('userId')}::uuid)
+					OR (${scope} = 'ARCHIVED_USER'::ban_scopes AND ${usersArchiveId} = ${sql.placeholder('usersArchiveId')}::bigint)
+				)`,
+			)
+			.orderBy(id)
 			.for('update')
-			.prepare(`${labelPrefix}_lock_many_for_update`),
+			.prepare(`${labelPrefix}_lock_by_targets_for_update`),
 })
 
 /** Selects one active ban by id for the archive cascade. */
@@ -181,8 +182,8 @@ export const select = createPreparedQuery({
 /// UPDATE ///
 
 /**
- * Extends every listed ban in one statement. Caller must first lock those ids
- * with {@link lockManyForUpdate} in the same transaction; this update’s active
+ * Extends every listed ban in one statement. Caller must first hold the target
+ * claims and have locked those rows in the same transaction; this update’s active
  * filter then runs after the lock wait. Each ban's new expiry depends on its
  * current stored total, so SQL calculates it while updating the row. Doing
  * this in TypeScript would require reading the totals first, leaving room for

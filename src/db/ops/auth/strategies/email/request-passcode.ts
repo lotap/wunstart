@@ -386,10 +386,12 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		 * assert the captured generation first, so a concurrent credential change,
 		 * removal, or sign-out-all sweep cannot miss a row inserted afterwards.
 		 * The logical email/identity claim serializes the missing-row insert, and
-		 * the existing row is locked when present; the single evaluation time is
-		 * captured after those waits and drives both the rotation guard and the
-		 * written expiry. The anon foreign-key backstop asks whether the anon row
-		 * vanished after a savepoint rollback.
+		 * the existing row is locked when present. For a missing row, lock the
+		 * active Anon row FOR KEY SHARE before capturing time so a concurrent
+		 * retirement's FK wait cannot outlive the code-expiry decision; the single
+		 * evaluation time is then captured after all waits and drives both the
+		 * rotation guard and written expiry. The anon foreign-key backstop asks
+		 * whether the anon row vanished after a savepoint rollback.
 		 */
 		const db = yield* DB
 
@@ -413,10 +415,7 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 						? `anon:${verificationInput.anonId}`
 						: `user:${verificationInput.userId}`
 
-					const {
-						claimed: [locked],
-						evaluatedAt,
-					} = yield* claimAndCaptureEvaluatedAt(
+					const {claimed: locked, evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
 						tx,
 						Effect.gen(function* () {
 							yield* lockScopes(
@@ -425,7 +424,24 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 							)
 
 							/** Lock an existing generation before choosing rotate versus insert. */
-							return yield* emailVerificationsQueries.lockByEmailAndEntityId(verificationInput, tx)
+							const [lockedRow] = yield* emailVerificationsQueries.lockByEmailAndEntityId(
+								verificationInput,
+								tx,
+							)
+
+							if (registeredAnonId && !lockedRow) {
+								const [anon] = yield* anonsQueries.lockActiveForKeyShare({id: registeredAnonId}, tx)
+
+								if (!anon)
+									return yield* anonNotFoundFailure({
+										failureCause: 'ANON_NOT_FOUND',
+										rateAllowance: Infinity,
+										meta: {anonId: registeredAnonId},
+										message: ANON_SESSION_EXPIRED_MESSAGE,
+									})
+							}
+
+							return lockedRow
 						}),
 					)
 

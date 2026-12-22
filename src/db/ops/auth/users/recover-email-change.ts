@@ -309,6 +309,25 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 					})
 
 				/**
+				 * The email update can wait on a concurrent uncommitted unique-index
+				 * entry. Revalidate the locked anchor against a fresh post-wait time so
+				 * an anchor or code that expired during that wait fails and rolls back.
+				 */
+				const postUpdateEvaluatedAt = yield* captureEvaluatedAt(tx)
+
+				if (
+					!isLiveAt(lockedAnchor.windowExpiresAt, postUpdateEvaluatedAt) ||
+					!isLiveAt(lockedAnchor.codeExpiresAt, postUpdateEvaluatedAt)
+				)
+					return yield* opsFailure({
+						failureCause: 'ANCHOR_NOT_FOUND',
+						userId: user.id,
+						meta: {anchorId: anchor.id},
+						rateAllowance: Infinity,
+						message: RECOVERY_GENERIC_FAILURE_MESSAGE,
+					})
+
+				/**
 				 * Clear the password before changing the generation: whoever made the
 				 * email change needed sudo, so they may know it. The owner signs in
 				 * with a passcode and sets a new one.

@@ -100,14 +100,6 @@ export const InsertOrMergeMany = Schema.Struct({
 
 export const Select = selectPrimitive.mapFields(Struct.pick(['id']))
 
-export const LockMany = Schema.Struct({
-	ids: Schema.Array(UUID),
-}).check(
-	Schema.makeFilter(({ids}) => ids.length > 0, {
-		message: 'LockMany: ids must not be empty',
-	}),
-)
-
 /// UPDATE ///
 
 export const ExtendMany = Schema.Struct({

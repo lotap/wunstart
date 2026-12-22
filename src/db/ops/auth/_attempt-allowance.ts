@@ -32,10 +32,13 @@ const upsertAuthAttemptAndGetAllowed = Effect.fn('upsertAuthAttemptAndGetAllowed
 	const [countRow] = yield* retryRollbackSafeDb(
 		db.transaction((tx) =>
 			Effect.gen(function* () {
-				const {evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
-					tx,
-					lockScopes([lockScopeKey('auth_attempt', scope, target)], tx),
+				const claim = lockScopes([lockScopeKey('auth_attempt', scope, target)], tx).pipe(
+					Effect.flatMap(() =>
+						authAttemptsQueries.lockByScopeAndTargetForUpdate({scope, target}, tx),
+					),
 				)
+
+				const {evaluatedAt} = yield* claimAndCaptureEvaluatedAt(tx, claim)
 
 				return yield* authAttemptsQueries.upsert(
 					{

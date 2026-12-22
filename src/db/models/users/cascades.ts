@@ -171,68 +171,69 @@ const mergeActiveBans = (
 
 /**
  * Reconciles the two possible ban rows a restored User can carry: a pre-removal
- * USER ban and a ban earned while removed (ARCHIVED_USER). Both rows are locked
- * and the evaluation time is captured after that wait, so liveness is classified
- * once; at most one live ban remains.
+ * USER ban and a ban earned while removed (ARCHIVED_USER). Locks both rows, then
+ * captures one final evaluation time after that wait and returns it so the
+ * restore op can share the same time with grant close and anchor re-arm;
+ * liveness is classified once against that time and at most one live ban remains.
  */
-const reconcileRestoredUserBans = (tx: Tx, userId: string, archiveId: bigint) =>
-	Effect.gen(function* () {
-		const removedUserBans = yield* tx
-			.select()
-			.from(bans)
-			.where(
-				and(eq(bans.usersArchiveId, archiveId), inArray(bans.scope, ['USER', 'ARCHIVED_USER'])),
-			)
-			.for('update')
+export const reconcileRestoredUserBans = Effect.fn('reconcileRestoredUserBans')(function* (
+	tx: Tx,
+	userId: string,
+	archiveId: bigint,
+) {
+	const removedUserBans = yield* tx
+		.select()
+		.from(bans)
+		.where(and(eq(bans.usersArchiveId, archiveId), inArray(bans.scope, ['USER', 'ARCHIVED_USER'])))
+		.orderBy(bans.id)
+		.for('update')
 
-		if (!removedUserBans.length) return
+	const evaluatedAt = yield* captureEvaluatedAt(tx)
 
-		const evaluatedAt = yield* captureEvaluatedAt(tx)
+	if (!removedUserBans.length) return {evaluatedAt}
 
-		const existingUserBan = removedUserBans.find((ban) => ban.scope === 'USER')
-		const archivedUserBan = removedUserBans.find((ban) => ban.scope === 'ARCHIVED_USER')
+	const existingUserBan = removedUserBans.find((ban) => ban.scope === 'USER')
+	const archivedUserBan = removedUserBans.find((ban) => ban.scope === 'ARCHIVED_USER')
 
-		const existingActive = existingUserBan
-			? isLiveAt(existingUserBan.expiresAt, evaluatedAt)
-			: false
+	const existingActive = existingUserBan ? isLiveAt(existingUserBan.expiresAt, evaluatedAt) : false
 
-		const archivedActive = archivedUserBan
-			? isLiveAt(archivedUserBan.expiresAt, evaluatedAt)
-			: false
+	const archivedActive = archivedUserBan ? isLiveAt(archivedUserBan.expiresAt, evaluatedAt) : false
 
-		if (existingUserBan && archivedUserBan) {
-			if (existingActive && archivedActive) {
-				yield* mergeActiveBans(tx, userId, existingUserBan, archivedUserBan)
+	if (existingUserBan && archivedUserBan) {
+		if (existingActive && archivedActive) {
+			yield* mergeActiveBans(tx, userId, existingUserBan, archivedUserBan)
 
-				/**
-				 * Archive the merged-away row in its own pre-merge state: the survivor
-				 * above carries the union, and the twin row is the provenance of the ban
-				 * earned while removed. The archive call deletes the active row itself.
-				 */
-				yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
-
-				return
-			}
-
-			if (archivedActive) {
-				/** The removed-user ban is live; archive the expired pre-removal row without merging. */
-				yield* bansCascades.archive({id: existingUserBan.id}, {tx})
-				yield* attachBanToUser(tx, userId, archivedUserBan.id)
-
-				return
-			}
-
-			/** The pre-removal row survives; archive the removed-user ban without merging. */
-			yield* attachBanToUser(tx, userId, existingUserBan.id)
+			/**
+			 * Archive the merged-away row in its own pre-merge state: the survivor
+			 * above carries the union, and the twin row is the provenance of the ban
+			 * earned while removed. The archive call deletes the active row itself.
+			 */
 			yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
 
-			return
+			return {evaluatedAt}
 		}
 
-		const remainingBan = archivedUserBan ?? existingUserBan
+		if (archivedActive) {
+			/** The removed-user ban is live; archive the expired pre-removal row without merging. */
+			yield* bansCascades.archive({id: existingUserBan.id}, {tx})
+			yield* attachBanToUser(tx, userId, archivedUserBan.id)
 
-		if (remainingBan) yield* attachBanToUser(tx, userId, remainingBan.id)
-	})
+			return {evaluatedAt}
+		}
+
+		/** The pre-removal row survives; archive the removed-user ban without merging. */
+		yield* attachBanToUser(tx, userId, existingUserBan.id)
+		yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
+
+		return {evaluatedAt}
+	}
+
+	const remainingBan = archivedUserBan ?? existingUserBan
+
+	if (remainingBan) yield* attachBanToUser(tx, userId, remainingBan.id)
+
+	return {evaluatedAt}
+})
 
 /**
  * Restores the archived User and re-points its active rows. Bans earned while
@@ -262,7 +263,5 @@ export const restore = createRestoreFn<
 			.update(activities)
 			.set({usersArchiveId: null, userId: archived.id})
 			.where(eq(activities.usersArchiveId, input.archiveId)),
-
-		reconcileRestoredUserBans(tx, archived.id, input.archiveId),
 	],
 })

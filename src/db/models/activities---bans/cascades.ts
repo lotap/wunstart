@@ -4,6 +4,7 @@ import {Effect} from 'effect'
 import {ArchiveCountMismatchError} from '#/db/helpers/archive-fns.ts'
 import type {Tx} from '#/db/helpers/types.ts'
 
+import * as queries from './queries.ts'
 import {activeTable, archiveTable} from './schemas.ts'
 
 /**
@@ -57,3 +58,19 @@ export const archiveScopesForActivities = Effect.fn('archiveScopesForActivities'
 			message: `ACTIVITY SCOPE ARCHIVE ERROR: ROW COUNT MISMATCH: selected ${rows.length}, deleted ${deleted.length}`,
 		})
 })
+
+/**
+ * Re-points active and archive ban evidence for one archived activity batch:
+ * lock matched rows in id order first, then run each fresh update statement
+ * that recomputes its matched removals/additions after any lock wait.
+ */
+export const archiveBanReferencesForActivities = Effect.fn('archiveBanReferencesForActivities')(
+	function* ({activityIds, archiveIds}: {activityIds: string[]; archiveIds: bigint[]}, tx: Tx) {
+		const input = {activityIds, archiveIds}
+
+		yield* queries.lockBansForArchivedActivities(input, tx)
+		yield* queries.updateBansForArchivedActivities(input, tx)
+		yield* queries.lockArchiveBansForArchivedActivities(input, tx)
+		yield* queries.archiveUpdateBansForArchivedActivities(input, tx)
+	},
+)

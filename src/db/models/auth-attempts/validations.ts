@@ -16,6 +16,14 @@ export type AttemptScope = (typeof attemptScopesSelectPrimitive)['Type']
 
 /// INSERT ///
 
+export const ByScopeAndTarget = insertPrimitive
+	.mapFields(Struct.pick(['scope', 'target']))
+	.mapFields(
+		Struct.evolve({
+			target: () => Schema.String.check(Schema.isMaxLength(255)),
+		}),
+	)
+
 export const Upsert = insertPrimitive
 	.mapFields(Struct.pick(['scope', 'target']))
 	.mapFields(

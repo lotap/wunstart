@@ -217,16 +217,27 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 
 			const countsTowardBanScope = (scope: BanScope) => banTargets[scope] !== null
 
+			const targetInput = {
+				ipNetwork: activityIpNetwork,
+				failedCredential: failedCredential ?? null,
+				userId: countTowardUserBan ? (userId ?? null) : null,
+				anonId: anonId ?? null,
+				usersArchiveId: countTowardUserBan ? (usersArchiveId ?? null) : null,
+				anonsArchiveId: anonsArchiveId ?? null,
+			}
+
 			/**
-			 * Serialize per implicated ban target before writing anything. Locking
-			 * sorted keys keeps concurrent transactions touching overlapping scopes
-			 * in the same deterministic order so they cannot deadlock.
+			 * Serialize per implicated ban target before writing anything, then lock
+			 * every existing matching ban row — including expired rows — before the
+			 * activity write and evaluatedAt capture. This keeps retention row waits
+			 * out of the post-capture statement.
 			 */
 			const banTargetLockKeys = Object.entries(banTargets).flatMap(([scope, target]) =>
 				target === null ? [] : [lockScopeKey('ban_target', scope, target)],
 			)
 
 			yield* lockScopes(banTargetLockKeys, tx)
+			yield* bansQueries.lockByTargetsForUpdate(targetInput, tx)
 
 			const [rowData] = yield* activitiesQueries.insert(
 				{...resolvedInput, ipNetwork: activityIpNetwork},
@@ -252,14 +263,7 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			 */
 			const currentBansAndExcessiveActivities =
 				yield* activitiesBansQueries.selectCurrentBansAndExcessiveActivitiesByTargets(
-					{
-						ipNetwork: activityIpNetwork,
-						failedCredential: failedCredential ?? null,
-						userId: countTowardUserBan ? (userId ?? null) : null,
-						anonId: anonId ?? null,
-						usersArchiveId: countTowardUserBan ? (usersArchiveId ?? null) : null,
-						anonsArchiveId: anonsArchiveId ?? null,
-					},
+					targetInput,
 					tx,
 				)
 
@@ -280,26 +284,23 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			}
 
 			/**
-			 * Lock the implicated rows first with a predicate-free `FOR UPDATE`,
-			 * then run the bundled extension statement. Racing extensions converge
-			 * because extendMany keeps the larger penalty via GREATEST, and it
-			 * filters expired ids so an expired ban is never resurrected. This runs
-			 * before choosing new bans: if a row expired between the fresh lookup
-			 * and this statement, its scope is not extended and the threshold row
-			 * below creates/resets a ban in the same transaction instead of leaving
-			 * the crossing unenforced.
+			 * The existing matching ban rows were locked in the claim phase. Run
+			 * the bundled extension statement; racing extensions converge because
+			 * extendMany keeps the larger penalty via GREATEST, and it filters expired
+			 * ids so an expired ban is never resurrected. This runs before choosing new
+			 * bans: if a row expired between the fresh lookup and this statement, its
+			 * scope is not extended and the threshold row below creates/resets a ban
+			 * in the same transaction instead of leaving the crossing unenforced.
 			 */
 			const extendedIds = new Set<string>()
 
 			const extendableIds = extendableBans.map((ban) => ban.id)
 
-			if (extendableIds.length) yield* bansQueries.lockManyForUpdate({ids: extendableIds}, tx)
-
 			/**
 			 * All waits that can change the ban evaluation are finished here: target
-			 * locks were claimed at entry, the activity insert completed, and any
-			 * extending rows are locked. Capture one evaluation time for both the
-			 * extension and the new-ban write.
+			 * locks and matching ban rows were claimed at entry, and the activity
+			 * insert completed. Capture one evaluation time for both the extension and
+			 * the new-ban write.
 			 */
 			const evaluatedAt = yield* captureEvaluatedAt(tx)
 

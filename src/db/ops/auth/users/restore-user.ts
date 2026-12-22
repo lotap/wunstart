@@ -280,6 +280,17 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				/** The verified restore code proves this network for the restored account. */
 				yield* recordTrustedSource({userId: restoredUser.id, ipAddress, tx})
 
+				/**
+				 * Reconcile restored bans after every session/Anon/trust wait. The helper
+				 * locks the removed-user ban rows, then captures the shared final
+				 * evaluation time used by ban reconcile, grant close, and anchor re-arm.
+				 */
+				const {evaluatedAt} = yield* usersCascades.reconcileRestoredUserBans(
+					tx,
+					restoredUser.id,
+					grant.usersArchiveId,
+				)
+
 				const access = yield* generateAccessToken({
 					userId: restoredUser.id,
 					sessionId: createdSession.id,
@@ -287,12 +298,9 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 				})
 
 				/**
-				 * Close the grant group after every lock-waiting operation. Capture one
-				 * final evaluation time after those waits; the close and the optional
-				 * anchor re-arm both check and write against it.
+				 * Close the grant group with the same final evaluation time captured after
+				 * the ban-row lock; the close and optional anchor re-arm use it too.
 				 */
-				const evaluatedAt = yield* captureEvaluatedAt(tx)
-
 				const closedGrants = yield* restoreGrantsQueries.markRestored(
 					{
 						usersArchiveId: grant.usersArchiveId,
