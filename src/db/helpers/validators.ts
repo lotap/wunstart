@@ -115,6 +115,9 @@ export const DateTimeUtcFromSeconds = Schema.Finite.pipe(
 	),
 )
 
+/** A valid JavaScript Date value. */
+export const DateValue = Schema.Date
+
 export const DateFromDateTimeUtc = Schema.DateTimeUtc.pipe(
 	Schema.decodeTo(
 		Schema.Date,

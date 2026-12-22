@@ -63,7 +63,7 @@ type ArchiveCascade = Effect.Effect<
  * (by a column equality vs. by the returned ids).
  */
 function runArchival<
-	InputRecord extends Record<string, string | bigint | number>,
+	InputRecord extends Record<string, string | bigint | number | Date>,
 	SelectCol extends {id: string},
 	ArchiveValidation extends StructLike | undefined = undefined,
 >({
@@ -192,7 +192,7 @@ function runArchival<
  * can extend an external transaction to the query if necessary
  */
 export function createArchiveFn<
-	InputRecord extends Record<string, string | bigint | number>,
+	InputRecord extends Record<string, string | bigint | number | Date>,
 	SelectCol extends {id: string},
 	ArchiveValidation extends StructLike | undefined = undefined,
 >({
@@ -244,7 +244,7 @@ export function createArchiveFn<
 				.returning({id: activeTable.id})
 		},
 		notFoundMessage: (input) =>
-			`ARCHIVE ERROR: CANNOT FIND ROW WHERE ${String(selectBy)} = ${input[selectBy]}`,
+			`ARCHIVE ERROR: CANNOT FIND ROW WHERE ${String(selectBy)} = ${String(input[selectBy])}`,
 	})
 }
 
@@ -260,7 +260,7 @@ export function createArchiveFn<
  * Cannot find any rows → {@link ArchiveNotFoundError}.
  */
 export function createArchiveManyFn<
-	InputRecord extends Record<string, string | bigint | number>,
+	InputRecord extends Record<string, string | bigint | number | Date>,
 	SelectCol extends {id: string},
 	ArchiveValidation extends StructLike | undefined = undefined,
 >({

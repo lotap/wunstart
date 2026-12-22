@@ -34,6 +34,12 @@ export function appendUniqueBoundedSql(col: PgColumn, incomingArraySql: SQL, max
 	)`
 }
 
+/** SQL parameter for a captured `evaluatedAt` value in a query builder. */
+export const evaluatedAtSql = (evaluatedAt: Date): SQL => sql`${evaluatedAt}::timestamptz`
+
+/** SQL placeholder for the `evaluatedAt` validation field in prepared queries. */
+export const evaluatedAtParameter = (): SQL => sql`${sql.placeholder('evaluatedAt')}::timestamptz`
+
 /**
  * Convenience function to reduce boilerplate for writing functions that query the database.
  *
