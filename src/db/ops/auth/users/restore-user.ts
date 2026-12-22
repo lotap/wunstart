@@ -170,13 +170,20 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 	const restored = yield* db
 		.transaction((tx) =>
 			Effect.gen(function* () {
-				/** Lock the grant group before re-checking the target. */
+				/**
+				 * Lock the grant group before re-checking the target. The locked scan
+				 * returns raw columns, so read the target with the execution-clock
+				 * select after the lock: a rotation, close, or expiry that crossed while
+				 * the lock waited is classified below instead of committing.
+				 */
 				const lockedGrants = yield* restoreGrantsQueries.selectByUsersArchiveIdForUpdate(
 					{usersArchiveId: grant.usersArchiveId},
 					tx,
 				)
 
-				const target = lockedGrants.find((locked) => locked.id === grant.id)
+				const [target] = lockedGrants.some((locked) => locked.id === grant.id)
+					? yield* restoreGrantsQueries.select({id: grant.id}, tx)
+					: []
 
 				if (!target || target.codeHash !== grant.codeHash)
 					return yield* opsFailure({

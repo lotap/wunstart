@@ -68,7 +68,7 @@ const _resendRestoreCode = Effect.fn('resendRestoreCode')(function* ({
 			})
 			.pipe(retryRollbackSafeDb)
 
-		/** A refused floor, a closed grant, or a concurrent resend sends nothing */
+		/** A refused floor, an expired or closed grant, or a concurrent resend sends nothing */
 		if (rotated)
 			sent = {
 				grantId: rotated.id,

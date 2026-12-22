@@ -25,15 +25,20 @@ const {
 	createdAt,
 } = grantCols
 
-const isWindowActive = sql<boolean>`${windowExpiresAt} > now()`
+/**
+ * Expiry flags compare against `clock_timestamp()` (execution time), not
+ * `now()` (transaction start), so a flag read after a lock wait reflects a
+ * window or code boundary crossed during the wait.
+ */
+const isWindowActive = sql<boolean>`${windowExpiresAt} > clock_timestamp()`
 
-const isCodeActive = sql<boolean>`${codeExpiresAt} > now()`
+const isCodeActive = sql<boolean>`${codeExpiresAt} > clock_timestamp()`
 
 const grantSelection = {...grantCols, isWindowActive, isCodeActive}
 
 /// INSERT ///
 
-/** Inserts one or two grants, starting the code and window clocks now. */
+/** Inserts one or two grants, starting the code and window clocks at execution time. */
 export const insert = createQueryFn({
 	vSchema: V.InsertManyDistinctKinds,
 	query: (qx, grants) =>
@@ -42,8 +47,8 @@ export const insert = createQueryFn({
 			.values(
 				grants.map((grant) => ({
 					...grant,
-					codeExpiresAt: sql`now() + ${RESTORE_CODE_EXPIRATION}::interval`,
-					windowExpiresAt: sql`now() + ${RESTORE_WINDOW}::interval`,
+					codeExpiresAt: sql`clock_timestamp() + ${RESTORE_CODE_EXPIRATION}::interval`,
+					windowExpiresAt: sql`clock_timestamp() + ${RESTORE_WINDOW}::interval`,
 				})),
 			)
 			.returning({id: grantId, kind, email, createdAt, windowExpiresAt}),
@@ -51,7 +56,7 @@ export const insert = createQueryFn({
 
 /// SELECT ///
 
-/** Resolves the public grant id, including the code hash. */
+/** Resolves the public grant id, including the code hash and execution-clock active flags. */
 export const select = createPreparedQuery({
 	vSchema: V.Select,
 	stmtFn: (qx) =>
@@ -63,12 +68,16 @@ export const select = createPreparedQuery({
 			.prepare(`${labelPrefix}_select`),
 })
 
-/** Locks one removed User's grant group. */
+/**
+ * Locks one removed User’s grant group and returns raw columns, without active
+ * flags: the lock may wait, so callers read execution-clock flags from a fresh
+ * post-lock select.
+ */
 export const selectByUsersArchiveIdForUpdate = createPreparedQuery({
 	vSchema: V.ByUsersArchiveId,
 	stmtFn: (qx) =>
 		qx
-			.select(grantSelection)
+			.select(grantCols)
 			.from(activeTable)
 			.where(eq(usersArchiveId, sql.placeholder('usersArchiveId')))
 			.for('update')
@@ -77,7 +86,10 @@ export const selectByUsersArchiveIdForUpdate = createPreparedQuery({
 
 /// UPDATE ///
 
-/** Rotates the code; the CAS and send floor serialize resends. */
+/**
+ * Rotates the code; the CAS, execution-clock send floor and window guard, and
+ * `restoredAt IS NULL` guard serialize resends.
+ */
 export const rotateCode = createPreparedQuery({
 	vSchema: V.Rotate,
 	stmtFn: (qx) =>
@@ -85,15 +97,15 @@ export const rotateCode = createPreparedQuery({
 			.update(activeTable)
 			.set({
 				codeHash: sql.placeholder('nextCodeHash'),
-				codeExpiresAt: sql`LEAST(now() + ${RESTORE_CODE_EXPIRATION}::interval, ${windowExpiresAt})`,
-				lastSentAt: sql`now()`,
+				codeExpiresAt: sql`LEAST(clock_timestamp() + ${RESTORE_CODE_EXPIRATION}::interval, ${windowExpiresAt})`,
+				lastSentAt: sql`clock_timestamp()`,
 			})
 			.where(
 				and(
 					eq(grantId, sql.placeholder('id')),
 					eq(codeHash, sql.placeholder('codeHash')),
-					sql`${lastSentAt} <= now() - ${RESTORE_RESEND_FLOOR}::interval`,
-					sql`${windowExpiresAt} > now()`,
+					sql`${lastSentAt} <= clock_timestamp() - ${RESTORE_RESEND_FLOOR}::interval`,
+					isWindowActive,
 					isNull(restoredAt),
 				),
 			)
@@ -101,18 +113,21 @@ export const rotateCode = createPreparedQuery({
 			.prepare(`${labelPrefix}_rotate_code`),
 })
 
-/** Closes the grant group; zero rows means the restore must roll back. */
+/**
+ * Closes the grant group with an execution-clock window guard; zero rows means
+ * the restore must roll back.
+ */
 export const markRestored = createPreparedQuery({
 	vSchema: V.ByUsersArchiveId,
 	stmtFn: (qx) =>
 		qx
 			.update(activeTable)
-			.set({restoredAt: sql`now()`})
+			.set({restoredAt: sql`clock_timestamp()`})
 			.where(
 				and(
 					eq(usersArchiveId, sql.placeholder('usersArchiveId')),
 					isNull(restoredAt),
-					sql`${windowExpiresAt} > now()`,
+					isWindowActive,
 				),
 			)
 			.returning({id: grantId})

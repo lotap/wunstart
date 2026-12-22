@@ -183,11 +183,11 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 				const passwordRemoved = user.passwordHash !== null
 
 				/**
-				 * Re-read the verified generation under the anchor row lock. A
+				 * Lock the verified generation under the anchor row lock. A
 				 * concurrent resend that rotated the code or a change that archived
 				 * the anchor wins; the caller sees the one generic failure.
 				 */
-				const [lockedAnchor] = yield* recoveriesQueries.selectFromUnexpiredWithCodeForUpdate(
+				const [lockedAnchor] = yield* recoveriesQueries.selectWithCodeForUpdate(
 					{id: anchor.id, codeHash: anchor.codeHash},
 					tx,
 				)
@@ -208,16 +208,22 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 				/**
 				 * Recheck the ambiguity rule under the address lock: another active
 				 * anchor for this address may have been created after the entry read.
-				 * Fail closed instead of guessing which account the code belongs to.
+				 * The post-lock read also gives execution-clock window/code flags, so
+				 * a window or code that expired while the row lock waited fails closed
+				 * on the same generic path instead of being redeemed.
 				 */
 				const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
 					{anchorEmail: lockedAnchor.anchorEmail},
 					tx,
 				)).filter((candidate) => candidate.isWindowActive)
 
+				const [currentAnchor] = activeAnchorsForAddress
+
 				if (
 					activeAnchorsForAddress.length !== 1 ||
-					activeAnchorsForAddress[0]?.id !== lockedAnchor.id
+					!currentAnchor ||
+					currentAnchor.id !== lockedAnchor.id ||
+					!currentAnchor.isCodeActive
 				)
 					return yield* opsFailure({
 						failureCause: 'ANCHOR_NOT_FOUND',

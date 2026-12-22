@@ -53,7 +53,10 @@ type ArchivedAnchor = {
 	windowExpiresAt: Date
 }
 
-/** Re-arms a live anchor after a CURRENT restore; the code is hashed before the transaction. */
+/**
+ * Re-arms a live anchor after a CURRENT restore; the code is hashed before the
+ * transaction and timestamps use execution time.
+ */
 export const restoreByUsersArchiveId = createRestoreFn<
 	RestoreInput,
 	ArchivedAnchor,
@@ -65,13 +68,13 @@ export const restoreByUsersArchiveId = createRestoreFn<
 	toActiveRow: (archived, input) => ({
 		id: archived.id,
 		createdAt: archived.createdAt,
-		updatedAt: sql`now()`,
+		updatedAt: sql`clock_timestamp()`,
 		userId: input.userId,
 		anchorEmail: archived.anchorEmail,
 		codeHash: input.codeHash,
-		codeExpiresAt: sql`LEAST(now() + ${RECOVERY_CODE_EXPIRATION}::interval, ${archived.windowExpiresAt})`,
+		codeExpiresAt: sql`LEAST(clock_timestamp() + ${RECOVERY_CODE_EXPIRATION}::interval, ${archived.windowExpiresAt})`,
 		windowExpiresAt: archived.windowExpiresAt,
 		attempts: 0,
-		lastSentAt: sql`now()`,
+		lastSentAt: sql`clock_timestamp()`,
 	}),
 })

@@ -25,6 +25,12 @@ type EmailChangeAnchorResult =
  * There is no request-path lazy cleanup: an expired anchor stays until the next
  * forward change, removal, or the daily retention sweep archives it.
  *
+ * Taking the address advisory lock can wait, so the active/expired decision
+ * comes from a post-lock re-read with execution-clock flags. If the anchor
+ * expired during the wait, the change archives it and arms a new anchor for
+ * the previous address, taking that address’s lock too when it differs from
+ * the initially locked one.
+ *
  * The caller holds the User row lock (the auth-generation assertion), so a
  * concurrent forward change, revert, or removal for this User cannot archive
  * or replace the row between the select and the archive below; restore re-arm
@@ -54,26 +60,45 @@ export const applyEmailChangeAnchor = Effect.fn('applyEmailChangeAnchor')(functi
 }) {
 	const [existing] = yield* recoveriesQueries.selectByUser({userId}, tx)
 
-	const affectedAnchorEmail = existing?.isWindowActive ? existing.anchorEmail : previousEmail
+	const initialAffectedAnchorEmail = existing?.isWindowActive ? existing.anchorEmail : previousEmail
 
-	yield* recoveriesQueries.lockAnchorEmail({anchorEmail: affectedAnchorEmail}, tx)
+	yield* recoveriesQueries.lockAnchorEmail({anchorEmail: initialAffectedAnchorEmail}, tx)
 
-	if (existing?.isWindowActive) {
-		if (existing.anchorEmail.toLowerCase() === newEmail.toLowerCase()) {
-			yield* recoveriesCascades.archive({id: existing.id}, {tx})
+	/**
+	 * Taking the address lock can wait, so the pre-lock window flag may have
+	 * crossed its deadline. Re-read with execution-clock flags after the wait
+	 * and take the newly affected address’s lock too when it changed; an anchor
+	 * that expired while waiting is archived as expired and the change arms a
+	 * new anchor for `previousEmail`.
+	 */
+	const [freshExisting] = yield* recoveriesQueries.selectByUser({userId}, tx)
 
-			return {kind: 'cleared', anchorEmail: existing.anchorEmail} satisfies EmailChangeAnchorResult
+	const affectedAnchorEmail = freshExisting?.isWindowActive
+		? freshExisting.anchorEmail
+		: previousEmail
+
+	if (affectedAnchorEmail.toLowerCase() !== initialAffectedAnchorEmail.toLowerCase())
+		yield* recoveriesQueries.lockAnchorEmail({anchorEmail: affectedAnchorEmail}, tx)
+
+	if (freshExisting?.isWindowActive) {
+		if (freshExisting.anchorEmail.toLowerCase() === newEmail.toLowerCase()) {
+			yield* recoveriesCascades.archive({id: freshExisting.id}, {tx})
+
+			return {
+				kind: 'cleared',
+				anchorEmail: freshExisting.anchorEmail,
+			} satisfies EmailChangeAnchorResult
 		}
 
 		return {
 			kind: 'kept',
-			anchorEmail: existing.anchorEmail,
-			windowExpiresAt: existing.windowExpiresAt,
+			anchorEmail: freshExisting.anchorEmail,
+			windowExpiresAt: freshExisting.windowExpiresAt,
 		} satisfies EmailChangeAnchorResult
 	}
 
-	if (existing)
-		yield* recoveriesCascades.archive({id: existing.id}, {tx}).pipe(
+	if (freshExisting)
+		yield* recoveriesCascades.archive({id: freshExisting.id}, {tx}).pipe(
 			/** The retention sweep can remove an expired anchor without the User lock */
 			Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
 		)

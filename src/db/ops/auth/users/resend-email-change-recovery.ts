@@ -95,7 +95,11 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 				Effect.gen(function* () {
 					yield* recoveriesQueries.lockAnchorEmail({anchorEmail: anchor.anchorEmail}, tx)
 
-					/** Recheck the whole address under the lock; another active anchor can appear after the entry read. */
+					/**
+					 * Recheck the whole address under the lock with execution-clock flags:
+					 * another active anchor can appear after the entry read, and an anchor
+					 * whose window closed while waiting is no longer active.
+					 */
 					const activeAnchorsForAddress = (yield* recoveriesQueries.selectByAnchorEmail(
 						{anchorEmail: anchor.anchorEmail},
 						tx,
@@ -116,7 +120,10 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 			),
 		)
 
-		/** A refused floor, a concurrent resend, an ambiguous address, or an archived row sends nothing */
+		/**
+		 * A refused floor, expired window, concurrent resend, ambiguous address, or
+		 * archived row sends nothing
+		 */
 		if (rotated)
 			rotatedAnchor = {
 				anchorEmail: rotated.anchorEmail,

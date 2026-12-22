@@ -83,9 +83,10 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 		const db = yield* DB
 
 		/**
-		 * Hash outside the transaction. The locked transaction re-reads the anchor;
-		 * any concurrent email change that could arm or replace one bumps the auth
-		 * generation and is rejected above.
+		 * Hash outside the transaction. The locked transaction re-reads the anchor
+		 * with execution-clock flags, so a window that closes while the lock waits
+		 * drops the ANCHOR grant; any concurrent email change that could arm or
+		 * replace one bumps the auth generation and is rejected above.
 		 */
 		const [anchorBeforeRemoval] = yield* emailChangeRecoveriesQueries.selectByUser({userId})
 		const anchorCode = anchorBeforeRemoval?.isWindowActive ? yield* generateRestoreCode() : null
