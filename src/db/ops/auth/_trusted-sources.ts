@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {captureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {ipNetwork} from '#/db/helpers/ip-network.ts'
 import {isClientIpAddress} from '#/db/helpers/ip-sentinels.ts'
 import type {Tx} from '#/db/helpers/types.ts'
@@ -15,9 +16,8 @@ import * as trustedSourcesQueries from '#/db/models/trusted-sources/queries.ts'
  * Callers must run `recordTrustedSource` inside the auth transaction that
  * already holds the User-row lock (all current credential-success callers and
  * removal do); the lock serializes per-User cap pruning across concurrent
- * networks, and one `statement_timestamp()` snapshot/`GREATEST` plus
- * `recordedSourceId` protect
- * same-row monotonicity and just-recorded survival.
+ * networks. One captured evaluation time drives the upsert and the prune, and
+ * `recordedSourceId` protects same-row monotonicity and just-recorded survival.
  *
  * The network key comes from `ipNetwork`; a non-client sentinel is ignored and
  * never becomes a trusted source. Expired and over-cap rows archive in the same
@@ -34,14 +34,16 @@ export const recordTrustedSource = Effect.fn('recordTrustedSource')(function* ({
 }) {
 	if (!isClientIpAddress(ipAddress)) return
 
+	const evaluatedAt = yield* captureEvaluatedAt(tx)
+
 	const [source] = yield* trustedSourcesQueries.upsertNetwork(
-		{userId, network: ipNetwork(ipAddress)},
+		{userId, network: ipNetwork(ipAddress), evaluatedAt},
 		tx,
 	)
 
 	if (!source) return yield* Effect.die(new Error('Problem recording trusted source'))
 
 	yield* trustedSourcesCascades
-		.archiveManyExpiredAndExcessByUser({userId, recordedSourceId: source.id}, {tx})
+		.archiveManyExpiredAndExcessByUser({userId, recordedSourceId: source.id, evaluatedAt}, {tx})
 		.pipe(Effect.catchTag('ArchiveNotFoundError', () => Effect.void))
 })

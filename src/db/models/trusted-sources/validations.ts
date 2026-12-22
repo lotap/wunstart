@@ -1,7 +1,7 @@
 import {createInsertSchema} from 'drizzle-orm/effect-schema'
 import {Schema, Struct} from 'effect'
 
-import {UUID} from '#/db/helpers/validators.ts'
+import {DateValue, UUID} from '#/db/helpers/validators.ts'
 
 import {activeTable} from './schemas.ts'
 
@@ -14,9 +14,14 @@ const insertPrimitive = createInsertSchema(activeTable)
 export const UpsertNetwork = insertPrimitive
 	.mapFields(Struct.pick(['userId', 'network']))
 	.mapFields(Struct.evolve({userId: () => UUID, network: () => Schema.String}))
+	.mapFields(Struct.assign({evaluatedAt: DateValue}))
 
 /// SELECT ///
 
 export const ByUser = Schema.Struct({userId: UUID})
 
-export const ByUserAndRecordedSourceId = Schema.Struct({userId: UUID, recordedSourceId: UUID})
+export const ByUserAndRecordedSourceId = Schema.Struct({
+	userId: UUID,
+	recordedSourceId: UUID,
+	evaluatedAt: DateValue,
+})
