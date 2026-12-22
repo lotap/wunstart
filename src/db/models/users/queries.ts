@@ -41,6 +41,24 @@ export const select = createPreparedQuery({
 			.prepare(`${labelPrefix}_select`),
 })
 
+/**
+ * Locks the live User row, if any, while activity logging resolves a moved
+ * target. Removal locks this row exclusively before archiving, so a concurrent
+ * archival either commits first (no row returned) or waits until the logged
+ * activity commits and then re-points it to the archive twin.
+ */
+export const lockActiveForKeyShare = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({id})
+			.from(activeTable)
+			.where(eq(id, sql.placeholder('id')))
+			.limit(1)
+			.for('key share')
+			.prepare(`${labelPrefix}_lock_active_by_id`),
+})
+
 export const selectByEmail = createPreparedQuery({
 	vSchema: V.ByEmail,
 	stmtFn: (qx) =>
@@ -199,7 +217,11 @@ const {id: activeId, archiveId} = getColumns(archiveTable)
 
 /// SELECT ///
 
-/** The archived row named by a restore grant. */
+/**
+ * The archived row named by a restore grant, locked for the restore
+ * transaction so activity-resolution retries cannot pick the archive twin while
+ * the active row is being re-inserted.
+ */
 export const archiveSelectByArchiveId = createPreparedQuery({
 	vSchema: V.ByArchiveId,
 	stmtFn: (qx) =>
@@ -208,6 +230,7 @@ export const archiveSelectByArchiveId = createPreparedQuery({
 			.from(archiveTable)
 			.where(eq(archiveId, sql.placeholder('archiveId')))
 			.limit(1)
+			.for('update')
 			.prepare(`${labelPrefix}_archive_select_by_archive_id`),
 })
 
@@ -222,4 +245,24 @@ export const archiveSelectByActiveId = createPreparedQuery({
 			.orderBy(desc(archiveId))
 			.limit(1)
 			.prepare(`${labelPrefix}_archive_select_by_active_id`),
+})
+
+/**
+ * Locks the newest archive row for an active id while activity logging resolves
+ * a moved User target. Restore takes this row `FOR UPDATE`, so after a lock
+ * wait the logger rechecks the active table: a concurrent restore either
+ * commits first (the active row wins) or waits and its cascade re-points the
+ * archived-target activity.
+ */
+export const lockArchiveForShare = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({archiveId})
+			.from(archiveTable)
+			.where(eq(activeId, sql.placeholder('id')))
+			.orderBy(desc(archiveId))
+			.limit(1)
+			.for('share')
+			.prepare(`${labelPrefix}_lock_archive_by_active_id`),
 })

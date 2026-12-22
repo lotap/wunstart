@@ -173,43 +173,92 @@ export const restore = createRestoreFn<
 				)
 				.for('update')
 
+			/**
+			 * Evaluate active status after the lock wait with execution time. An
+			 * expired row is inert and must not contribute weight or evidence to
+			 * the restored User's live ban.
+			 */
+			const activeBanIds = new Set<string>()
+			const removedBanIds = removedUserBans.map((ban) => ban.id)
+
+			if (removedBanIds.length) {
+				const activeFlags = yield* tx
+					.select({
+						id: bans.id,
+						isActive: sql<boolean>`${bans.expiresAt} >= clock_timestamp()`,
+					})
+					.from(bans)
+					.where(inArray(bans.id, removedBanIds))
+
+				for (const row of activeFlags) if (row.isActive) activeBanIds.add(row.id)
+			}
+
 			const existingUserBan = removedUserBans.find((ban) => ban.scope === 'USER')
 			const archivedUserBan = removedUserBans.find((ban) => ban.scope === 'ARCHIVED_USER')
+			const existingActive = existingUserBan ? activeBanIds.has(existingUserBan.id) : false
+			const archivedActive = archivedUserBan ? activeBanIds.has(archivedUserBan.id) : false
 
 			if (existingUserBan && archivedUserBan) {
-				/** Merge the two rows: keep the later expiry, combine evidence and weight. */
-				const expiresAt = [existingUserBan.expiresAt, archivedUserBan.expiresAt]
-					.filter((value): value is Date => value !== null)
-					.reduce<Date | null>(
-						(latest, value) => (latest === null || value > latest ? value : latest),
-						null,
-					)
+				if (existingActive && archivedActive) {
+					/** Two live bans merge: keep the later expiry, combine evidence and weight. */
+					const expiresAt = [existingUserBan.expiresAt, archivedUserBan.expiresAt]
+						.filter((value): value is Date => value !== null)
+						.reduce<Date | null>(
+							(latest, value) => (latest === null || value > latest ? value : latest),
+							null,
+						)
 
-				yield* tx
-					.update(bans)
-					.set({
-						userId: archived.id,
-						usersArchiveId: null,
-						activityIds: [
-							...new Set([...existingUserBan.activityIds, ...archivedUserBan.activityIds]),
-						],
-						activitiesArchiveIds: [
-							...new Set([
-								...existingUserBan.activitiesArchiveIds,
-								...archivedUserBan.activitiesArchiveIds,
-							]),
-						],
-						totalWeight: existingUserBan.totalWeight + archivedUserBan.totalWeight,
-						expiresAt,
-					})
-					.where(eq(bans.id, existingUserBan.id))
+					yield* tx
+						.update(bans)
+						.set({
+							userId: archived.id,
+							usersArchiveId: null,
+							activityIds: [
+								...new Set([...existingUserBan.activityIds, ...archivedUserBan.activityIds]),
+							],
+							activitiesArchiveIds: [
+								...new Set([
+									...existingUserBan.activitiesArchiveIds,
+									...archivedUserBan.activitiesArchiveIds,
+								]),
+							],
+							totalWeight: existingUserBan.totalWeight + archivedUserBan.totalWeight,
+							expiresAt,
+						})
+						.where(eq(bans.id, existingUserBan.id))
 
-				/**
-				 * Archive the merged-away row in its own pre-merge state: the survivor
-				 * above carries the union, and the twin row is the provenance of the ban
-				 * earned while removed. The archive call deletes the active row itself.
-				 */
-				yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
+					/**
+					 * Archive the merged-away row in its own pre-merge state: the survivor
+					 * above carries the union, and the twin row is the provenance of the ban
+					 * earned while removed. The archive call deletes the active row itself.
+					 */
+					yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
+				} else if (existingActive) {
+					/** Keep the live pre-removal ban unchanged; archive the expired removed-user ban without merging. */
+					yield* tx
+						.update(bans)
+						.set({userId: archived.id, usersArchiveId: null})
+						.where(eq(bans.id, existingUserBan.id))
+					yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
+				} else if (archivedActive) {
+					/** The removed-user ban is the live one; archive the expired pre-removal row without merging. */
+					yield* bansCascades.archive({id: existingUserBan.id}, {tx})
+					yield* tx
+						.update(bans)
+						.set({
+							scope: 'USER',
+							userId: archived.id,
+							usersArchiveId: null,
+						})
+						.where(eq(bans.id, archivedUserBan.id))
+				} else {
+					/** Both expired: keep the pre-removal row attached, archive the removed-user twin. */
+					yield* tx
+						.update(bans)
+						.set({userId: archived.id, usersArchiveId: null})
+						.where(eq(bans.id, existingUserBan.id))
+					yield* bansCascades.archive({id: archivedUserBan.id}, {tx})
+				}
 			} else if (archivedUserBan) {
 				/** Convert the ban earned while the account was removed to the live USER scope. */
 				yield* tx

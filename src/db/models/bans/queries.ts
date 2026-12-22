@@ -18,6 +18,22 @@ const labelPrefix = tableName
 const {id} = getColumns(activeTable)
 
 /**
+ * SQL for a ban’s penalty duration in seconds from its total weight, matching
+ * `calculatePenaltySeconds`; keep the formula and casts in sync. The caller
+ * anchors the interval to `clock_timestamp()` (execution time).
+ */
+const penaltySecondsSql = (totalWeight: SQLWrapper): SQL<number> => sql<number>`LEAST(
+	ceil(power(
+		2::double precision,
+		LEAST(
+			(${totalWeight})::double precision / ${EXCESSIVE_ACTIVITIES_THRESHOLD}::double precision - 1,
+			${PENALTY_EXPONENT_GUARD}::double precision
+		)
+	)) * ${PENALTY_INTERVAL_INITIAL_SECONDS}::double precision,
+	${PENALTY_INTERVAL_MAX_SECONDS}::double precision
+)::double precision`
+
+/**
  * SQL for a ban row's expiry after adding an incoming activity's weight: zero
  * weight keeps the current expiry; positive weight takes the later of the
  * current expiry and the exponential penalty from the post-delta total.
@@ -32,16 +48,7 @@ const penaltyExpiresAtSql = (
 ): SQL<Date> => sql<Date>`CASE
 	WHEN ${weightDelta}::bigint > 0 THEN GREATEST(
 		${expiresAt},
-		clock_timestamp() + make_interval(secs => LEAST(
-			ceil(power(
-				2::double precision,
-				LEAST(
-					(${totalWeight} + ${weightDelta})::double precision / ${EXCESSIVE_ACTIVITIES_THRESHOLD}::double precision - 1,
-					${PENALTY_EXPONENT_GUARD}::double precision
-				)
-			)) * ${PENALTY_INTERVAL_INITIAL_SECONDS}::double precision,
-			${PENALTY_INTERVAL_MAX_SECONDS}::double precision
-		)::double precision)
+		clock_timestamp() + make_interval(secs => ${penaltySecondsSql(sql`${totalWeight} + ${weightDelta}`)})
 	)
 	ELSE ${expiresAt}
 END`
@@ -80,8 +87,9 @@ export const insert = createPreparedQuery({
  * reset: the incoming total weight, evidence arrays, and expiry replace the
  * stored ones, so reusing the row never carries a prior window's weight or
  * ids into the new ban. Active/expired checks and new expiries use
- * `clock_timestamp()` (execution time), so a conflict lock wait cannot
- * misclassify a ban that expired during the wait.
+ * `clock_timestamp()` (execution time): the expired branch recomputes its
+ * penalty at update time rather than copying the `excluded` row's expiry,
+ * which VALUES may have evaluated before the conflict lock wait.
  */
 export const insertOrMergeMany = createQueryFn({
 	vSchema: V.InsertOrMergeMany,
@@ -130,7 +138,8 @@ export const insertOrMergeMany = createQueryFn({
 						), '{}')
 					END`,
 					expiresAt: sql`CASE
-						WHEN ${activeTable.expiresAt} < clock_timestamp() THEN excluded.expires_at
+						WHEN ${activeTable.expiresAt} < clock_timestamp()
+							THEN clock_timestamp() + make_interval(secs => ${penaltySecondsSql(sql`excluded.total_weight`)})
 						ELSE ${penaltyExpiresAtSql(activeTable.expiresAt, activeTable.totalWeight, weightDeltaSql)}
 					END`,
 					/** Active rows extend by the incoming activity weight; expired rows reset to the new ban's total. */

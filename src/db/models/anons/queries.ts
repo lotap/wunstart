@@ -54,6 +54,19 @@ export const select = createPreparedQuery({
 			.prepare(`${labelPrefix}_select`),
 })
 
+/** Locks the live Anon row, if any, while activity logging resolves a moved target. */
+export const lockActiveForKeyShare = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({id})
+			.from(activeTable)
+			.where(eq(id, sql.placeholder('id')))
+			.limit(1)
+			.for('key share')
+			.prepare(`${labelPrefix}_lock_active_by_id`),
+})
+
 /// ARCHIVE ///
 
 /// PRIMITIVES ///
@@ -79,6 +92,20 @@ export const archiveSelectByActiveId = createPreparedQuery({
 			.orderBy(desc(archiveId))
 			.limit(1)
 			.prepare(`${labelPrefix}_archive_select_by_active_id`),
+})
+
+/** Locks the newest archive row for an active id while activity logging resolves a moved target. */
+export const lockArchiveForShare = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select({archiveId})
+			.from(archiveTable)
+			.where(eq(activeId, sql.placeholder('id')))
+			.orderBy(desc(archiveId))
+			.limit(1)
+			.for('share')
+			.prepare(`${labelPrefix}_lock_archive_by_active_id`),
 })
 
 /// INSERT ///
