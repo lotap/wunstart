@@ -49,6 +49,7 @@ export const insert = createQueryFn({
 					...grant,
 					codeExpiresAt: sql`clock_timestamp() + ${RESTORE_CODE_EXPIRATION}::interval`,
 					windowExpiresAt: sql`clock_timestamp() + ${RESTORE_WINDOW}::interval`,
+					lastSentAt: sql`clock_timestamp()`,
 				})),
 			)
 			.returning({id: grantId, kind, email, createdAt, windowExpiresAt}),

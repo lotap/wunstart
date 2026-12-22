@@ -38,6 +38,7 @@ export const insert = createPreparedQuery({
 				codeHash: sql.placeholder('codeHash'),
 				codeExpiresAt: sql`LEAST(clock_timestamp() + ${RECOVERY_CODE_EXPIRATION}::interval, clock_timestamp() + ${RECOVERY_WINDOW}::interval)`,
 				windowExpiresAt: sql`clock_timestamp() + ${RECOVERY_WINDOW}::interval`,
+				lastSentAt: sql`clock_timestamp()`,
 			})
 			.returning({id, anchorEmail, windowExpiresAt})
 			.prepare(`${labelPrefix}_insert`),

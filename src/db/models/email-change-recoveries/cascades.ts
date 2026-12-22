@@ -55,7 +55,8 @@ type ArchivedAnchor = {
 
 /**
  * Re-arms a live anchor after a CURRENT restore; the code is hashed before the
- * transaction and timestamps use execution time.
+ * transaction. `updatedAt` stays on transaction time; the code expiry and resend
+ * floor anchor use execution time.
  */
 export const restoreByUsersArchiveId = createRestoreFn<
 	RestoreInput,
@@ -68,7 +69,7 @@ export const restoreByUsersArchiveId = createRestoreFn<
 	toActiveRow: (archived, input) => ({
 		id: archived.id,
 		createdAt: archived.createdAt,
-		updatedAt: sql`clock_timestamp()`,
+		updatedAt: sql`now()`,
 		userId: input.userId,
 		anchorEmail: archived.anchorEmail,
 		codeHash: input.codeHash,
