@@ -27,8 +27,14 @@ export const recordTrustedSource = Effect.fn('recordTrustedSource')(function* ({
 }) {
 	if (!isClientIpAddress(ipAddress)) return
 
-	yield* trustedSourcesQueries.upsertNetwork({userId, network: ipNetwork(ipAddress)}, tx)
+	const [source] = yield* trustedSourcesQueries.upsertNetwork(
+		{userId, network: ipNetwork(ipAddress)},
+		tx,
+	)
+
+	if (!source) return yield* Effect.die(new Error('Problem recording trusted source'))
+
 	yield* trustedSourcesCascades
-		.archiveManyExpiredAndExcessByUser({userId}, {tx})
+		.archiveManyExpiredAndExcessByUser({userId, recordedSourceId: source.id}, {tx})
 		.pipe(Effect.catchTag('ArchiveNotFoundError', () => Effect.void))
 })

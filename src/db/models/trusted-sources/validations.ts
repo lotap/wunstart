@@ -18,3 +18,5 @@ export const UpsertNetwork = insertPrimitive
 /// SELECT ///
 
 export const ByUser = Schema.Struct({userId: UUID})
+
+export const ByUserAndRecordedSourceId = Schema.Struct({userId: UUID, recordedSourceId: UUID})
