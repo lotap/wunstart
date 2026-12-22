@@ -445,7 +445,7 @@ const authFlows: FeatureFlow[] = [
 		],
 		charts: [{source: removeAccountChart}],
 		notes: [
-			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then inserts the current restore grant plus the anchor grant only when the removal-archived anchor is still live with execution-clock flags after those waits.',
+			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then inserts the current restore grant plus an anchor grant candidate that a final guarded delete removes unless the removal-archived anchor is still live at the grant write.',
 			'Codes are hashed before the transaction. Notices are best-effort after commit; a send failure never fails the removal.',
 			'The op issues a fresh Anon token; the handler clears auth cookies and sets the anon cookie. A concurrent removal is a no-op success.',
 		],
@@ -903,9 +903,9 @@ export function AuthPanel() {
 						re-points activities and bans including archive twins, and re-points archived anon rows
 						to the user archive. The same transaction retires remaining passcodes for the removed
 						current address (including anon-keyed rows, not the recovery anchor address) and inserts
-						the current restore grant plus an anchor grant only when the removal-archived anchor is
-						still live with execution-clock flags after the waits. The op issues a fresh Anon token;
-						the handler clears auth cookies and sets the anon cookie.
+						the current restore grant plus an anchor grant candidate that a final guarded delete
+						removes unless the removal-archived anchor is still live at the grant write. The op
+						issues a fresh Anon token; the handler clears auth cookies and sets the anon cookie.
 					</PanelRow>
 					<PanelRow label="repeat removal">
 						A concurrent removal is treated as success; the desired end state is already true.
