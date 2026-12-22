@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm'
-import {bigint, check, cidr, text, timestamp, unique, uuid} from 'drizzle-orm/pg-core'
+import {bigint, check, cidr, index, text, timestamp, unique, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
@@ -51,10 +51,19 @@ export const activeTable = createActiveTable(
 )
 
 /** The trusted_sources archive table. Preserves relations and trust history; no unique target constraint so past proofs can accumulate. */
-export const archiveTable = createArchiveTable(`${tableName}_archive`, {
-	...baseCols,
-	userId: uuid().references(() => users.id),
-	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
-	lastSeenAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
-	expiresAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
-})
+export const archiveTable = createArchiveTable(
+	`${tableName}_archive`,
+	{
+		...baseCols,
+		userId: uuid().references(() => users.id),
+		usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
+		lastSeenAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
+		expiresAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
+	},
+	(t) => [
+		/** The users removal sweep links earlier archived sources by userId. */
+		index().on(t.userId),
+		/** Archive owner-link lookups filter by the removed User. */
+		index().on(t.usersArchiveId),
+	],
+)

@@ -1,0 +1,101 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "0c341994-fe26-41e1-98ca-9d9417febafc",
+  "prevIds": [
+    "5c0d0c27-7166-49a7-b384-86c77fd93d00"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "trusted_sources_archive",
+        "trusted_sources_archive_user_id_index"
+      ],
+      "writes": [
+        "s|idx|public.trusted_sources_archive_user_id_index",
+        "n|idx|public.trusted_sources_archive_user_id_index",
+        "e|idx|public.trusted_sources_archive_user_id_index",
+        "n|rel|public.trusted_sources_archive_user_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.trusted_sources_archive",
+        "n|sch|public",
+        "n|col|public.trusted_sources_archive.user_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "trusted_sources_archive",
+        "trusted_sources_archive_users_archive_id_index"
+      ],
+      "writes": [
+        "s|idx|public.trusted_sources_archive_users_archive_id_index",
+        "n|idx|public.trusted_sources_archive_users_archive_id_index",
+        "e|idx|public.trusted_sources_archive_users_archive_id_index",
+        "n|rel|public.trusted_sources_archive_users_archive_id_index"
+      ],
+      "reads": [
+        "n|tbl|public.trusted_sources_archive",
+        "n|sch|public",
+        "n|col|public.trusted_sources_archive.users_archive_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trusted_sources_archive",
+        "name": "trusted_sources_archive_user_id_index",
+        "nameExplicit": false,
+        "columns": [
+          {
+            "value": "user_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "trusted_sources_archive",
+        "name": "trusted_sources_archive_users_archive_id_index",
+        "nameExplicit": false,
+        "columns": [
+          {
+            "value": "users_archive_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

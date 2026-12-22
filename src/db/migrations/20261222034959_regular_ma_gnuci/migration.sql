@@ -1,0 +1,2 @@
+CREATE INDEX "trusted_sources_archive_user_id_index" ON "trusted_sources_archive" ("user_id");--> statement-breakpoint
+CREATE INDEX "trusted_sources_archive_users_archive_id_index" ON "trusted_sources_archive" ("users_archive_id");
