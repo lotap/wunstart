@@ -9,7 +9,7 @@ New-module recipe, in order: `schemas.ts` → `validations.ts` → `queries.ts` 
 5. FKs a core model? Extend that model's `cascades.ts` now — the owner's delete fails on the FK until you do. Which form (per-user archival call vs in-place re-point + sweep): see `references/module-walkthrough.md`.
 6. Verify: typecheck + lint + `drizzle-kit check`.
 
-Every domain table that records a fact has an active twin and an archive twin. Deletes never touch the active row in place: `createArchiveFn` (in `db/helpers/archive-fns.ts`) selects → inserts into archive (validate + `extraData`) → runs domain cascades → deletes active rows with `id IN (...)` + optional `deleteWhere` CAS guard → count-checks. Zero rows is `ArchiveNotFoundError`; a concurrent archive can make the delete remove fewer rows than the select found, which rolls back as `ArchiveCountMismatchError`.
+Every domain table that records a fact has an active twin and an archive twin. Deletes never touch the active row in place: `createArchiveFn` (in `db/helpers/archive-fns.ts`) selects → inserts into archive (validate + `extraData`) → runs domain cascades → deletes active rows with `id IN (...)` + optional `deleteGuard` CAS guard → count-checks. Zero rows is `ArchiveNotFoundError`; a concurrent archive can make the delete remove fewer rows than the select found, which rolls back as `ArchiveCountMismatchError`.
 
 The archive pair protects facts, not rows, so the test is whether the row is the only copy of something the product must still be able to explain. Two kinds of table fail that test and keep no twin: a derived count and an expiring capability.
 

@@ -153,11 +153,12 @@ function runArchival<
 			const deletedRows = yield* deleteRows(_tx, input, rowData, archiveIds)
 
 			/**
-			 * A concurrent writer can archive a row between the select and the delete.
-			 * The deletes match the selected rows by id (never by a looser selector),
-			 * so deleted ⊆ selected always holds; when the counts differ, a row was
-			 * archived elsewhere mid-transaction. Fail so the transaction rolls back
-			 * instead of committing an archive row whose active row no longer exists.
+			 * A concurrent writer can archive or change a row between the select
+			 * and the delete. The deletes match the selected rows by id (never by
+			 * a looser selector) and may add a caller guard, so deleted ⊆ selected
+			 * always holds; when the counts differ, a row was archived or changed
+			 * mid-transaction. Fail so the transaction rolls back instead of
+			 * committing an archive row whose active state no longer matches.
 			 */
 			if (deletedRows.length !== rowData.length)
 				return yield* new ArchiveCountMismatchError({
@@ -203,7 +204,7 @@ export function createArchiveFn<
 	selectBy = 'id' as keyof InputRecord,
 	cascades,
 	archiveValidation,
-	deleteWhere,
+	deleteGuard,
 }: {
 	selectFn: ArchiveSelectFn<InputRecord, SelectCol>
 	activeTable: ActiveTable & Record<keyof InputRecord, PgColumn>
@@ -215,8 +216,8 @@ export function createArchiveFn<
 		archiveIds: bigint[],
 	) => ArchiveCascade[]
 	archiveValidation?: ArchiveValidation
-	/** Extra conditions ANDed into the delete so it only removes rows still matching the caller's guard */
-	deleteWhere?: (input: InputRecord) => SQL | undefined
+	/** Extra conditions ANDed into the delete so it only removes rows still matching the caller's guard; a row changed between select and delete is skipped, and the resulting count mismatch rolls back the stale archive insert */
+	deleteGuard?: (input: InputRecord) => SQL | undefined
 }) {
 	return runArchival<InputRecord, SelectCol, ArchiveValidation>({
 		selectFn,
@@ -233,9 +234,9 @@ export function createArchiveFn<
 				),
 			]
 
-			const extra = deleteWhere?.(input)
+			const guard = deleteGuard?.(input)
 
-			if (extra) conditions.push(extra)
+			if (guard) conditions.push(guard)
 
 			return tx
 				.delete(activeTable)
@@ -252,9 +253,9 @@ export function createArchiveFn<
  * regardless of whether they share a selector value.
  *
  * Selects the rows, inserts them all into the archive table, hands the cascades the full row data
- * paired by index with the resulting archive ids, then deletes the rows by their ids. This lets the
- * select function use a range predicate (e.g. activities older than a retention window) with no
- * single column value tying the rows together.
+ * paired by index with the resulting archive ids, then deletes the rows by their ids and optional
+ * `deleteGuard` guard. This lets the select function use a range predicate (e.g. activities older
+ * than a retention window) with no single column value tying the rows together.
  *
  * Cannot find any rows → {@link ArchiveNotFoundError}.
  */
@@ -268,12 +269,15 @@ export function createArchiveManyFn<
 	archiveTable,
 	cascades,
 	archiveValidation,
+	deleteGuard,
 }: {
 	selectFn: ArchiveSelectFn<InputRecord, SelectCol>
 	activeTable: ActiveTable
 	archiveTable: ArchiveTable
 	cascades?: (tx: Tx, rows: SelectCol[], archiveIds: bigint[]) => ArchiveCascade[]
 	archiveValidation?: ArchiveValidation
+	/** Extra conditions ANDed into the delete so it only removes rows still matching the caller's guard; a row changed between select and delete is skipped, and the resulting count mismatch rolls back the stale archive insert */
+	deleteGuard?: (input: InputRecord) => SQL | undefined
 }) {
 	return runArchival<InputRecord, SelectCol, ArchiveValidation>({
 		selectFn,
@@ -282,16 +286,23 @@ export function createArchiveManyFn<
 		cascades: cascades
 			? (tx, _input, rows, archiveIds) => cascades(tx, rows, archiveIds)
 			: undefined,
-		deleteRows: (tx, _input, rows, _archiveIds) =>
-			tx
+		deleteRows: (tx, input, rows, _archiveIds) => {
+			const conditions: SQL[] = [
+				inArray(
+					activeTable.id,
+					rows.map((row) => row.id),
+				),
+			]
+
+			const guard = deleteGuard?.(input)
+
+			if (guard) conditions.push(guard)
+
+			return tx
 				.delete(activeTable)
-				.where(
-					inArray(
-						activeTable.id,
-						rows.map((row) => row.id),
-					),
-				)
-				.returning({id: activeTable.id}),
+				.where(and(...conditions))
+				.returning({id: activeTable.id})
+		},
 		notFoundMessage: (input) => `ARCHIVE ERROR: CANNOT FIND ROWS FOR ${JSON.stringify(input)}`,
 	})
 }
