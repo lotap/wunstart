@@ -3,6 +3,7 @@ import {DateTime, Effect} from 'effect'
 import {DB} from '#/db/index.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
+import {recordTrustedSource} from '#/db/ops/auth/_trusted-sources.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
@@ -88,6 +89,9 @@ export const signInWithVerifiedCode = Effect.fn('emailVerifyPasscode.signIn')(fu
 						],
 						{concurrency: 'unbounded'},
 					)
+
+					/** The verified passcode proves this network for the account. */
+					yield* recordTrustedSource({userId, ipAddress, tx})
 
 					const accessToken = yield* generateAccessToken({
 						userId,

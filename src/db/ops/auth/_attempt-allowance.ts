@@ -38,24 +38,25 @@ const upsertAuthAttemptAndGetAllowed = Effect.fn('upsertAuthAttemptAndGetAllowed
 
 /**
  * True when this presentation escapes the credential ban and allowance: the user
- * exists and the request comes from a network their Sessions signed in from.
+ * exists and the request comes from a live trusted source for that account.
  *
  * The ban pre-check and `enforceAuthAttemptAllowance` both use it, so they cannot
- * disagree about which presentations are exempt. It keeps a known network usable while an
- * attacker elsewhere fills the credential allowance; a presentation from a new
- * network still shares that allowance and can be denied until the window rolls.
- * The network allowance never takes this escape.
+ * disagree about which presentations are exempt. It keeps a trusted network usable
+ * while an attacker elsewhere fills the credential allowance; a presentation from
+ * a new network still shares that allowance and can be denied until the window
+ * rolls. The network allowance never takes this escape.
  *
- * The network is the same key the ban uses, so an IPv6 `/64` counts as one known
- * network: every host in it shares the exemption and the ban.
+ * Trusted sources are account-level and recorded only on credential-backed
+ * success, so an IPv6 `/64` counts as one trusted source: every host in it shares
+ * the exemption and the ban.
  */
 export const skipsCredentialAttempt = ({
 	user,
 	ipAddress,
 }: {
-	user: {hasKnownIp: boolean} | undefined
+	user: {hasTrustedSource: boolean} | undefined
 	ipAddress: string
-}) => user !== undefined && isClientIpAddress(ipAddress) && user.hasKnownIp
+}) => user !== undefined && isClientIpAddress(ipAddress) && user.hasTrustedSource
 
 /**
  * Charges the client network's fixed-window allowance. Used on its own when a
@@ -90,8 +91,8 @@ export const enforceAccountAuthAttemptAllowance = Effect.fn('enforceAccountAuthA
 
 /**
  * Enforces the auth attempt allowance for an unauthenticated credential
- * presentation, against the client network and, unless the
- * known-network escape applies, the claimed email.
+ * presentation, against the client network and, unless the trusted-source
+ * escape applies, the claimed email.
  *
  * The network denial short-circuits: the request never hashes, so it must not
  * upsert the email's row. The network row is charged first, so a credential
@@ -107,7 +108,7 @@ export const enforceAuthAttemptAllowance = Effect.fn('enforceAuthAttemptAllowanc
 }: {
 	ipAddress: string
 	email: string
-	user: {hasKnownIp: boolean} | undefined
+	user: {hasTrustedSource: boolean} | undefined
 }) {
 	const networkAttempt = yield* enforceNetworkAuthAttemptAllowance({ipAddress})
 

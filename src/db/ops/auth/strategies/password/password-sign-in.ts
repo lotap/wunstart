@@ -1,7 +1,8 @@
 import {DateTime, Effect} from 'effect'
 
+import {ipNetwork} from '#/db/helpers/ip-network.ts'
 import {DB} from '#/db/index.ts'
-import * as sessionsUsersQueries from '#/db/models/sessions---users/queries.ts'
+import * as trustedSourcesUsersQueries from '#/db/models/trusted-sources---users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
@@ -13,6 +14,7 @@ import {
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {DUMMY_ARGON2_HASH, verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
+import {recordTrustedSource} from '#/db/ops/auth/_trusted-sources.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
@@ -91,15 +93,18 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		})
 
 	/** Attempt to find the user for the given credentials */
-	const [user] = yield* sessionsUsersQueries.selectUserWithKnownIpByEmail({email, ipAddress})
+	const [user] = yield* trustedSourcesUsersQueries.selectUserWithTrustedSourceByEmail({
+		email,
+		network: ipNetwork(ipAddress),
+	})
 
 	/**
-	 * If the credential has bans or excessive activities AND this is not a known
-	 * network for an existing user, reject with rateLimitFailure before running
-	 * Argon2id. This allows a legitimate user on a known network to sign in during
-	 * a brute-force attack, while routing unknown-network denial weight to
-	 * IP_ADDRESS scope without extending the credential ban or burning AuthHasher
-	 * DO CPU.
+	 * If the credential has bans or excessive activities AND this is not a
+	 * trusted source for an existing user, reject with rateLimitFailure before
+	 * running Argon2id. This allows a legitimate user on a trusted network to sign
+	 * in during a brute-force attack, while routing unknown-network denial weight
+	 * to IP_ADDRESS scope without extending the credential ban or burning
+	 * AuthHasher DO CPU.
 	 */
 	if (
 		currentBansAndExcessiveActivities.filter((element) => element.scope === 'FAILED_CREDENTIAL')
@@ -221,6 +226,9 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 						],
 						{concurrency: 'unbounded'},
 					)
+
+					/** The verified password proves this network for the account. */
+					yield* recordTrustedSource({userId, ipAddress, tx})
 
 					const access = yield* generateAccessToken({
 						userId,

@@ -58,7 +58,7 @@ const _resendEmailChangeRecovery = Effect.fn('resendEmailChangeRecovery')(functi
 	const {allowed} = yield* enforceAuthAttemptAllowance({
 		ipAddress,
 		email,
-		/** No known-network escape: recovery can legitimately start on a new network */
+		/** No trusted-source escape: recovery can legitimately start on a new network */
 		user: undefined,
 	})
 

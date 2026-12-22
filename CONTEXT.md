@@ -46,6 +46,10 @@ What a User Ban means in this baseline: authentication, sessions, reverify, acco
 The fixed number of credential presentations or signed-in account credential requests one target — a client network, a claimed email, or a signed-in User account — may make per window. It bounds hashing, sending, and verification work; unauthenticated passcode requests are outside it and bounded by request lanes and send weight. It is not a Ban, which failure Weight still decides. The network allowance is the durable backstop. When the allowance is exhausted, the request is denied before hashing or sending.
 _Avoid_: Attempt ceiling, attempt cap
 
+**Trusted source**:
+A network previously proven by a credential-backed sign-in for an account, recorded in `trusted_sources`. An existing account may use it to skip credential-specific bans and allowances (and later MFA step-up policy), never authentication itself. Session IP history is display and audit only; automatic refresh, failed attempts, and sign-out never record trust.
+_Avoid_: Trusted IP, trusted context
+
 **Archive**:
 The app’s no-hard-delete guarantee: removed data leaves the live tables for an archive twin, so it disappears from the product while audit history survives. Derived counters (`auth_attempts`) and one-off capabilities whose permanent record lives elsewhere (`user_restore_grants`) have no archive twin and are swept instead.
 

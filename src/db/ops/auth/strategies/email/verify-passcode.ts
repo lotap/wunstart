@@ -1,6 +1,7 @@
 import {Effect, Schema} from 'effect'
 
-import * as sessionsUsersQueries from '#/db/models/sessions---users/queries.ts'
+import {ipNetwork} from '#/db/helpers/ip-network.ts'
+import * as trustedSourcesUsersQueries from '#/db/models/trusted-sources---users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
@@ -34,6 +35,8 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 	const {id: anonId} = anonTokenPayload
 	/** Only registered anons have a database row, so only their id may populate the FK column */
 	const registeredAnonId = anonTokenPayload.registered ? anonId : undefined
+
+	const network = ipNetwork(ipAddress)
 
 	const ctx: VerifyPasscodeContext = {
 		email,
@@ -69,13 +72,16 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 		})
 
 	/** Look up the user. Absence selects the creation branch instead of failing */
-	const [user] = yield* sessionsUsersQueries.selectUserWithKnownIpByEmail({email, ipAddress})
+	const [user] = yield* trustedSourcesUsersQueries.selectUserWithTrustedSourceByEmail({
+		email,
+		network,
+	})
 
 	if (user) {
 		/**
 		 * If the credential used to find the user has bans or excessive activities
-		 * AND this is a new network for the user throw an error.
-		 * This will allow a user to log in from a known network if a bad actor is trying to brute-force lock them out.
+		 * AND this is not a trusted source for the user throw an error.
+		 * This will allow a user to log in from a trusted network if a bad actor is trying to brute-force lock them out.
 		 * It will also prevent brute-force attacks where a bad actor moves to other networks for several attempts at guessing a password
 		 */
 		if (
@@ -92,8 +98,8 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 	} else if (currentBansAndExcessiveActivities.length) {
 		/**
 		 * Provisioning a new account keeps the blanket check: any remaining
-		 * (FAILED_CREDENTIAL) bans block first-time entry. There is no known-IP
-		 * set to bypass with yet
+		 * (FAILED_CREDENTIAL) bans block first-time entry. There is no trusted
+		 * source to bypass with yet
 		 */
 		return yield* rateLimitFailure({
 			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
@@ -160,9 +166,9 @@ const _emailVerifyPasscode = Effect.fn('emailVerifyPasscode')(function* ({
 			 * already-verified code instead of failing.
 			 */
 			Effect.gen(function* () {
-				const [racedUser] = yield* sessionsUsersQueries.selectUserWithKnownIpByEmail({
+				const [racedUser] = yield* trustedSourcesUsersQueries.selectUserWithTrustedSourceByEmail({
 					email,
-					ipAddress,
+					network,
 				})
 
 				if (!racedUser) return yield* error

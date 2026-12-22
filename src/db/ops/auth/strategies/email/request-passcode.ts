@@ -2,18 +2,23 @@ import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
 import {Effect, Schema} from 'effect'
 import type {SchemaError} from 'effect/Schema'
 
+import {ipNetwork} from '#/db/helpers/ip-network.ts'
 import {DB} from '#/db/index.ts'
 import * as anonsQueries from '#/db/models/anons/queries.ts'
 import * as emailVerificationsCascades from '#/db/models/email-verifications/cascades.ts'
 import {PASSCODE_EXPIRATION} from '#/db/models/email-verifications/consts.ts'
 import * as emailVerificationsQueries from '#/db/models/email-verifications/queries.ts'
+import * as trustedSourcesUsersQueries from '#/db/models/trusted-sources---users/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {extractPgCode, extractPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
-import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
+import {
+	enforceAccountAuthAttemptAllowance,
+	skipsCredentialAttempt,
+} from '#/db/ops/auth/_attempt-allowance.ts'
 import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
@@ -182,7 +187,35 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		failedCredential: email,
 	})
 
-	if (currentBansAndExcessiveActivities.length)
+	const credentialBanActive = currentBansAndExcessiveActivities.some(
+		(element) => element.scope === 'FAILED_CREDENTIAL',
+	)
+
+	const otherBanActive = currentBansAndExcessiveActivities.some(
+		(element) => element.scope !== 'FAILED_CREDENTIAL',
+	)
+
+	/**
+	 * An unauthenticated request for an existing account gets the same
+	 * trusted-source escape as password sign-in and passcode verification for the
+	 * credential ban; IP/Anon bans, resend floor, and send weight still apply.
+	 * Authenticated requests, unknown emails, and new sign-up accounts keep the strict check.
+	 */
+	let knownNetworkUser: {hasTrustedSource: boolean} | undefined
+
+	if (!userId && credentialBanActive && email) {
+		const [user] = yield* trustedSourcesUsersQueries.selectUserWithTrustedSourceByEmail({
+			email,
+			network: ipNetwork(ipAddress),
+		})
+
+		knownNetworkUser = user
+	}
+
+	if (
+		otherBanActive ||
+		(credentialBanActive && !skipsCredentialAttempt({user: knownNetworkUser, ipAddress}))
+	)
 		return yield* rateLimitFailure({
 			message: formatBanCooldownMessage(currentBansAndExcessiveActivities),
 			/** Denial payload omits failedCredential, so weight routes to IP scope; meta keeps the email for audit */

@@ -79,7 +79,7 @@ export function AbuseProtectionFeature() {
 						credential operations charge the account target instead; unauthenticated passcode
 						requests are outside the allowance and bounded by ban pre-checks, send weight, and
 						request lanes. The <PanelLink panel="abuse">Rate limits & bans reference</PanelLink>{' '}
-						owns the per-target counters, the known-network escape, and the window.
+						owns the per-target counters, the trusted-source escape, and the window.
 					</PanelRow>
 					<PanelRow label="Credential ops">
 						Auth pre-checks check only the targets an op supplies — the IP, plus the claimed email
@@ -184,14 +184,20 @@ export function AbuseProtectionFeature() {
 						Each scope counts only its own attributed activity: IP or Anon weight never folds into a{' '}
 						<InlineCode>USER</InlineCode> ban, and one scope’s evidence never answers for another.
 					</PanelRow>
-					<PanelRow label="known IP">
+					<PanelRow label="trusted source">
 						A failed-credential ban rejects a new network but lets the account owner sign in from a
-						network already on the User, and existing sessions keep working. Only unauthenticated
-						credential ops with a resolved User take this escape; sign-up/unknown email, recovery,
-						restore, and authenticated email requests have none (authenticated requests still
-						pre-check supplied scopes and charge the ACCOUNT allowance). A third party can still
-						deny a new network one window at a time; that is the accepted cost of rejecting before
-						hashing.
+						live trusted source recorded on the account, and existing sessions keep working.
+						Unauthenticated credential ops with a resolved User take this escape: password sign-in,
+						passcode verify/sign-in, and existing-account passcode requests (the request path still
+						enforces IP/Anon bans, resend limits, and send weight). New sign-up accounts/unknown
+						email, recovery, restore, and authenticated email requests have none (authenticated
+						requests still pre-check supplied scopes and charge the ACCOUNT allowance). Trusted
+						sources record only credential-backed successes, survive sign-out and session expiry,
+						and expire per <InlineCode>TRUSTED_SOURCE_WINDOW</InlineCode>/
+						<InlineCode>TRUSTED_SOURCE_MAX_PER_USER</InlineCode> (
+						<InlineCode>src/db/models/trusted-sources/consts.ts</InlineCode>); session IP lists are
+						display/audit only. A third party can still deny a new network one window at a time;
+						that is the accepted cost of rejecting before hashing.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

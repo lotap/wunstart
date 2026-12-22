@@ -39,7 +39,10 @@ export function EmailPanel() {
 						<PanelLink panel="abuse">Rate limits & bans</PanelLink>. A sign-in request for an
 						unknown address sends the no-account notice instead of a code, and an email-change
 						request for an address owned by another account sends an already-in-use notice instead
-						of a code; the response shape stays the same.
+						of a code; the response shape stays the same. An unauthenticated request for an existing
+						account whose request network is a live trusted source skips only the credential ban
+						(IP/Anon bans, resend floor, send weight, and attempt bounds still apply); unknown
+						emails, new sign-up accounts, and authenticated requests keep the strict block.
 					</PanelRow>
 					<PanelRow label="Request paths" labelVariant="text">
 						Sign-up and sign-in passcode requests require an Anon; passcode verify requires a
@@ -55,7 +58,7 @@ export function EmailPanel() {
 						already in flight can finish; the daily archive job moves expired rows past{' '}
 						<InlineCode>EMAIL_VERIFICATION_RETENTION_WINDOW</InlineCode> to the archive twin.
 						Signed-out verification charges <InlineCode>enforceAuthAttemptAllowance</InlineCode>{' '}
-						(the network target always, the claimed email unless the known-network escape applies)
+						(the network target always, the claimed email unless the trusted-source escape applies)
 						and failure weight. Signed-in credential operations —{' '}
 						<InlineCode>passwordReverify</InlineCode>, <InlineCode>emailReverify</InlineCode>,{' '}
 						<InlineCode>emailChange</InlineCode>, and signed-in passcode requests/sends — charge the{' '}

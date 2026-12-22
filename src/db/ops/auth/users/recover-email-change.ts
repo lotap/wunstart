@@ -73,7 +73,7 @@ const _recoverEmailChange = Effect.fn('recoverEmailChange')(function* ({
 	const {allowed} = yield* enforceAuthAttemptAllowance({
 		ipAddress,
 		email,
-		/** No known-network escape: a lost address is exactly when recovery runs from an unfamiliar network */
+		/** No trusted-source escape: a lost address is exactly when recovery runs from an unfamiliar network */
 		user: undefined,
 	})
 

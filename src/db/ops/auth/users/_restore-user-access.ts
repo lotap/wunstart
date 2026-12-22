@@ -17,7 +17,7 @@ import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
  *
  * A resolved grant charges the credential allowance; an unknown grant has no
  * email to key, so it charges only the network allowance. A restore never passes
- * a known-network user, so the credential escape never applies.
+ * a trusted-source user, so the credential escape never applies.
  */
 export const checkRestoreUserAccess = Effect.fn('checkRestoreUserAccess')(function* ({
 	ipAddress,
@@ -58,7 +58,7 @@ export const checkRestoreUserAccess = Effect.fn('checkRestoreUserAccess')(functi
 	const {allowed} = yield* enforceAuthAttemptAllowance({
 		ipAddress,
 		email: grantEmail,
-		/** No known-network escape: a removed User cannot prove a known session network */
+		/** No trusted-source escape: a removed User cannot prove a trusted source */
 		user: undefined,
 	})
 

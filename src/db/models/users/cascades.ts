@@ -16,6 +16,8 @@ import * as emailVerificationsCascades from '#/db/models/email-verifications/cas
 import {archiveTable as emailVerificationsArchive} from '#/db/models/email-verifications/schemas.ts'
 import * as sessionsCascades from '#/db/models/sessions/cascades.ts'
 import {archiveTable as sessionsArchive} from '#/db/models/sessions/schemas.ts'
+import * as trustedSourcesCascades from '#/db/models/trusted-sources/cascades.ts'
+import {archiveTable as trustedSourcesArchive} from '#/db/models/trusted-sources/schemas.ts'
 
 import * as queries from './queries.ts'
 import {activeTable, archiveTable} from './schemas.ts'
@@ -62,6 +64,13 @@ export const archive = createArchiveFn({
 					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
 				),
 
+			trustedSourcesCascades
+				.archiveByUser({userId: id}, {tx, extraData: {usersArchiveId: archiveId}})
+				.pipe(
+					// A User without trusted sources has nothing to cascade
+					Effect.catchTag('ArchiveNotFoundError', () => Effect.void),
+				),
+
 			// The archived twins still reference users.id (rows may have been
 			// written before their user's deletion or by the child archivals
 			// above). Runs last so it sweeps everything, and pairs each row's
@@ -99,6 +108,11 @@ export const archive = createArchiveFn({
 				.update(emailChangeRecoveriesArchive)
 				.set({usersArchiveId: archiveId, userId: null})
 				.where(eq(emailChangeRecoveriesArchive.userId, id)),
+
+			tx
+				.update(trustedSourcesArchive)
+				.set({usersArchiveId: archiveId, userId: null})
+				.where(eq(trustedSourcesArchive.userId, id)),
 		]
 	},
 })

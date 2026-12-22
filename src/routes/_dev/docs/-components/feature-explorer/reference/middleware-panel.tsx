@@ -226,13 +226,14 @@ export function MiddlewarePanel() {
 					</PanelRow>
 					<PanelRow label="stored address">
 						The full address is stored and shown in Settings and security emails. Bans, activities,
-						and the limiter key its network through <InlineCode>ipNetwork</InlineCode>; the known-IP
-						check masks in SQL from the same <InlineCode>IP_NETWORK_PREFIX</InlineCode> in{' '}
-						<InlineCode>src/db/helpers/ip-network.ts</InlineCode>, so displayed history stays exact.
+						trusted sources, and the limiter key its network through{' '}
+						<InlineCode>ipNetwork</InlineCode>; the trusted-source lookup matches that same network
+						key (<InlineCode>src/db/helpers/ip-network.ts</InlineCode>), so displayed history stays
+						exact.
 					</PanelRow>
 					<PanelRow label="system ops">
-						<InlineCode>0.0.0.0</InlineCode> marks a system operation with no client. It never
-						counts as a known IP for the failed-credential bypass and never reaches a user request.
+						<InlineCode>0.0.0.0</InlineCode> marks a system operation with no client. It is never
+						recorded or honored as a trusted source and never reaches a user request.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

@@ -13,6 +13,10 @@ import {
 	PENALTY_INTERVAL_INITIAL_SECONDS,
 	PENALTY_INTERVAL_MAX_SECONDS,
 } from '#/db/models/bans/consts.ts'
+import {
+	TRUSTED_SOURCE_MAX_PER_USER,
+	TRUSTED_SOURCE_WINDOW,
+} from '#/db/models/trusted-sources/consts.ts'
 import {PASSCODE_SENDS_PER_WINDOW} from '#/db/ops/auth/strategies/email/consts.ts'
 import type {JwtFailureVerdict, TokenFailurePolicy} from '#/db/ops/auth/tokens/_jwt-utils.ts'
 import {ACCESS_TOKEN_FAILURES} from '#/db/ops/auth/tokens/access-token-policies.ts'
@@ -158,12 +162,14 @@ function BansSection() {
 				expiry, total weight, and evidence. Each auth pre-check supplies only the targets its flow
 				guards — never <InlineCode>USER</InlineCode> — and checks current bans and recent weighted
 				activity before doing any work; an IP or Anon match on a supplied target rejects
-				immediately. A <InlineCode>FAILED_CREDENTIAL</InlineCode> match is exempt only when a
-				resolved User signs in from a network already on that User — the known-IP rule below;
-				sign-up/unknown email, recovery, and restore have no escape, so a credential ban applies
-				as-is. Authenticated account-email requests still pre-check the targets they supply — the
-				request IP and, when an email is supplied, the claimed email — and reject on all supplied
-				scopes; they also charge the ACCOUNT allowance before hashing or sending.
+				immediately. A <InlineCode>FAILED_CREDENTIAL</InlineCode> match is exempt only when the
+				request comes from a live trusted source for the resolved User — the trusted-source rule
+				below; new sign-up accounts and unknown emails, recovery, and restore have no escape, so a
+				credential ban applies as-is. Unauthenticated passcode requests for an existing account get
+				the same credential-ban exemption while still enforcing IP/Anon bans, the resend floor, send
+				weight, and attempt bounds. Authenticated account-email requests still pre-check the targets
+				they supply — the request IP and, when an email is supplied, the claimed email — and reject
+				on all supplied scopes; they also charge the ACCOUNT allowance before hashing or sending.
 			</Prose>
 			<PanelList>
 				<PanelRow label="IP_ADDRESS">
@@ -179,14 +185,15 @@ function BansSection() {
 				<PanelRow label="FAILED_CREDENTIAL">
 					The claimed email. Checked where a credential flow supplies the email target, including
 					authenticated account-email requests that carry an email alongside the request IP; a match
-					rejects the request on every supplied scope. The credential match is exempt only when a
-					resolved User signs in from a known network (password sign-in and passcode
-					verify/sign-in). Sign-up/unknown email, recovery, restore, and authenticated email
-					requests have no known-IP escape. Signed-in credential operations and account-email
-					requests also charge the ACCOUNT allowance before hashing or sending; unauthenticated
-					passcode requests are outside the allowance and bounded by ban pre-checks, send weight,
-					and request lanes. A third party can deny a new network one window at a time — accepted,
-					because pre-hash rejection bounds hashing — and the escape is per network.
+					rejects the request on every supplied scope. The credential match is exempt only when the
+					request comes from a live trusted source for the resolved User: password sign-in, passcode
+					verify/sign-in, and existing-account passcode requests. New sign-up accounts/unknown
+					email, recovery, restore, and authenticated email requests have no trusted-source escape.
+					Signed-in credential operations and account-email requests also charge the ACCOUNT
+					allowance before hashing or sending; unauthenticated passcode requests are outside the
+					allowance and bounded by ban pre-checks, send weight, and request lanes. A third party can
+					deny a new network one window at a time — accepted, because pre-hash rejection bounds
+					hashing — and the escape is per network.
 				</PanelRow>
 				<PanelRow label="USER">
 					The signed-in User. A temporary product-action restriction, never enforced by auth
@@ -370,17 +377,32 @@ export function AbusePanel() {
 						before Argon2 or a passcode hash when charged. The upsert is one atomic statement, so a
 						concurrent burst cannot pass a stale read. Successes count like failures.
 						Unauthenticated credential ops charge the network row then the claimed-email row unless
-						the known-IP escape applies (only resolved-User credential ops: password sign-in and
-						passcode verify/sign-in; sign-up/unknown email, recovery, and restore have none; an
-						unknown restore grant charges the network row only). Unauthenticated passcode requests
-						are outside the allowance and bounded by ban pre-checks, send weight, and request lanes.
-						Authenticated credential operations — password reverify, email reverify, email-change
-						passcode verify, and signed-in passcode requests/sends — charge the{' '}
-						<InlineCode>ACCOUNT</InlineCode> allowance before hashing or sending. A denial is
-						answered by <InlineCode>runOp</InlineCode> as a direct 429 and adds no limiter weight of
-						its own, but the request was already counted by the request lanes when it entered, so a
-						retry loop still spends their budgets. Allowances and the window live in{' '}
-						<InlineCode>src/db/models/auth-attempts/consts.ts</InlineCode>.
+						the trusted-source escape applies (only resolved-User credential ops: password sign-in
+						and passcode verify/sign-in; existing-account passcode requests are outside the
+						allowance but skip the credential ban; new sign-up accounts/unknown email, recovery, and
+						restore have none; an unknown restore grant charges the network row only).
+						Unauthenticated passcode requests are outside the allowance and bounded by ban
+						pre-checks, send weight, and request lanes. Authenticated credential operations —
+						password reverify, email reverify, email-change passcode verify, and signed-in passcode
+						requests/sends — charge the <InlineCode>ACCOUNT</InlineCode> allowance before hashing or
+						sending. A denial is answered by <InlineCode>runOp</InlineCode> as a direct 429 and adds
+						no limiter weight of its own, but the request was already counted by the request lanes
+						when it entered, so a retry loop still spends their budgets. Allowances and the window
+						live in <InlineCode>src/db/models/auth-attempts/consts.ts</InlineCode>.
+					</PanelRow>
+					<PanelRow label="trusted source">
+						Account-level <InlineCode>trusted_sources</InlineCode> rows record networks proven by a
+						credential-backed success: password sign-in, passcode sign-in/sign-up, restore, and
+						password/passcode reverify. The shared policy check is{' '}
+						<InlineCode>skipsCredentialAttempt</InlineCode>. Trust survives sign-out, sign-out-all,
+						credential changes, and session expiry; each proof slides{' '}
+						<InlineCode>expiresAt</InlineCode> by {TRUSTED_SOURCE_WINDOW} (
+						<InlineCode>TRUSTED_SOURCE_WINDOW</InlineCode>), a User keeps at most{' '}
+						{TRUSTED_SOURCE_MAX_PER_USER} active rows (expired and excess rows archive on record),
+						and account removal archives them with the User. Automatic refresh, failed attempts, and
+						sign-out never record trust, and session <InlineCode>ipAddresses</InlineCode> stay
+						display/audit history. Unknown emails, new sign-up accounts, recovery, restore, and
+						authenticated account-email requests never take the escape.
 					</PanelRow>
 					<PanelRow label="bans">
 						Weighted Activities create and extend a temporary block on one subject scope. This is

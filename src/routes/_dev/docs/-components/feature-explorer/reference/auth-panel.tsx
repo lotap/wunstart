@@ -10,6 +10,10 @@ import {
 	SESSION_ABSOLUTE_EXPIRATION_DAYS,
 	SESSION_EXPIRATION_DAYS,
 } from '#/db/models/sessions/consts.ts'
+import {
+	TRUSTED_SOURCE_MAX_PER_USER,
+	TRUSTED_SOURCE_WINDOW,
+} from '#/db/models/trusted-sources/consts.ts'
 /**
  * Policy prose: the table or code owns the details; state the invariant and
  * link. Name the code path behind a behavioral claim.
@@ -62,7 +66,7 @@ const verifyPasscodeChart = (formPath: string) => `flowchart LR
   form(["${formPath}"]) -->|"email + passcode"| fn["handleEmailVerifyPasscode"]
   fn -->|"requireAnonRegistered + rate limit"| mw["requireAnonRegistered · rateLimit"] -->|"runOp"| op["emailVerifyPasscode"]
   op -->|"pre-check"| logs[("activities · bans")]
-  op -->|"lookup / create"| account[("users · sessions")]
+  op -->|"lookup / create"| account[("users · sessions · trusted_sources")]
   op -->|"upsert row"| attempts[("auth_attempts")]
   op -->|"verify code"| verifications[("email_verifications")]
   op -->|"count attempt"| retry["count row attempt · archive at max attempts"]
@@ -80,7 +84,7 @@ const passwordSignInChart = `flowchart LR
   form(["/sign-in"]) -->|"email + password"| fn["handlePasswordSignIn"]
   fn -->|"requireAnon + rate limit"| mw["requireAnon · rateLimit"] -->|"runOp"| op["passwordSignIn"]
   op -->|"pre-check"| logs[("activities · bans")]
-  op -->|"lookup"| users[("users")]
+  op -->|"lookup"| users[("users · trusted_sources")]
   op -.->|"passwordRehash handoff"| rehash["rehashPasswordInBackground · CAS update hash"] --> users
   op -->|"upsert row"| attempts[("auth_attempts")]
   op -->|"verify password"| hash{{"AuthHasher DO"}}
@@ -192,7 +196,7 @@ const removeAccountChart = `flowchart LR
   op -->|"sudo · live session · pre-check"| logs[("activities · bans")]
   op -->|"hash codes"| hash{{"AuthHasher DO"}}
   op -->|"archive"| archive[("users → users_archive")]
-  op -->|"cascade"| cascade[("sessions · email_verifications · email_change_recoveries · activities · bans + their archives · anons_archive")]
+  op -->|"cascade"| cascade[("sessions · email_verifications · email_change_recoveries · trusted_sources + archive · activities · bans + their archives · anons_archive")]
   op -->|"insert grants"| grants[("user_restore_grants")]
   op -->|"notify"| mail{{"EmailService"}}
   op -->|"fresh Anon token"| anon["generateAnonToken"]
@@ -205,7 +209,7 @@ const restoreUserChart = `flowchart LR
   fn -->|"requireAnon + rate limit"| mw["requireAnon · rateLimit"] -->|"runOp"| op["restoreUser"]
   op -->|"pre-check · allowance"| logs[("activities · bans · auth_attempts")]
   op -->|"verify · hash anchor code"| hash{{"AuthHasher DO"}}
-  op -->|"restore · re-point · convert bans · re-arm anchor · create session · retire anon · close"| tx[("users_archive → users · user_restore_grants · activities · bans · bans_archive · email_change_recoveries · email_change_recoveries_archive · sessions · anons · anons_archive")]
+  op -->|"restore · re-point · convert bans · re-arm anchor · create session · trust network · retire anon · close"| tx[("users_archive → users · trusted_sources · user_restore_grants · activities · bans · bans_archive · email_change_recoveries · email_change_recoveries_archive · sessions · anons · anons_archive")]
   op -->|"session + access returned"| cookie[/"handler always sets auth cookies"/]
   op -->|"re-armed anchor code"| mail{{"EmailService"}}
   op -->|"log"| logs
@@ -226,6 +230,8 @@ const authFlows: FeatureFlow[] = [
 			'email_verifications_archive',
 			'users',
 			'sessions',
+			'trusted_sources',
+			'trusted_sources_archive',
 			'activities',
 			'activities_archive',
 			'bans',
@@ -237,8 +243,9 @@ const authFlows: FeatureFlow[] = [
 		],
 		notes: [
 			'Checks rate limits and bans before issuing or verifying a code.',
+			'An unauthenticated request for an existing account whose network is a live trusted source skips only the credential ban; IP/Anon bans, resend limits, send weight, and attempt bounds still apply. Unknown emails and new sign-up accounts keep the strict block.',
 			'A registered anon whose row is missing is replaced with a fresh identity and the request retried once.',
-			'New emails create the account and session. Local email lands in Mailpit.',
+			'New emails create the account and session and record the request network as a trusted source. Local email lands in Mailpit.',
 			'Failed sends best-effort archive the verification row: concurrent-rotation/missing-row races are swallowed; other failures are logged and an immediate retry can still hit the resend floor. Wrong codes consume the per-code attempt budget; exhausting it refuses further guesses until expiry or resend, leaving an in-flight correct check able to burn the row.',
 			'A sign-up race against an existing email falls back to sign-in with the already-verified code.',
 		],
@@ -262,6 +269,8 @@ const authFlows: FeatureFlow[] = [
 			'auth_attempts',
 			'email_verifications',
 			'email_verifications_archive',
+			'trusted_sources',
+			'trusted_sources_archive',
 			'activities',
 			'activities_archive',
 			'bans',
@@ -273,10 +282,11 @@ const authFlows: FeatureFlow[] = [
 			{label: 'Verify code', source: verifyPasscodeChart('/sign-in')},
 		],
 		notes: [
-			'Both branches set auth cookies. Passcode sign-in uses the same request and verify ops as sign-up.',
+			'Both branches set auth cookies and record the request network as a trusted source on credential-backed success. Passcode sign-in uses the same request and verify ops as sign-up.',
 			'A registered anon whose row is missing is replaced with a fresh identity and the request retried once.',
 			'Unknown emails and wrong passwords share one generic error.',
 			'A passcode request for an unknown email sends a no-account notice instead of a code.',
+			'When a credential ban is active, an existing account on a live trusted source may still request a passcode (IP/Anon bans, resend limits, and send weight still apply); unknown emails keep the strict block.',
 			'When the stored password hash lags, passwordSignIn returns a passwordRehash handoff; handlePasswordSignIn schedules rehashPasswordInBackground (compare-and-swap on the verified hash) and continues to set cookies.',
 		],
 	},
@@ -340,13 +350,15 @@ const authFlows: FeatureFlow[] = [
 			'email_verifications',
 			'email_verifications_archive',
 			'auth_attempts',
+			'trusted_sources',
+			'trusted_sources_archive',
 			'activities',
 			'bans',
 		],
 		charts: [{source: passwordChangeChart}],
 		notes: [
 			'Requires a fresh sudo verification. Password change updates the hash, bumps the User’s auth generation, and retires every outstanding email passcode. With the Sign out of other sessions option on it archives other sessions and reissues this device by default; unchecking the option keeps them. Settings shows the option for every password set or change; the welcome setup drawer omits it and sends false, leaving other sessions live. Sends a confirmation email.',
-			'Password and email reverify charge the signed-in account attempt allowance before hashing; auth pre-checks ignore USER scope, so a USER ban never blocks reverify or account changes.',
+			'Password and email reverify charge the signed-in account attempt allowance before hashing and record the request network as a trusted source on success; auth pre-checks ignore USER scope, so a USER ban never blocks reverify or account changes.',
 			'Stale sudo fails before any update; new passwords are strength-checked in the handler.',
 		],
 	},
@@ -422,6 +434,8 @@ const authFlows: FeatureFlow[] = [
 			'email_verifications_archive',
 			'email_change_recoveries',
 			'email_change_recoveries_archive',
+			'trusted_sources',
+			'trusted_sources_archive',
 			'activities',
 			'activities_archive',
 			'bans',
@@ -431,7 +445,7 @@ const authFlows: FeatureFlow[] = [
 		],
 		charts: [{source: removeAccountChart}],
 		notes: [
-			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, and the recovery anchor, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then inserts the current restore grant plus the anchor grant when the anchor is live.',
+			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then inserts the current restore grant plus the anchor grant when the anchor is live.',
 			'Codes are hashed before the transaction. Notices are best-effort after commit; a send failure never fails the removal.',
 			'The op issues a fresh Anon token; the handler clears auth cookies and sets the anon cookie. A concurrent removal is a no-op success.',
 		],
@@ -455,6 +469,8 @@ const authFlows: FeatureFlow[] = [
 			'email_change_recoveries_archive',
 			'sessions',
 			'sessions_archive',
+			'trusted_sources',
+			'trusted_sources_archive',
 			'anons',
 			'anons_archive',
 		],
@@ -462,7 +478,7 @@ const authFlows: FeatureFlow[] = [
 		notes: [
 			'The page is signed out only and takes the grant id from the path and the code; the email is never shown or requested.',
 			'Wrong codes charge IP, credential, and the registered Anon when present; never the User. A malformed grant UUID resolves to the client invalid-grant outcome, while an unknown server grant returns the 422 invalid-grant message; a closed grant or expired window is returned as a normal outcome (`already_restored`, `grant_expired`) instead of a 422 failure.',
-			'Reactivation mints a session and retires the Anon inside the restore transaction; a session failure rolls the restore back, and the handler always sets auth cookies on success. USER bans are product-action restrictions and never withhold reactivation.',
+			'Reactivation mints a session, records the restoring network as the account’s first trusted source, and retires the Anon inside the restore transaction; a session failure rolls the restore back, and the handler always sets auth cookies on success. USER bans are product-action restrictions and never withhold reactivation.',
 			`Resend rotates the code and restarts its code clock (${RESTORE_CODE_EXPIRATION}, capped at the window deadline); the restore window stays ${RESTORE_WINDOW} from removal.`,
 			'A CURRENT grant re-arms a still-live anchor archived by removal inside the restore transaction and sends it a fresh code after commit; an ANCHOR grant returns the User to the old address and does not re-arm the anchor (it stays archived).',
 		],
@@ -527,7 +543,7 @@ function EmailChangeRecoverySection() {
 				</PanelRow>
 				<PanelRow label="limits">
 					Wrong codes reserve an attempt and are audited, but never retire the anchor. The auth
-					attempt allowance per network and anchor address — with no known-network escape — plus
+					attempt allowance per network and anchor address — with no trusted-source escape — plus
 					failure-weighted bans are the durable bound. The recovery page returns one generic failure
 					for every sensitive branch.
 				</PanelRow>
@@ -599,21 +615,85 @@ function RemovalRecoverySection() {
 				</PanelRow>
 				<PanelRow label="session">
 					Inside the same restore transaction, the reactivation creates the session and access token
-					with the sudo lease and retires the Anon; a session failure rolls the restore back. The
-					handler always sets the auth cookies on success, and the client clears its identity cache
-					before redirecting. Only the anchor recovery-code email is sent after commit. A{' '}
-					<InlineCode>USER</InlineCode> ban is a product-action restriction and never withholds the
-					session.
+					with the sudo lease, records the restoring network as the account’s first trusted source,
+					and retires the Anon; a session failure rolls the restore back. The handler always sets
+					the auth cookies on success, and the client clears its identity cache before redirecting.
+					Only the anchor recovery-code email is sent after commit. A <InlineCode>USER</InlineCode>{' '}
+					ban is a product-action restriction and never withholds the session.
 				</PanelRow>
 				<PanelRow label="limits">
 					Pre-check bans for the client IP, the Anon, and the grant email (excluding{' '}
 					<InlineCode>USER</InlineCode>), then charge the auth attempt allowance for the credential
-					and network targets with no known-network escape; an unknown grant charges the network
+					and network targets with no trusted-source escape; an unknown grant charges the network
 					allowance only. A wrong code charges IP, credential, and the registered Anon when present;
 					never the User. A successful resend logs at weight 0. The targets, allowances, and ban
 					rules live in <PanelLink panel="abuse">Rate limits & bans</PanelLink>.
 				</PanelRow>
 			</PanelList>
+		</PanelSection>
+	)
+}
+
+/** Sessions, token pair, and auth-generation policy, split out to keep AuthPanel readable. */
+function SessionsAndTokensSection() {
+	return (
+		<PanelSection id="auth-sessions" title="Sessions and tokens">
+			<PanelList>
+				<PanelRow label="access">
+					JWE, {accessTokenMinutes} minutes (
+					<InlineCode>ACCESS_TOKEN_EXPIRATION_MILLISECONDS</InlineCode> in{' '}
+					<InlineCode>src/db/ops/auth/tokens/consts.ts</InlineCode>). Carries{' '}
+					<InlineCode>userId</InlineCode>, its <InlineCode>sessionId</InlineCode>, and the optional
+					sudo expiry. It is verified by decryption with no Postgres round trip, then paired with
+					the refresh JWS.
+				</PanelRow>
+				<PanelRow label="refresh">
+					JWS, tied to the Session lifetime: the sliding <InlineCode>expiresAt</InlineCode> clamped
+					to the absolute cap (<InlineCode>SESSION_ABSOLUTE_EXPIRATION_DAYS</InlineCode> in{' '}
+					<InlineCode>src/db/models/sessions/consts.ts</InlineCode>). The cap is derived from the
+					session’s <InlineCode>createdAt</InlineCode>, not stored as a column. The session stores
+					the nonce hash, not the nonce; the encrypted grace slot is stored separately. Each
+					current-generation refresh rotates the nonce, the generation, and both cookies.
+				</PanelRow>
+				<PanelRow label="refresh grace">
+					A {REFRESH_GRACE_SECONDS}-second encrypted successor nonce (
+					<InlineCode>graceExpiresAt</InlineCode>, from{' '}
+					<InlineCode>REFRESH_GRACE_SECONDS</InlineCode> in{' '}
+					<InlineCode>src/db/ops/auth/sessions/consts.ts</InlineCode>). A token one generation
+					behind replays through it; anything older revokes the session and notifies the owner. A
+					future generation is rejected without revoking.
+				</PanelRow>
+				<PanelRow label="auth generation">
+					Each User carries a monotonic generation that password change, email change, email-change
+					recovery revert, and sign-out-all bump. Session creation locks the User row and re-checks
+					the generation the caller observed, so a verified sign-in cannot insert a session after
+					those ops commit. Reverify runs the same check before minting sudo. Password change and
+					email change also sign out other sessions and reissue the current device by default;
+					unchecking the option leaves sessions live.
+				</PanelRow>
+				<PanelRow label="cookies">
+					<InlineCode>access</InlineCode>, <InlineCode>refresh</InlineCode>, and{' '}
+					<InlineCode>anon</InlineCode> are httpOnly, SameSite=Lax, path <InlineCode>/</InlineCode>,
+					and secure in production. Production defaults to <InlineCode>__Host-Http-</InlineCode>{' '}
+					with no <InlineCode>Domain</InlineCode> (host-only; a production build rejects{' '}
+					<InlineCode>VITE_COOKIE_DOMAIN</InlineCode> until the access JWE binds the session); dev
+					uses plain names plus the branch suffix. Issuing auth cookies deletes the Anon cookie.
+				</PanelRow>
+				<PanelRow label="rollout">
+					Changing a token type’s derivation invalidates every token of that type minted before the
+					deploy. The README deployment checklist owns the rotation steps;{' '}
+					<PanelLink panel="abuse">Rate limits & bans</PanelLink> owns the failure weights.
+				</PanelRow>
+			</PanelList>
+			<Prose>
+				A definitive invalid refresh token clears both auth cookies and continues as an Anon. Op
+				control failures such as a ban refusal or auth attempt allowance denial surface as a direct
+				429 with the cookies unchanged. An infrastructure failure during initial verification or
+				fresh Anon signing is rejected with 503 before the handler; a failed best-effort Anon
+				renewal keeps the verified token. Middleware & identity owns that decision table. Per-token
+				failure weights live in <PanelLink panel="abuse">Rate limits & bans</PanelLink>; the table
+				owns the states and weights.
+			</Prose>
 		</PanelSection>
 	)
 }
@@ -650,6 +730,18 @@ export function AuthPanel() {
 							</>
 						)}
 						Revoking the session ends that sign-in.
+					</PanelRow>
+					<PanelRow label="Trusted source">
+						An account-level row in <InlineCode>trusted_sources</InlineCode> for a network proven by
+						a credential-backed success: password sign-in, passcode sign-in/sign-up, restore, or
+						password/passcode reverify. Automatic refresh, failures, and sign-out never record
+						trust; sign-out, session expiry, and credential changes keep it, while removal archives
+						it with the User. Each proof slides <InlineCode>expiresAt</InlineCode> by{' '}
+						{TRUSTED_SOURCE_WINDOW} (<InlineCode>TRUSTED_SOURCE_WINDOW</InlineCode>) and recording
+						archives expired and over-cap rows ({TRUSTED_SOURCE_MAX_PER_USER} active per User;{' '}
+						<InlineCode>src/db/models/trusted-sources/consts.ts</InlineCode>).{' '}
+						<InlineCode>selectUserWithTrustedSourceByEmail</InlineCode> answers the trusted-source
+						lookup; session <InlineCode>ipAddresses</InlineCode> remain display/audit history only.
 					</PanelRow>
 					<PanelRow label="Anon">
 						A signed {ANON_COOKIE_WEEKS}-week JWS cookie (<InlineCode>ANON_COOKIE_WEEKS</InlineCode>{' '}
@@ -734,66 +826,7 @@ export function AuthPanel() {
 				<FeatureFlows flows={authFlows} idPrefix="auth" />
 			</PanelSection>
 
-			<PanelSection id="auth-sessions" title="Sessions and tokens">
-				<PanelList>
-					<PanelRow label="access">
-						JWE, {accessTokenMinutes} minutes (
-						<InlineCode>ACCESS_TOKEN_EXPIRATION_MILLISECONDS</InlineCode> in{' '}
-						<InlineCode>src/db/ops/auth/tokens/consts.ts</InlineCode>). Carries{' '}
-						<InlineCode>userId</InlineCode>, its <InlineCode>sessionId</InlineCode>, and the
-						optional sudo expiry. It is verified by decryption with no Postgres round trip, then
-						paired with the refresh JWS.
-					</PanelRow>
-					<PanelRow label="refresh">
-						JWS, tied to the Session lifetime: the sliding <InlineCode>expiresAt</InlineCode>{' '}
-						clamped to the absolute cap (<InlineCode>SESSION_ABSOLUTE_EXPIRATION_DAYS</InlineCode>{' '}
-						in <InlineCode>src/db/models/sessions/consts.ts</InlineCode>). The cap is derived from
-						the session’s <InlineCode>createdAt</InlineCode>, not stored as a column. The session
-						stores the nonce hash, not the nonce; the encrypted grace slot is stored separately.
-						Each current-generation refresh rotates the nonce, the generation, and both cookies.
-					</PanelRow>
-					<PanelRow label="refresh grace">
-						A {REFRESH_GRACE_SECONDS}-second encrypted successor nonce (
-						<InlineCode>graceExpiresAt</InlineCode>, from{' '}
-						<InlineCode>REFRESH_GRACE_SECONDS</InlineCode> in{' '}
-						<InlineCode>src/db/ops/auth/sessions/consts.ts</InlineCode>). A token one generation
-						behind replays through it; anything older revokes the session and notifies the owner. A
-						future generation is rejected without revoking.
-					</PanelRow>
-					<PanelRow label="auth generation">
-						Each User carries a monotonic generation that password change, email change,
-						email-change recovery revert, and sign-out-all bump. Session creation locks the User row
-						and re-checks the generation the caller observed, so a verified sign-in cannot insert a
-						session after those ops commit. Reverify runs the same check before minting sudo.
-						Password change and email change also sign out other sessions and reissue the current
-						device by default; unchecking the option leaves sessions live.
-					</PanelRow>
-					<PanelRow label="cookies">
-						<InlineCode>access</InlineCode>, <InlineCode>refresh</InlineCode>, and{' '}
-						<InlineCode>anon</InlineCode> are httpOnly, SameSite=Lax, path{' '}
-						<InlineCode>/</InlineCode>, and secure in production. Production defaults to{' '}
-						<InlineCode>__Host-Http-</InlineCode> with no <InlineCode>Domain</InlineCode>{' '}
-						(host-only; a production build rejects <InlineCode>VITE_COOKIE_DOMAIN</InlineCode> until
-						the access JWE binds the session); dev uses plain names plus the branch suffix. Issuing
-						auth cookies deletes the Anon cookie.
-					</PanelRow>
-					<PanelRow label="rollout">
-						Changing a token type’s derivation invalidates every token of that type minted before
-						the deploy. The README deployment checklist owns the rotation steps;{' '}
-						<PanelLink panel="abuse">Rate limits & bans</PanelLink> owns the failure weights.
-					</PanelRow>
-				</PanelList>
-				<Prose>
-					A definitive invalid refresh token clears both auth cookies and continues as an Anon. Op
-					control failures such as a ban refusal or auth attempt allowance denial surface as a
-					direct 429 with the cookies unchanged. An infrastructure failure during initial
-					verification or fresh Anon signing is rejected with 503 before the handler; a failed
-					best-effort Anon renewal keeps the verified token. Middleware & identity owns that
-					decision table. Per-token failure weights live in{' '}
-					<PanelLink panel="abuse">Rate limits & bans</PanelLink>; the table owns the states and
-					weights.
-				</Prose>
-			</PanelSection>
+			<SessionsAndTokensSection />
 
 			<PanelSection id="auth-sudo" title="Sudo">
 				<Prose>
@@ -860,12 +893,12 @@ export function AuthPanel() {
 					</PanelRow>
 					<PanelRow label="remove account">
 						Requires sudo. Archives the User; the users cascade archives sessions, user-keyed email
-						verifications, and the recovery anchor, re-points activities and bans including archive
-						twins, and re-points archived anon rows to the user archive. The same transaction
-						retires remaining passcodes for the removed current address (including anon-keyed rows,
-						not the recovery anchor address) and inserts the current restore grant plus a live
-						anchor grant. The op issues a fresh Anon token; the handler clears auth cookies and sets
-						the anon cookie.
+						verifications, and the recovery anchor, archives the account’s trusted sources,
+						re-points activities and bans including archive twins, and re-points archived anon rows
+						to the user archive. The same transaction retires remaining passcodes for the removed
+						current address (including anon-keyed rows, not the recovery anchor address) and inserts
+						the current restore grant plus a live anchor grant. The op issues a fresh Anon token;
+						the handler clears auth cookies and sets the anon cookie.
 					</PanelRow>
 					<PanelRow label="repeat removal">
 						A concurrent removal is treated as success; the desired end state is already true.

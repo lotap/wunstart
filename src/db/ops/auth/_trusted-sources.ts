@@ -1,0 +1,34 @@
+import {Effect} from 'effect'
+
+import {ipNetwork} from '#/db/helpers/ip-network.ts'
+import {isClientIpAddress} from '#/db/helpers/ip-sentinels.ts'
+import type {Tx} from '#/db/helpers/types.ts'
+import * as trustedSourcesCascades from '#/db/models/trusted-sources/cascades.ts'
+import * as trustedSourcesQueries from '#/db/models/trusted-sources/queries.ts'
+
+/**
+ * Records a credential-backed success's network as a trusted source for the
+ * account, inside the auth transaction that proved the credential. Password
+ * sign-in, passcode sign-in/sign-up, restore, and password/passcode reverify
+ * call this; automatic refresh, failed attempts, and sign-out never do.
+ *
+ * The network key comes from `ipNetwork`; a non-client sentinel is ignored and
+ * never becomes a trusted source. Expired and over-cap rows archive in the same
+ * transaction.
+ */
+export const recordTrustedSource = Effect.fn('recordTrustedSource')(function* ({
+	userId,
+	ipAddress,
+	tx,
+}: {
+	userId: string
+	ipAddress: string
+	tx: Tx
+}) {
+	if (!isClientIpAddress(ipAddress)) return
+
+	yield* trustedSourcesQueries.upsertNetwork({userId, network: ipNetwork(ipAddress)}, tx)
+	yield* trustedSourcesCascades
+		.archiveManyExpiredAndExcessByUser({userId}, {tx})
+		.pipe(Effect.catchTag('ArchiveNotFoundError', () => Effect.void))
+})

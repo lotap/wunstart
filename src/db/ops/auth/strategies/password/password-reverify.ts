@@ -4,11 +4,13 @@ import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
+import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {enforceAccountAuthAttemptAllowance} from '#/db/ops/auth/_attempt-allowance.ts'
 import {assertAuthGeneration} from '#/db/ops/auth/_auth-generation.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
+import {recordTrustedSource} from '#/db/ops/auth/_trusted-sources.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {
@@ -127,11 +129,14 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 		 * covers the mint itself, so a password change, email change, or
 		 * sign-out-all cannot commit between the check and the sudo lease.
 		 */
-		return yield* db
-			.transaction((tx) =>
+		return yield* retryTransientOrArchiveRace(
+			db.transaction((tx) =>
 				Effect.gen(function* () {
 					yield* assertAuthGeneration({userId, expectedAuthGeneration: authGeneration, tx})
 					yield* assertLiveSessionForUpdate({sessionId: session.id, userId, tx})
+
+					/** The verified password proves this network for the account. */
+					yield* recordTrustedSource({userId, ipAddress, tx})
 
 					const sudoExpiresAt = DateTime.add(yield* DateTime.now, {
 						milliseconds: SUDO_EXPIRATION_WINDOW,
@@ -146,17 +151,17 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 
 					return {...tokenData, sudoExpiresAt}
 				}),
-			)
-			.pipe(
-				Effect.catchTag('AuthGenerationChangedError', () =>
-					opsFailure({
-						failureCause: 'AUTH_GENERATION_CHANGED',
-						userId,
-						rateAllowance: Infinity,
-						message: PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE,
-					}),
-				),
-			)
+			),
+		).pipe(
+			Effect.catchTag('AuthGenerationChangedError', () =>
+				opsFailure({
+					failureCause: 'AUTH_GENERATION_CHANGED',
+					userId,
+					rateAllowance: Infinity,
+					message: PASSWORD_REVERIFY_GENERIC_FAILURE_MESSAGE,
+				}),
+			),
+		)
 	}).pipe(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
 		Effect.provide(HashingStub.layer(userHasherKey(userId))),

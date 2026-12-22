@@ -4,6 +4,7 @@ import {DateTime, Effect, Schema} from 'effect'
 import type {Tx} from '#/db/helpers/types.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {extractPgError} from '#/db/ops/_extract-pg-error.ts'
+import {recordTrustedSource} from '#/db/ops/auth/_trusted-sources.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {EMAIL_ALREADY_REGISTERED_MESSAGE} from '#/db/ops/auth/messages.ts'
@@ -121,6 +122,9 @@ export const createUser = Effect.fn('createUser')(function* ({
 		],
 		{concurrency: 'unbounded'},
 	)
+
+	/** The verified passcode proves this network for the new account. */
+	yield* recordTrustedSource({userId, ipAddress, tx})
 
 	const access = yield* generateAccessToken({
 		userId,

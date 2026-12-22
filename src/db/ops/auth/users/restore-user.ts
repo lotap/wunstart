@@ -13,6 +13,7 @@ import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
+import {recordTrustedSource} from '#/db/ops/auth/_trusted-sources.ts'
 import {retireAnon} from '#/db/ops/auth/anons/_retire-anon.ts'
 import {SUDO_EXPIRATION_WINDOW} from '#/db/ops/auth/consts.ts'
 import {createSession} from '#/db/ops/auth/sessions/_create-session.ts'
@@ -292,6 +293,9 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 					},
 					tx,
 				)
+
+				/** The verified restore code proves this network for the restored account. */
+				yield* recordTrustedSource({userId: restoredUser.id, ipAddress, tx})
 
 				const access = yield* generateAccessToken({
 					userId: restoredUser.id,
