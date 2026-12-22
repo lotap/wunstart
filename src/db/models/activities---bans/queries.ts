@@ -1,4 +1,4 @@
-import {and, eq, getColumns, gte, isNotNull, sql} from 'drizzle-orm'
+import {and, eq, getColumns, gt, gte, isNotNull, sql} from 'drizzle-orm'
 import type {PgColumn} from 'drizzle-orm/pg-core'
 
 import {createQueryFn, createPreparedQuery} from '#/db/helpers/query-fns.ts'
@@ -156,7 +156,7 @@ const bansArm = (qx: QueryExecutor, targetColumn: PgColumn, placeholderName: str
 		.where(
 			and(
 				/** Read-only pre-check: one statement snapshot; mutations use captured evaluation time. */
-				gte(banExpiresAt, sql`statement_timestamp()`),
+				gt(banExpiresAt, sql`statement_timestamp()`),
 				isNotNull(targetColumn),
 				eq(targetColumn, sql.placeholder(placeholderName)),
 			),

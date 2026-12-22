@@ -119,27 +119,27 @@ export const insertOrMergeMany = createQueryFn({
 				set: {
 					/** Active rows merge; arrays are unordered sets with the empty union coalesced. */
 					activityIds: sql`CASE
-						WHEN ${expiresAt} < ${evaluatedAt} THEN excluded.activity_ids
+						WHEN ${expiresAt} <= ${evaluatedAt} THEN excluded.activity_ids
 						ELSE COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activityIds} || excluded.activity_ids) AS x
 						), '{}')
 					END`,
 					activitiesArchiveIds: sql`CASE
-						WHEN ${expiresAt} < ${evaluatedAt} THEN excluded.activities_archive_ids
+						WHEN ${expiresAt} <= ${evaluatedAt} THEN excluded.activities_archive_ids
 						ELSE COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activitiesArchiveIds} || excluded.activities_archive_ids) AS x
 						), '{}')
 					END`,
 					expiresAt: sql`CASE
-						WHEN ${expiresAt} < ${evaluatedAt}
+						WHEN ${expiresAt} <= ${evaluatedAt}
 							THEN ${evaluatedAt} + make_interval(secs => ${penaltySecondsSql(sql`excluded.total_weight`)})
 						ELSE ${penaltyExpiresAtSql(expiresAt, totalWeight, weightDeltaSql, evaluatedAt)}
 					END`,
 					/** Active rows extend by the incoming activity weight; expired rows reset to the new ban's total. */
 					totalWeight: sql`CASE
-						WHEN ${expiresAt} < ${evaluatedAt} THEN excluded.total_weight
+						WHEN ${expiresAt} <= ${evaluatedAt} THEN excluded.total_weight
 						ELSE ${totalWeight} + ${weightDeltaSql}::bigint
 					END`,
 				},
@@ -209,7 +209,7 @@ export const extendMany = createPreparedQuery({
 				),
 			})
 			.where(
-				sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[]) AND ${activeTable.expiresAt} >= ${evaluatedAt}`,
+				sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[]) AND ${activeTable.expiresAt} > ${evaluatedAt}`,
 			)
 			.returning({id})
 			.prepare(`${labelPrefix}_extend_many`)
