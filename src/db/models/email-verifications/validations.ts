@@ -2,7 +2,13 @@ import {createInsertSchema, createSelectSchema} from 'drizzle-orm/effect-schema'
 import {Schema, Struct} from 'effect'
 
 import type {RefinementsFor} from '#/db/helpers/types.ts'
-import {Argon2Hash, NullishToNull, UUID} from '#/db/helpers/validators.ts'
+import {
+	Argon2Hash,
+	NullishToNull,
+	PGVerboseInterval,
+	PositiveInt,
+	UUID,
+} from '#/db/helpers/validators.ts'
 import {Email} from '#/isomorphic/validators.ts'
 
 import {activeTable, archiveTable} from './schemas.ts'
@@ -119,6 +125,13 @@ export const WithPasscodeAndEntityId = Schema.Union([
 		}),
 	),
 ])
+
+/// RETENTION ///
+
+export const ByCutoff = Schema.Struct({
+	cutoff: PGVerboseInterval,
+	limit: PositiveInt,
+})
 
 /// ARCHIVE ///
 

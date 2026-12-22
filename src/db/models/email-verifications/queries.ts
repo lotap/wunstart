@@ -1,4 +1,4 @@
-import {and, eq, getColumns, isNotNull, or, sql} from 'drizzle-orm'
+import {and, asc, eq, getColumns, isNotNull, or, sql} from 'drizzle-orm'
 
 import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
@@ -114,6 +114,23 @@ export const selectWithPasscode = createPreparedQuery({
 			.where(and(eq(id, sql.placeholder('id')), eq(passcodeHash, sql.placeholder('passcodeHash'))))
 			.limit(1)
 			.prepare(`${labelPrefix}_select_with_passcode`),
+})
+
+/**
+ * Expired verification rows past the retention cutoff, oldest first and capped
+ * at `limit`. The daily archive sweep moves each batch to the archive twin and
+ * removes the active rows.
+ */
+export const selectExpiredByCutoff = createPreparedQuery({
+	vSchema: V.ByCutoff,
+	stmtFn: (qx) =>
+		qx
+			.select(nonsensitiveCols)
+			.from(activeTable)
+			.where(sql`${expiresAt} < now() - ${sql.placeholder('cutoff')}::interval`)
+			.orderBy(asc(expiresAt))
+			.limit(sql.placeholder('limit'))
+			.prepare(`${labelPrefix}_select_expired_by_cutoff`),
 })
 
 /// UPDATE ///

@@ -1,6 +1,6 @@
 import {and, eq} from 'drizzle-orm'
 
-import {createArchiveFn} from '#/db/helpers/archive-fns.ts'
+import {createArchiveFn, createArchiveManyFn} from '#/db/helpers/archive-fns.ts'
 
 import * as queries from './queries.ts'
 import {activeTable, archiveTable} from './schemas.ts'
@@ -36,6 +36,17 @@ export const archiveByUser = createArchiveFn({
 export const archiveByEmail = createArchiveFn({
 	selectFn: queries.selectByEmail,
 	selectBy: 'email',
+	activeTable,
+	archiveTable,
+})
+
+/**
+ * Archives one retention batch of expired active verification rows. The
+ * archive twin drops the credential hash and expiry; the daily sweep removes
+ * the active rows so expired intents do not accumulate.
+ */
+export const archiveManyExpiredByCutoff = createArchiveManyFn({
+	selectFn: queries.selectExpiredByCutoff,
 	activeTable,
 	archiveTable,
 })

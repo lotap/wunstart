@@ -1,8 +1,6 @@
 import {Effect} from 'effect'
 
-import * as emailVerificationsCascades from '#/db/models/email-verifications/cascades.ts'
 import * as emailVerificationsQueries from '#/db/models/email-verifications/queries.ts'
-import {isTransientPgError} from '#/db/ops/_extract-pg-error.ts'
 import {retryRollbackSafeDb, retryTransientDb} from '#/db/ops/_retry.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
@@ -17,21 +15,6 @@ import {
 } from './_messages.ts'
 import {PASSCODE_MAX_ATTEMPTS_PER_CODE} from './consts.ts'
 
-const retireWithPasscode = (input: {id: string; passcodeHash: string}) =>
-	emailVerificationsCascades.archiveWithPasscode(input).pipe(
-		retryTransientDb,
-		Effect.catchTags({
-			ArchiveNotFoundError: () => Effect.void,
-			ArchiveCountMismatchError: () => Effect.void,
-		}),
-		/**
-		 * Only transient SqlErrors that survived retries are swallowed (the row is
-		 * logically dead regardless). Non-retryable ones such as constraint
-		 * violations and schema drift propagate so they surface as internal errors
-		 */
-		Effect.catchIf(isTransientPgError, () => Effect.void),
-	)
-
 /**
  * Verifies a passcode against the unexpired verification row.
  *
@@ -39,7 +22,11 @@ const retireWithPasscode = (input: {id: string; passcodeHash: string}) =>
  * hashing: a burst of concurrent guesses must not share one read of the row attempt counter and
  * reach the hash together. The row counter therefore survives every failure path, including a
  * crash between the reservation and the hash, which consumes the attempt. On success the row
- * data is returned for the caller to burn
+ * data is returned for the caller to burn.
+ *
+ * An exhausted row stays in place until expiry or a resend replaces it: retiring it on a
+ * guess races a correct verification that already reserved a slot and is still hashing,
+ * which would make that correct submission fail when it tries to burn the missing row.
  */
 export const verify = Effect.fn('emailVerify')(function* (
 	input: {email: string; passcode: string; ipAddress: string} & (
@@ -77,16 +64,13 @@ export const verify = Effect.fn('emailVerify')(function* (
 	/** Check if already at max attempts */
 	if (attempts >= PASSCODE_MAX_ATTEMPTS_PER_CODE) {
 		/**
-		 * Retire the exhausted row so a resend can mint a new code, guarded by its
-		 * passcode hash so a concurrent rotation cannot be clobbered. The new code
-		 * gets a fresh per-code counter, not a fresh cross-code budget: this failure
-		 * carries ban weight and, for an unauthenticated presentation, the attempt
-		 * already counted against the auth attempt allowance before the hash. Runs
-		 * in its own transaction; no caller transaction is open here, and absence is
-		 * not an error.
+		 * Refuse before hashing; the exhausted row stays active until expiry or a
+		 * resend replaces it, so a correct verification already in flight can still
+		 * burn it. The new code gets a fresh per-code counter, not a fresh
+		 * cross-code budget: this failure carries ban weight and, for an
+		 * unauthenticated presentation, the attempt already counted against the auth
+		 * attempt allowance before the hash.
 		 */
-		yield* retireWithPasscode({id, passcodeHash})
-
 		return yield* opsFailure({
 			...entityIds,
 			failedCredential: email,
@@ -140,17 +124,11 @@ export const verify = Effect.fn('emailVerify')(function* (
 		if (!isValid) {
 			/**
 			 * The cap applies only to a mismatch: a correct submission succeeds even
-			 * when its reservation consumed the last allowed attempt
+			 * when its reservation consumed the last allowed attempt. A mismatch leaves
+			 * the exhausted row active for expiry/resend rather than retiring it,
+			 * because a concurrent correct verification may still be holding it.
 			 */
 			if (incrementedRow.attempts >= PASSCODE_MAX_ATTEMPTS_PER_CODE) {
-				/**
-				 * Last allowed attempt used. Retire the dead row, guarded by its passcode hash
-				 * so a concurrent rotation cannot be clobbered; a concurrent correct submission
-				 * may have burned it first, so absence is not an error. The retirement and
-				 * per-code budget rationale are in the pre-check above.
-				 */
-				yield* retireWithPasscode({id, passcodeHash})
-
 				return yield* opsFailure({
 					...entityIds,
 					failedCredential: email,

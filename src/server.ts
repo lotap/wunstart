@@ -2,6 +2,7 @@ import handler from '@tanstack/react-start/server-entry'
 import {Cause, Effect, Exit} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
+import {archiveExpiredEmailVerifications} from '#/db/ops/system/archive-expired-email-verifications.ts'
 import {archiveOldActivities} from '#/db/ops/system/archive-old-activities.ts'
 import {purgeAuthAttempts} from '#/db/ops/system/purge-auth-attempts.ts'
 import {purgeRestoreGrants} from '#/db/ops/system/purge-restore-grants.ts'
@@ -16,7 +17,7 @@ const captureFailure = <A, E, R>(job: Effect.Effect<A, E, R>) =>
 		Effect.map((exit) => (Exit.isFailure(exit) ? Cause.pretty(exit.cause) : null)),
 	)
 
-/** Daily jobs: archive activities, purge auth attempts, purge restore grants, scrub expired recovery anchors. */
+/** Daily jobs: archive activities, purge auth attempts, purge restore grants, scrub expired recovery anchors, archive expired email verifications. */
 const scheduled = async () => {
 	const outcomes = await Effect.runPromise(
 		// oxlint-disable-next-line effecttsgo/strict-effect-provide
@@ -26,6 +27,7 @@ const scheduled = async () => {
 				captureFailure(purgeAuthAttempts({})),
 				captureFailure(purgeRestoreGrants({})),
 				captureFailure(scrubExpiredRecoveryAnchors({})),
+				captureFailure(archiveExpiredEmailVerifications({})),
 			],
 			{concurrency: 'unbounded'},
 		).pipe(Effect.provide(dbLayer)),
