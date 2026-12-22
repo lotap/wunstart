@@ -1,3 +1,4 @@
+import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
 import {Cause, Effect, Option, Schema, Struct} from 'effect'
 
 import {NonNegativeInt} from '#/db/helpers/validators.ts'
@@ -6,6 +7,8 @@ import {
 	ACTIVITIES_BASELINE_WEIGHT,
 } from '#/db/models/activities/consts.ts'
 import {InsertFailureVariant} from '#/db/models/activities/validations.ts'
+
+import {extractPgErrorMessage} from './_extract-pg-error.ts'
 
 /**
  * The activity payload ops errors carry: the insert data for the failure's
@@ -136,14 +139,22 @@ export type ExtractedErrorProps = {
 /**
  * Formats errors into safe metadata: error name and message, primitive
  * failure values, and a defect count. Raw causes, defect values, SQL
- * parameters, and token payloads are stripped
+ * parameters, and token payloads are stripped. Drizzle's
+ * `EffectDrizzleQueryError.message` getter embeds SQL parameters, so it is
+ * replaced by the driver summary ({@link extractPgErrorMessage}) when
+ * available.
  */
 export function extractErrorProps(cause: unknown): ExtractedErrorProps {
 	if (isCause(cause)) {
 		const failure = Cause.findErrorOption(cause)
 		const failureValue = Option.getOrUndefined(failure)
 		const failureName = failureValue instanceof Error ? failureValue.name : undefined
-		const failureMessage = failureValue instanceof Error ? failureValue.message : undefined
+
+		const failureMessage = Schema.is(EffectDrizzleQueryError)(failureValue)
+			? extractPgErrorMessage(failureValue)
+			: failureValue instanceof Error
+				? failureValue.message
+				: undefined
 
 		const failureFallback =
 			failureValue !== undefined &&
@@ -164,6 +175,12 @@ export function extractErrorProps(cause: unknown): ExtractedErrorProps {
 		if (defectCount > 0) props.defectCount = String(defectCount)
 
 		return props
+	}
+
+	if (Schema.is(EffectDrizzleQueryError)(cause)) {
+		const message = extractPgErrorMessage(cause)
+
+		return message === undefined ? {name: cause.name} : {name: cause.name, message}
 	}
 
 	if (cause instanceof Error) {
