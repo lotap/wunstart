@@ -27,6 +27,12 @@ const resendFloor = sql`(${PASSCODE_EXPIRATION}::interval - interval '1 minute')
 
 /// INSERT ///
 
+/**
+ * Inserts a verification row with its expiry from `clock_timestamp()` (execution
+ * time), matching the expiry checks and writes below: a lock wait cannot revive
+ * an expired row or shorten a new code's lifespan. Retention cutoffs stay on
+ * transaction-start `now()`.
+ */
 export const insert = createPreparedQuery({
 	vSchema: V.Insert,
 	stmtFn: (qx) =>
@@ -37,6 +43,7 @@ export const insert = createPreparedQuery({
 				userId: sql.placeholder('userId'),
 				email: sql.placeholder('email'),
 				passcodeHash: sql.placeholder('passcodeHash'),
+				expiresAt: sql`clock_timestamp() + ${PASSCODE_EXPIRATION}::interval`,
 			})
 			.returning({id, expiresAt, resendAvailableAt: sql<Date>`${expiresAt} - ${resendFloor}`})
 			.prepare(`${labelPrefix}_insert`),
@@ -98,7 +105,7 @@ export const selectFromUnexpiredByEmailAndEntityId = createPreparedQuery({
 						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),
 					),
 					sql`lower(${email}) = lower(${sql.placeholder('email')})`,
-					sql`${expiresAt} > now()`,
+					sql`${expiresAt} > clock_timestamp()`,
 				),
 			)
 			.limit(1)
@@ -149,7 +156,7 @@ export const incrementAttempts = createPreparedQuery({
 						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),
 					),
 					eq(passcodeHash, sql.placeholder('passcodeHash')),
-					sql`${expiresAt} > now()`,
+					sql`${expiresAt} > clock_timestamp()`,
 					sql`${attempts} < ${sql.placeholder('maxAttempts')}`,
 				),
 			)
@@ -171,7 +178,7 @@ export const rotateExpiringCodeByEmail = createPreparedQuery({
 			.update(activeTable)
 			.set({
 				attempts: 0,
-				expiresAt: sql`now() + ${PASSCODE_EXPIRATION}::interval`,
+				expiresAt: sql`clock_timestamp() + ${PASSCODE_EXPIRATION}::interval`,
 				passcodeHash: sql.placeholder('passcodeHash'),
 			})
 			.where(
@@ -184,7 +191,7 @@ export const rotateExpiringCodeByEmail = createPreparedQuery({
 					// Rotation window: the row must be at least a minute old. A row minted
 					// less than a minute ago still expires past this threshold, so it fails
 					// the comparison and the re-request is refused instead of rotating.
-					sql`${expiresAt} < now() + ${resendFloor}`,
+					sql`${expiresAt} < clock_timestamp() + ${resendFloor}`,
 				),
 			)
 			.returning({id, expiresAt, resendAvailableAt: sql<Date>`${expiresAt} - ${resendFloor}`})
@@ -206,7 +213,7 @@ export const deleteFromUnexpiredWithPasscodeAndEntityId = createPreparedQuery({
 						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),
 					),
 					eq(passcodeHash, sql.placeholder('passcodeHash')),
-					sql`${expiresAt} > now()`,
+					sql`${expiresAt} > clock_timestamp()`,
 				),
 			)
 			.returning()

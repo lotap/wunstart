@@ -2,7 +2,7 @@ import {and, desc, eq, getColumns, isNull, sql} from 'drizzle-orm'
 
 import {appendUniqueBoundedSql, createPreparedQuery} from '#/db/helpers/query-fns.ts'
 
-import {SESSION_ABSOLUTE_EXPIRATION_DAYS} from './consts.ts'
+import {SESSION_ABSOLUTE_EXPIRATION_DAYS, SESSION_EXPIRATION_DAYS} from './consts.ts'
 import {activeTable, tableName} from './schemas.ts'
 import * as V from './validations.ts'
 
@@ -25,10 +25,14 @@ const {
 	revokedAt,
 } = getColumns(activeTable)
 
+/**
+ * Liveness checks compare against `clock_timestamp()` (execution time), not
+ * `now()` (transaction start), so a lock wait cannot revive an expired session.
+ */
 const withinAbsoluteLifetime =
 	SESSION_ABSOLUTE_EXPIRATION_DAYS === null
 		? sql`true`
-		: sql`${createdAt} + make_interval(days => ${SESSION_ABSOLUTE_EXPIRATION_DAYS}) > now()`
+		: sql`${createdAt} + make_interval(days => ${SESSION_ABSOLUTE_EXPIRATION_DAYS}) > clock_timestamp()`
 
 /** The rotation expiry, clamped to the absolute cap when configured. */
 const clampedExpiresAt =
@@ -38,6 +42,11 @@ const clampedExpiresAt =
 
 /// INSERT ///
 
+/**
+ * Inserts a session. `createdAt` anchors the absolute cap and `expiresAt` the
+ * sliding expiry; both use execution time, so waiting on a User lock before the
+ * insert does not consume the session's lifetime.
+ */
 export const insert = createPreparedQuery({
 	vSchema: V.Insert,
 	stmtFn: (qx) =>
@@ -45,6 +54,8 @@ export const insert = createPreparedQuery({
 			.insert(activeTable)
 			.values({
 				userId: sql.placeholder('userId'),
+				createdAt: sql`clock_timestamp()`,
+				expiresAt: sql`clock_timestamp() + make_interval(days => ${SESSION_EXPIRATION_DAYS}::int)`,
 				ipAddresses: sql`ARRAY[${sql.placeholder('ipAddress')}::inet]`,
 				userAgents: sql`ARRAY[${sql.placeholder('userAgent')}::text]`,
 				countries: sql`ARRAY[${sql.placeholder('country')}::text]`,
@@ -88,7 +99,7 @@ export const selectFromUnexpiredUnrevoked = createPreparedQuery({
 			.where(
 				and(
 					eq(id, sql.placeholder('id')),
-					sql`${expiresAt} > now()`,
+					sql`${expiresAt} > clock_timestamp()`,
 					isNull(revokedAt),
 					withinAbsoluteLifetime,
 				),
@@ -107,7 +118,7 @@ export const selectFromUnexpiredUnrevokedForUpdate = createPreparedQuery({
 			.where(
 				and(
 					eq(id, sql.placeholder('id')),
-					sql`${expiresAt} > now()`,
+					sql`${expiresAt} > clock_timestamp()`,
 					isNull(revokedAt),
 					withinAbsoluteLifetime,
 				),
@@ -134,7 +145,7 @@ export const selectFromUnexpiredUnrevokedByUser = createPreparedQuery({
 			.where(
 				and(
 					eq(userId, sql.placeholder('userId')),
-					sql`${expiresAt} > now()`,
+					sql`${expiresAt} > clock_timestamp()`,
 					isNull(revokedAt),
 					withinAbsoluteLifetime,
 				),
@@ -178,7 +189,7 @@ export const rotate = createPreparedQuery({
 					eq(nonceHash, sql.placeholder('currentNonceHash')),
 					eq(refreshGeneration, sql.placeholder('refreshGeneration')),
 					isNull(revokedAt),
-					sql`${expiresAt} > now()`,
+					sql`${expiresAt} > clock_timestamp()`,
 					withinAbsoluteLifetime,
 				),
 			)
@@ -193,7 +204,7 @@ export const revoke = createPreparedQuery({
 		qx
 			.update(activeTable)
 			.set({
-				revokedAt: sql`now()`,
+				revokedAt: sql`clock_timestamp()`,
 				graceExpiresAt: null,
 				graceToken: null,
 			})

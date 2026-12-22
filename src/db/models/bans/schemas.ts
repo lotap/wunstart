@@ -55,7 +55,7 @@ export const activeTable = createActiveTable(
 		index().using('gin', table.activityIds),
 		/**
 		 * One partial index per target column, mirroring the ban pre-check's
-		 * active-ban arms (`WHERE col = $x AND expires_at >= now()`). Partial on
+		 * active-ban arms (`WHERE col = $x AND expires_at >= clock_timestamp()`). Partial on
 		 * the non-null guard so NULL-heavy rows skip maintenance entirely, and
 		 * single-column on purpose: the composite unique key includes scope, so
 		 * it guarantees one row per (scope, target), not per target alone. A

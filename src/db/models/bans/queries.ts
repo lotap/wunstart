@@ -21,7 +21,9 @@ const {id} = getColumns(activeTable)
  * SQL for a ban row's expiry after adding an incoming activity's weight: zero
  * weight keeps the current expiry; positive weight takes the later of the
  * current expiry and the exponential penalty from the post-delta total.
- * Mirrors calculatePenaltySeconds; keep the formula and casts in sync.
+ * Mirrors calculatePenaltySeconds; keep the formula and casts in sync. The
+ * penalty starts from `clock_timestamp()` (execution time), so a lock wait
+ * before the write does not shorten the extension.
  */
 const penaltyExpiresAtSql = (
 	expiresAt: SQLWrapper,
@@ -30,7 +32,7 @@ const penaltyExpiresAtSql = (
 ): SQL<Date> => sql<Date>`CASE
 	WHEN ${weightDelta}::bigint > 0 THEN GREATEST(
 		${expiresAt},
-		now() + make_interval(secs => LEAST(
+		clock_timestamp() + make_interval(secs => LEAST(
 			ceil(power(
 				2::double precision,
 				LEAST(
@@ -46,6 +48,7 @@ END`
 
 /// INSERT ///
 
+/** Inserts a ban whose penalty starts from execution time, not transaction start. */
 export const insert = createPreparedQuery({
 	vSchema: V.Insert,
 	stmtFn: (qx) =>
@@ -61,7 +64,7 @@ export const insert = createPreparedQuery({
 				anonsArchiveId: sql.placeholder('anonsArchiveId'),
 				activityIds: sql.placeholder('activityIds'),
 				activitiesArchiveIds: sql.placeholder('activitiesArchiveIds'),
-				expiresAt: sql`now() + make_interval(secs => ${sql.placeholder('penaltySeconds')}::double precision)`,
+				expiresAt: sql`clock_timestamp() + make_interval(secs => ${sql.placeholder('penaltySeconds')}::double precision)`,
 			})
 			.returning({id})
 			.prepare(`${labelPrefix}_insert`),
@@ -76,7 +79,9 @@ export const insert = createPreparedQuery({
  * `extendMany` would do had it seen the row. An expired existing row is
  * reset: the incoming total weight, evidence arrays, and expiry replace the
  * stored ones, so reusing the row never carries a prior window's weight or
- * ids into the new ban.
+ * ids into the new ban. Active/expired checks and new expiries use
+ * `clock_timestamp()` (execution time), so a conflict lock wait cannot
+ * misclassify a ban that expired during the wait.
  */
 export const insertOrMergeMany = createQueryFn({
 	vSchema: V.InsertOrMergeMany,
@@ -94,7 +99,7 @@ export const insertOrMergeMany = createQueryFn({
 
 					return {
 						...rest,
-						expiresAt: sql`now() + make_interval(secs => ${penaltySeconds}::double precision)`,
+						expiresAt: sql`clock_timestamp() + make_interval(secs => ${penaltySeconds}::double precision)`,
 					}
 				}),
 			)
@@ -111,26 +116,26 @@ export const insertOrMergeMany = createQueryFn({
 				set: {
 					/** Active rows merge; arrays are unordered sets with the empty union coalesced. */
 					activityIds: sql`CASE
-						WHEN ${activeTable.expiresAt} < now() THEN excluded.activity_ids
+						WHEN ${activeTable.expiresAt} < clock_timestamp() THEN excluded.activity_ids
 						ELSE COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activeTable.activityIds} || excluded.activity_ids) AS x
 						), '{}')
 					END`,
 					activitiesArchiveIds: sql`CASE
-						WHEN ${activeTable.expiresAt} < now() THEN excluded.activities_archive_ids
+						WHEN ${activeTable.expiresAt} < clock_timestamp() THEN excluded.activities_archive_ids
 						ELSE COALESCE((
 							SELECT array_agg(DISTINCT x)
 							FROM unnest(${activeTable.activitiesArchiveIds} || excluded.activities_archive_ids) AS x
 						), '{}')
 					END`,
 					expiresAt: sql`CASE
-						WHEN ${activeTable.expiresAt} < now() THEN excluded.expires_at
+						WHEN ${activeTable.expiresAt} < clock_timestamp() THEN excluded.expires_at
 						ELSE ${penaltyExpiresAtSql(activeTable.expiresAt, activeTable.totalWeight, weightDeltaSql)}
 					END`,
 					/** Active rows extend by the incoming activity weight; expired rows reset to the new ban's total. */
 					totalWeight: sql`CASE
-						WHEN ${activeTable.expiresAt} < now() THEN excluded.total_weight
+						WHEN ${activeTable.expiresAt} < clock_timestamp() THEN excluded.total_weight
 						ELSE ${activeTable.totalWeight} + ${weightDeltaSql}::bigint
 					END`,
 				},
@@ -161,7 +166,9 @@ export const select = createPreparedQuery({
  * this in TypeScript would require reading the totals first, leaving room for
  * another request to change them before the write. A zero weight records the
  * activity without extending the ban; an update never shortens an existing
- * expiry.
+ * expiry. The active filter and penalty use `clock_timestamp()` (execution
+ * time), so a lock wait cannot extend or skip a ban against a stale
+ * transaction clock.
  */
 export const extendMany = createPreparedQuery({
 	vSchema: V.ExtendMany,
@@ -178,7 +185,7 @@ export const extendMany = createPreparedQuery({
 				),
 			})
 			.where(
-				sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[]) AND ${activeTable.expiresAt} >= now()`,
+				sql`${activeTable.id} = ANY(${sql.placeholder('ids')}::uuid[]) AND ${activeTable.expiresAt} >= clock_timestamp()`,
 			)
 			.returning({id})
 			.prepare(`${labelPrefix}_extend_many`),

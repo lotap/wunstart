@@ -888,8 +888,8 @@ export function AuthPanel() {
 						Session liveness is one prepared primary-key lookup per guarded action, never per render
 						or per row. The production Hyperdrive config must be cache-disabled: writes do not
 						invalidate cached reads, so caching cannot be left to its default. Liveness queries
-						contain <InlineCode>now()</InlineCode> and are uncacheable by accident; never rely on
-						that for freshness.
+						contain <InlineCode>clock_timestamp()</InlineCode> and are uncacheable by accident;
+						never rely on that for freshness.
 					</PanelRow>
 					<PanelRow label="remove account">
 						Requires sudo. Archives the User; the users cascade archives sessions, user-keyed email

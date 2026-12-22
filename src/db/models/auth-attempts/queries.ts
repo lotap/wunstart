@@ -21,7 +21,10 @@ const {count, scope, target, windowStart} = getColumns(activeTable)
  * evaluates the condition against the row's current count. A select-then-update
  * would let a concurrent burst all read the same count and reach the hash
  * together. No returned row means denied; a row older than the window restarts
- * at one in the same statement.
+ * at one in the same statement. Window boundaries and reset starts use
+ * `clock_timestamp()` (execution time), so a conflict lock wait cannot reset or
+ * extend a fixed window against a stale transaction clock; the retention sweep
+ * stays on `now()`.
  */
 export const upsert = createPreparedQuery({
 	vSchema: V.Upsert,
@@ -31,21 +34,22 @@ export const upsert = createPreparedQuery({
 			.values({
 				scope: sql.placeholder('scope'),
 				target: sql.placeholder('target'),
+				windowStart: sql`clock_timestamp()`,
 				count: 1,
 			})
 			.onConflictDoUpdate({
 				target: [activeTable.scope, activeTable.target],
 				set: {
 					count: sql`CASE
-							WHEN ${windowStart} <= now() - ${sql.placeholder('window')}::interval THEN 1
+							WHEN ${windowStart} <= clock_timestamp() - ${sql.placeholder('window')}::interval THEN 1
 							ELSE ${count} + 1
 						END`,
 					windowStart: sql`CASE
-							WHEN ${windowStart} <= now() - ${sql.placeholder('window')}::interval THEN now()
+							WHEN ${windowStart} <= clock_timestamp() - ${sql.placeholder('window')}::interval THEN clock_timestamp()
 							ELSE ${windowStart}
 						END`,
 				},
-				setWhere: sql`${windowStart} <= now() - ${sql.placeholder('window')}::interval
+				setWhere: sql`${windowStart} <= clock_timestamp() - ${sql.placeholder('window')}::interval
 						OR ${count} < ${sql.placeholder('allowance')}`,
 			})
 			.returning({count})
@@ -60,7 +64,7 @@ export const upsert = createPreparedQuery({
  * Bounded like the activity archive: the sweep targets exactly the table a
  * credential-stuffing run inflates, one row per (scope, target), so an unbounded
  * DELETE would grow one transaction and its `RETURNING` buffer with the backlog.
- * The caller loops until a short batch.
+ * The caller loops until a short batch. The cutoff uses transaction-start `now()`.
  */
 export const deleteByCutoff = createPreparedQuery({
 	vSchema: V.ByCutoff,

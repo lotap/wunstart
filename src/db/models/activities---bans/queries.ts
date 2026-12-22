@@ -62,7 +62,12 @@ const {
 	totalWeight: banTotalWeight,
 } = getColumns(bans)
 
-/** The sliding window every excessive-activity arm aggregates over */
+/**
+ * The sliding window every excessive-activity arm aggregates over. Stays on
+ * transaction-start `now()` to match activity insertion timestamps and keep
+ * the timestamp index bounds stable, unlike {@link bansArm}'s execution-clock
+ * expiry check.
+ */
 const withinWindow = gte(
 	activityTimestamp,
 	sql`now() - ${EXCESSIVE_ACTIVITIES_WINDOW_INTERVAL}::interval`,
@@ -150,7 +155,8 @@ const bansArm = (qx: QueryExecutor, targetColumn: PgColumn, placeholderName: str
 		.from(bans)
 		.where(
 			and(
-				gte(banExpiresAt, sql`now()`),
+				/** Execution clock: a ban that expired during a lock wait is not active. */
+				gte(banExpiresAt, sql`clock_timestamp()`),
 				isNotNull(targetColumn),
 				eq(targetColumn, sql.placeholder(placeholderName)),
 			),
@@ -159,7 +165,8 @@ const bansArm = (qx: QueryExecutor, targetColumn: PgColumn, placeholderName: str
 /**
  * One active-activity arm for a caller-supplied lookback. It aggregates the
  * subject's own attributed weight over that span without applying a threshold
- * or the ban window; the caller owns both choices.
+ * or the ban window; the caller owns both choices. Uses transaction-start
+ * `now()` like {@link withinWindow} to match activity insertion timestamps.
  */
 const activityWeightLookbackArm = (
 	qx: QueryExecutor,
