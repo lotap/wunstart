@@ -198,8 +198,19 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 	/**
 	 * An unauthenticated request for an existing account gets the same
 	 * trusted-source escape as password sign-in and passcode verification for the
-	 * credential ban; IP/Anon bans, resend floor, and send weight still apply.
-	 * Authenticated requests, unknown emails, and new sign-up accounts keep the strict check.
+	 * credential ban; IP/Anon bans, resend floor, send weight, and request lanes
+	 * still apply. Authenticated requests, unknown emails, and new sign-up accounts
+	 * keep the strict check.
+	 *
+	 * Accepted residual: this lookup is an advisory pre-check, not a guarantee.
+	 * The trusted source can expire or be archived after it resolves and before
+	 * the code is hashed/rendered, the verification row is inserted, or the email
+	 * is sent, so an in-flight request may still send one code. That is accepted
+	 * because passcode verification re-checks the credential ban and trusted
+	 * source before authenticating (the email never grants sign-in by itself), and
+	 * the send path stays bounded by IP/Anon bans, the resend floor, send weight,
+	 * and request lanes. A database check cannot be atomic with the external email
+	 * send; a late recheck would only narrow the window.
 	 */
 	let knownNetworkUser: {hasTrustedSource: boolean} | undefined
 

@@ -193,7 +193,13 @@ function BansSection() {
 					allowance before hashing or sending; unauthenticated passcode requests are outside the
 					allowance and bounded by ban pre-checks, send weight, and request lanes. A third party can
 					deny a new network one window at a time — accepted, because pre-hash rejection bounds
-					hashing — and the escape is per network.
+					hashing — and the escape is per network. The request-passcode trusted-source lookup is an
+					advisory pre-check: a source can expire or be archived before hashing, the
+					verification-row insert, or the send, so an in-flight request may still send one code.
+					Accepted: verification re-checks the credential ban and trusted source before
+					authenticating, the send stays bounded by IP/Anon bans, resend floor, send weight, and
+					request lanes, and no database check can be atomic with external email delivery; a late
+					recheck only narrows the window.
 				</PanelRow>
 				<PanelRow label="USER">
 					The signed-in User. A temporary product-action restriction, never enforced by auth

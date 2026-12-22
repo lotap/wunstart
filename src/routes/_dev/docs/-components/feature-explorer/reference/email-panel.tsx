@@ -41,8 +41,10 @@ export function EmailPanel() {
 						request for an address owned by another account sends an already-in-use notice instead
 						of a code; the response shape stays the same. An unauthenticated request for an existing
 						account whose request network is a live trusted source skips only the credential ban
-						(IP/Anon bans, resend floor, send weight, and attempt bounds still apply); unknown
-						emails, new sign-up accounts, and authenticated requests keep the strict block.
+						(IP/Anon bans, resend floor, send weight, and attempt bounds still apply). The
+						trusted-source lookup is an advisory pre-check; see{' '}
+						<PanelLink panel="abuse">Rate limits & bans</PanelLink> for the accepted residual.
+						Unknown emails, new sign-up accounts, and authenticated requests keep the strict block.
 					</PanelRow>
 					<PanelRow label="Request paths" labelVariant="text">
 						Sign-up and sign-in passcode requests require an Anon; passcode verify requires a
