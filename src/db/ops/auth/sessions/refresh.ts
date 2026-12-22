@@ -6,7 +6,7 @@ import * as sessionsQueries from '#/db/models/sessions/queries.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
-import {retryTransientDb} from '#/db/ops/_retry.ts'
+import {retryRollbackSafeDb, retryTransientDb} from '#/db/ops/_retry.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
@@ -311,8 +311,24 @@ const revokeForReuse = Effect.fn('revokeForReuse')(function* ({
 	region: string | null
 	timezone: string | null
 }) {
-	/** Revoke first. The email is a best-effort notification, never a blocker */
-	yield* sessionsQueries.revoke({id: session.id})
+	/**
+	 * Revoke first. The conditional update (`revoked_at IS NULL`) returns the
+	 * row only when it actually revoked, so the single atomic statement needs no
+	 * transaction or lock. Rollback-safe Postgres failures abort the statement
+	 * and are retried; connection drops are not, so a committed revoke is never
+	 * re-applied. A row already revoked or archived by a concurrent writer is
+	 * the ordinary stale-session path and does not alert the owner. Only an
+	 * actual revocation sends the best-effort reuse notification.
+	 */
+	const [revoked] = yield* sessionsQueries.revoke({id: session.id}).pipe(retryRollbackSafeDb)
+
+	if (!revoked)
+		return yield* authTokenFailure({
+			failureCause: 'SESSION_NOT_FOUND',
+			meta: {sessionId: session.id},
+			rateAllowance: Infinity,
+			message: SESSION_EXPIRED_MESSAGE,
+		})
 
 	return yield* failReuseReplay({
 		userId: session.userId,
