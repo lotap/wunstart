@@ -66,7 +66,12 @@ const sweepExpiredEntries = () => {
 	requestsSinceSweep = 0
 }
 
-/** Calculate the per-request weight for a given max-requests-per-window.*/
+/**
+ * Calculate the per-request weight for a given max-requests-per-window. Keep
+ * configured limits as divisors of {@link THRESHOLD} so `weight × max` reaches
+ * the threshold exactly; a non-divisor rounds up and admits fewer than `max`
+ * requests.
+ */
 export function allowPerWindow(maxAllowedPerWindow: number) {
 	if (maxAllowedPerWindow <= 0) throw new Error('maxAllowedPerWindow must be a positive integer')
 
