@@ -11,7 +11,7 @@ export const RECOVERY_GENERIC_FAILURE_MESSAGE =
 export const RESTORE_GRANT_INVALID_MESSAGE =
 	'This reactivation link is invalid or has expired. Check the email we sent you.'
 
-/** The stored restore window (`RESTORE_WINDOW`) closed. */
+/** The grant’s stored restore window (`windowExpiresAt`) closed. */
 export const RESTORE_GRANT_EXPIRED_MESSAGE = 'The account can no longer be reactivated.'
 
 /** Another restore already closed this grant group. */

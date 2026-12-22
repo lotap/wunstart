@@ -44,7 +44,7 @@ function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: 
 						This will remove your account and sign you out on&nbsp;all&nbsp;devices.
 					</p>
 					<p className="text-muted-foreground">
-						We’ll send a reactivation code to your email address. There is a grace period of{' '}
+						We’ll send a reactivation code to your current email address. There is a grace period of{' '}
 						{RESTORE_WINDOW} in which you can use it to reactivate your account.
 					</p>
 
@@ -70,7 +70,7 @@ function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: 
 										await router.invalidate()
 										toast.add({
 											title: 'Your account has been removed',
-											description: `We sent a reactivation code to your email address. There is a grace period of ${RESTORE_WINDOW} in which you can use it to reactivate your account.`,
+											description: `We sent a reactivation code to your current email address. There is a grace period of ${RESTORE_WINDOW} in which you can use it to reactivate your account.`,
 											type: 'success',
 											timeout: 0,
 										})

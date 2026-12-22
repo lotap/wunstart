@@ -1,4 +1,4 @@
-/** Absolute restore window; resends never extend it. */
+/** Absolute CURRENT restore window from removal; resends never extend it. ANCHOR instead keeps the recovery anchor deadline. */
 export const RESTORE_WINDOW = '15 days'
 
 /** Code lifespan; a resend restarts this clock. */

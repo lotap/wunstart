@@ -445,7 +445,7 @@ const authFlows: FeatureFlow[] = [
 		],
 		charts: [{source: removeAccountChart}],
 		notes: [
-			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then writes the restore grants as its final conditional write: the current address always, and the removal-archived anchor only while its window is still live at that write.',
+			'Requires sudo. The transaction archives the User and runs the users cascade — archiving sessions, user-keyed email verifications, the recovery anchor, and the account’s trusted sources, re-pointing activities, bans, and archived anon rows to the user archive — retires passcodes for the removed current address (user- and anon-keyed rows; not the recovery anchor address), then writes the restore grants as its final conditional write: the current address always for the full restore window from removal, and the removal-archived anchor only while its original window is still live at that write, preserving that deadline.',
 			'Codes are hashed before the transaction. Notices are best-effort after commit; a send failure never fails the removal.',
 			'The op issues a fresh Anon token; the handler clears auth cookies and sets the anon cookie. A concurrent removal is a no-op success.',
 		],
@@ -479,7 +479,7 @@ const authFlows: FeatureFlow[] = [
 			'The page is signed out only and takes the grant id from the path and the code; the email is never shown or requested.',
 			'Wrong codes charge IP, credential, and the registered Anon when present; never the User. A malformed grant UUID resolves to the client invalid-grant outcome, while an unknown server grant returns the 422 invalid-grant message; a closed grant or expired window is returned as a normal outcome (`already_restored`, `grant_expired`) instead of a 422 failure.',
 			'Reactivation mints a session, records the restoring network as the account’s first trusted source, and retires the Anon inside the restore transaction; a session failure rolls the restore back, and the handler always sets auth cookies on success. USER bans are product-action restrictions and never withhold reactivation.',
-			`Resend rotates the code and restarts its code clock (${RESTORE_CODE_EXPIRATION}, capped at the window deadline); the restore window stays ${RESTORE_WINDOW} from removal.`,
+			`Resend rotates the code and restarts its code clock (${RESTORE_CODE_EXPIRATION}, capped at the window deadline); the current-address grant keeps its ${RESTORE_WINDOW} deadline from removal while the anchor grant preserves the recovery anchor’s original deadline, and neither is extended by resend.`,
 			'A CURRENT grant re-arms the removal-archived anchor as a final conditional write after the grant close, only while its window is still live when the anchor is written; the recovery code is sent after commit only when that live row is inserted. An ANCHOR grant returns the User to the old address and does not re-arm the anchor (it stays archived).',
 		],
 		mailpit: true,
@@ -575,8 +575,10 @@ function RemovalRecoverySection() {
 		<PanelSection id="auth-removal-recovery" title="Removal recovery">
 			<Prose>
 				Removal is immediate: the same transaction archives the User and inserts a restore grant for
-				the current address, plus one for the recovery anchor when it was live. The stored window is
-				{RESTORE_WINDOW} from removal; resending a code never extends it.
+				the current address, plus one for the recovery anchor when it was live. The current-address
+				grant expires {RESTORE_WINDOW} from removal; the anchor grant preserves the recovery
+				anchor’s original window deadline, so removal never extends it. Resending a code never
+				extends either deadline.
 			</Prose>
 			<PanelList>
 				<PanelRow label="grants">

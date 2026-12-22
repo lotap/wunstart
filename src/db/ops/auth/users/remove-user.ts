@@ -185,24 +185,21 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 		const outcome = yield* attemptRemoval(anchorCode)
 
 		if (outcome.status === 'opened-grants') {
-			/** The current grant carries the removal deadline both notices render */
-			const context = {
-				occurredAt: outcome.currentGrant.createdAt,
-				windowExpiresAt: outcome.currentGrant.windowExpiresAt,
-				ipAddress,
-				userAgent,
-				country,
-				city,
-				region,
-				timezone,
-			}
+			const requestContext = {ipAddress, userAgent, country, city, region, timezone}
+
+			/** Each notice carries its own grant’s creation and stored deadline. */
+			const noticeContext = (grant: OpenedGrant) => ({
+				occurredAt: grant.createdAt,
+				windowExpiresAt: grant.windowExpiresAt,
+				...requestContext,
+			})
 
 			yield* sendAccountRemovalNotice({
 				to: outcome.currentGrant.email,
 				code: currentRestoreCode.code,
 				grantId: outcome.currentGrant.id,
 				kind: 'CURRENT',
-				...context,
+				...noticeContext(outcome.currentGrant),
 			}).pipe(Effect.ignore({log: true, message: 'Failed to dispatch the account removal notice'}))
 
 			const anchorGrant = outcome.grants.find((grant) => grant.kind === 'ANCHOR')
@@ -213,7 +210,7 @@ const _removeUser = Effect.fn('removeUser')(function* ({
 					code: anchorCode.code,
 					grantId: anchorGrant.id,
 					kind: 'ANCHOR',
-					...context,
+					...noticeContext(anchorGrant),
 				}).pipe(
 					Effect.ignore({
 						log: true,

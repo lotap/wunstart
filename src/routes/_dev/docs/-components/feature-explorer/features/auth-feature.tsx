@@ -118,9 +118,9 @@ export function AuthFeature() {
 					</PanelRow>
 					<PanelRow label="Removal">
 						Settings → Access & security removes the account immediately and signs out every device.
-						The current address and, when it is live, the recovery anchor get a restore grant; the
-						account can be reactivated for {RESTORE_WINDOW} after removal with the reactivation
-						code. The notice carries the code and a full typed{' '}
+						The current address gets a restore grant for {RESTORE_WINDOW} after removal; a live
+						recovery anchor also gets one that keeps its original recovery-window deadline. The
+						account is reactivated with the code. The notice carries the code and a full typed{' '}
 						<InlineCode>APP_URL/reactivate-account/&lt;grant-id&gt;</InlineCode> address.
 					</PanelRow>
 					<PanelRow label="Account reactivation">

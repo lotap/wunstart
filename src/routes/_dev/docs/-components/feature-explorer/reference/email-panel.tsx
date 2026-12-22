@@ -94,12 +94,12 @@ export function EmailPanel() {
 						<InlineCode>APP_URL/reactivate-account/&lt;grant-id&gt;</InlineCode> address, a{' '}
 						{RESTORE_CODE_LENGTH}-digit reactivation code with {RESTORE_CODE_EXPIRATION} expiry
 						(restore also requires the stored window active; resend caps stored code expiry at the
-						window deadline), and a grace period of {RESTORE_WINDOW}; a live anchor gets its own
-						notice. Both are best-effort after commit. A resend rotates the code and sends a removal
-						notice again without extending the window; it reuses the grant’s removal time and the
-						request timezone, and omits requester evidence the grant does not store. A CURRENT
-						restore with a live anchor sends the anchor its email-change recovery code after the
-						restore commits.
+						window deadline), and a grace period of {RESTORE_WINDOW} for the current address; a live
+						anchor gets its own notice preserving the anchor’s original deadline. Both are
+						best-effort after commit. A resend rotates the code and sends a removal notice again
+						without extending the window; it reuses the grant’s removal time and the request
+						timezone, and omits requester evidence the grant does not store. A CURRENT restore with
+						a live anchor sends the anchor its email-change recovery code after the restore commits.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>

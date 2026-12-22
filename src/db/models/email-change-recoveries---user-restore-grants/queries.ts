@@ -13,6 +13,11 @@ import {OpenRemovalGrants} from './validations.ts'
  * by this removal and its window is still live at this write. The optional
  * ANCHOR row is conditioned in the insert itself, so an expired anchor produces
  * neither a grant nor a notice.
+ *
+ * Each grant keeps its own deadline: CURRENT expires at this evaluation time
+ * plus RESTORE_WINDOW, while ANCHOR preserves the archived recovery anchor’s
+ * original window_expires_at; removal never extends the old address’s window
+ * and its code expiry is capped by that archived deadline.
  */
 export const openRemovalGrants = createQueryFn({
 	vSchema: OpenRemovalGrants,

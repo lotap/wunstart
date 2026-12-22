@@ -64,11 +64,11 @@ _Avoid_: Backup email, recovery email
 The user-facing action that restores a removed account. User copy says reactivate, reactivation code, and reactivation link; code and data names say restore or grant (`restoreUser`, `user_restore_grants`, `RestoreGrantExpiredError`). The public route is `/reactivate-account/$grantId`. Distinct from the email-change recovery flow.
 
 **Removal recovery**:
-The grace period after account removal in which the owner can reactivate the account with a reactivation code. The current address always gets a restore grant; the recovery anchor gets one only when it was live at removal. The window is absolute from removal, and resending a code never extends it.
+The grace period after account removal in which the owner can reactivate the account with a reactivation code. The current address always gets a restore grant; the recovery anchor gets one only when it was live at removal. The current-address grant runs for the absolute window from removal, while the recovery-anchor grant keeps the anchor’s original recovery-window deadline; removal never extends that deadline, and resending a code never extends either window.
 _Avoid_: Undelete
 
 **Restore grant**:
-An expiring capability for one address a removal notice went to: the current address, or the recovery anchor that was live at removal. Its random UUID is the public page handle, so the reactivation page never asks for or displays the email. A grant has no archive twin; once its window has been expired for the retention period it is hard-deleted, while the User archive and removal Activity remain the permanent record.
+An expiring capability for one address a removal notice went to: the current address, or the recovery anchor that was live at removal. The current-address grant expires one restore window after removal; the recovery-anchor grant expires at the original recovery anchor’s deadline. Its random UUID is the public page handle, so the reactivation page never asks for or displays the email. A grant has no archive twin; once its window has been expired for the retention period it is hard-deleted, while the User archive and removal Activity remain the permanent record.
 _Avoid_: Restore channel, recovery channel, restore link
 
 **Restore code**:

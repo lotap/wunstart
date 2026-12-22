@@ -54,7 +54,7 @@ export default function AccountRemovalNotice({
 
 			<EmailText className="mb-4">
 				{isAnchor
-					? `The ${appInfo.name} account that previously used this email address was removed. You have ${RESTORE_WINDOW} to reactivate it with this address. If you don’t wish to reactivate the account, you can ignore this email.`
+					? `The ${appInfo.name} account that previously used this email address was removed. You can reactivate it with this address until the deadline below. If you don’t wish to reactivate the account, you can ignore this email.`
 					: `The ${appInfo.name} account for this email address was removed. You have ${RESTORE_WINDOW} to reactivate it. If you don’t wish to reactivate the account, you can ignore this email.`}
 			</EmailText>
 

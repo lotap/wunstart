@@ -27,7 +27,7 @@ export const activeTable = createActiveTable(
 		codeHash: text().notNull(),
 		codeExpiresAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
 		lastSentAt: timestamp(TIMESTAMPTZ_CONFIG).notNull().defaultNow(),
-		/** Removal + the restore window, stored so the notice deadline is fixed */
+		/** CURRENT: removal + RESTORE_WINDOW; ANCHOR: original archived anchor deadline (never extended by removal) */
 		windowExpiresAt: timestamp(TIMESTAMPTZ_CONFIG).notNull(),
 		restoredAt: timestamp(TIMESTAMPTZ_CONFIG),
 	},
