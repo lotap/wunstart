@@ -101,6 +101,11 @@ export const LockMany = Schema.Struct({
 	}),
 )
 
+/** One serialized ban target key for the logging transaction’s advisory lock. */
+export const LockTarget = Schema.Struct({
+	key: Schema.String.check(Schema.isMinLength(1)),
+})
+
 /// UPDATE ///
 
 export const ExtendMany = Schema.Struct({

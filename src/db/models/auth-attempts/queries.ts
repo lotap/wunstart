@@ -21,39 +21,50 @@ const {count, scope, target, windowStart} = getColumns(activeTable)
  * evaluates the condition against the row's current count. A select-then-update
  * would let a concurrent burst all read the same count and reach the hash
  * together. No returned row means denied; a row older than the window restarts
- * at one in the same statement. Window boundaries and reset starts use
- * `clock_timestamp()` (execution time), so a conflict lock wait cannot reset or
- * extend a fixed window against a stale transaction clock; the retention sweep
- * stays on `now()`.
+ * at one in the same statement. The conflict branches share a `clock` CTE
+ * referenced across multiple expressions (materialized once by PostgreSQL) and
+ * only from `DO UPDATE SET`/`WHERE`, so one `clock_timestamp()` is evaluated
+ * after any conflict lock wait and the count, reset `window_start`, and
+ * allowance guard cannot split across volatile clock reads; the inserted-row
+ * `window_start` is only a statement-time value for a fresh row that does not
+ * conflict. Retention sweep stays on `now()`.
  */
 export const upsert = createPreparedQuery({
 	vSchema: V.Upsert,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const clock = qx
+			.$with('clock')
+			.as(qx.select({at: sql<Date>`clock_timestamp()`.as('at')}).from(sql`(SELECT 1) AS one`))
+
+		const at = sql`(SELECT at FROM clock)`
+
+		return qx
+			.with(clock)
 			.insert(activeTable)
 			.values({
 				scope: sql.placeholder('scope'),
 				target: sql.placeholder('target'),
-				windowStart: sql`clock_timestamp()`,
+				windowStart: sql`statement_timestamp()`,
 				count: 1,
 			})
 			.onConflictDoUpdate({
 				target: [activeTable.scope, activeTable.target],
 				set: {
 					count: sql`CASE
-							WHEN ${windowStart} <= clock_timestamp() - ${sql.placeholder('window')}::interval THEN 1
+							WHEN ${windowStart} <= ${at} - ${sql.placeholder('window')}::interval THEN 1
 							ELSE ${count} + 1
 						END`,
 					windowStart: sql`CASE
-							WHEN ${windowStart} <= clock_timestamp() - ${sql.placeholder('window')}::interval THEN clock_timestamp()
+							WHEN ${windowStart} <= ${at} - ${sql.placeholder('window')}::interval THEN ${at}
 							ELSE ${windowStart}
 						END`,
 				},
-				setWhere: sql`${windowStart} <= clock_timestamp() - ${sql.placeholder('window')}::interval
+				setWhere: sql`${windowStart} <= ${at} - ${sql.placeholder('window')}::interval
 						OR ${count} < ${sql.placeholder('allowance')}`,
 			})
 			.returning({count})
-			.prepare(`${labelPrefix}_upsert`),
+			.prepare(`${labelPrefix}_upsert`)
+	},
 })
 
 /// DELETE ///

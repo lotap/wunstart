@@ -195,6 +195,38 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			/** The one derived key: the row and every ban from it share it */
 			const activityIpNetwork = ipNetwork(resolvedInput.ipAddress)
 			const applicableBanScopes = getApplicableBanScopes(resolvedInput, countTowardUserBan)
+			const {failedCredential, userId, anonId, anonsArchiveId, usersArchiveId} = resolvedInput
+
+			/**
+			 * An activity only extends or creates bans for scopes whose weight it
+			 * counts toward: the target must be present and, for USER, the invocation
+			 * opted in. An unrelated target must not compound another scope’s penalty
+			 * through denial logging. Deriving lock keys from the same table covers
+			 * every contributing target without a second hand-maintained list.
+			 */
+			const banTargets: Record<BanScope, string | null> = {
+				IP_ADDRESS: activityIpNetwork,
+				USER: countTowardUserBan && userId != null ? userId : null,
+				ANON: anonId ?? null,
+				FAILED_CREDENTIAL: failedCredential ?? null,
+				ARCHIVED_USER: countTowardUserBan && usersArchiveId != null ? String(usersArchiveId) : null,
+				ARCHIVED_ANON: anonsArchiveId != null ? String(anonsArchiveId) : null,
+			}
+
+			const countsTowardBanScope = (scope: BanScope) => banTargets[scope] !== null
+
+			/**
+			 * Serialize per implicated ban target before writing anything. Locking
+			 * sorted keys keeps concurrent transactions touching overlapping scopes
+			 * in the same deterministic order so they cannot deadlock.
+			 */
+			const banTargetLockKeys = Object.entries(banTargets).flatMap(([scope, target]) =>
+				target === null ? [] : [`ban_target:${scope}:${target}`],
+			)
+
+			banTargetLockKeys.sort()
+
+			for (const key of banTargetLockKeys) yield* bansQueries.lockTarget({key}, tx)
 
 			const [rowData] = yield* activitiesQueries.insert(
 				{...resolvedInput, ipNetwork: activityIpNetwork},
@@ -211,30 +243,6 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				applicableBanScopes.map((scope) => ({activityId, scope})),
 				tx,
 			)
-
-			const {failedCredential, userId, anonId, anonsArchiveId, usersArchiveId} = resolvedInput
-
-			/**
-			 * An activity only extends or creates bans for scopes whose weight
-			 * it counts toward: the target must be present and User scope must
-			 * be opted in. The fresh lookup queries only targeted, opted-in
-			 * scopes; this guard still checks each row so a scope without a
-			 * target or the USER opt-in can never extend or create a ban.
-			 * A full-weight denial therefore also creates a new ban for a clean
-			 * targeted scope (for example a new network during a credential
-			 * ban), while omitting failedCredential keeps credential scope out.
-			 *
-			 * This prevents denied requests from compounding an unrelated ban's
-			 * penalty indefinitely.
-			 */
-			const countsTowardBanScope = {
-				IP_ADDRESS: true,
-				USER: countTowardUserBan && userId != null,
-				ANON: anonId != null,
-				FAILED_CREDENTIAL: failedCredential != null,
-				ARCHIVED_USER: countTowardUserBan && usersArchiveId != null,
-				ARCHIVED_ANON: anonsArchiveId != null,
-			} satisfies Record<BanScope, boolean>
 
 			/**
 			 * Logging queries fresh for only the scopes this activity counts toward:
@@ -265,7 +273,7 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				if (source === 'active_bans' && id !== null) {
 					existingBansScopes.add(scope)
 
-					if (!countsTowardBanScope[scope]) continue
+					if (!countsTowardBanScope(scope)) continue
 
 					extendableBans.push({id, scope})
 				}
@@ -298,7 +306,7 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 			const newBans = currentBansAndExcessiveActivities.filter(
 				(banRow) =>
 					banRow.source === 'excessive_activities' &&
-					countsTowardBanScope[banRow.scope] &&
+					countsTowardBanScope(banRow.scope) &&
 					(!existingBansScopes.has(banRow.scope) || !extendedScopes.has(banRow.scope)),
 			)
 

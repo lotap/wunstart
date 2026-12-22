@@ -65,7 +65,7 @@ const {
 /**
  * The sliding window every excessive-activity arm aggregates over. Stays on
  * transaction-start `now()` to match activity insertion timestamps and keep
- * the timestamp index bounds stable, unlike {@link bansArm}'s execution-clock
+ * the timestamp index bounds stable, unlike {@link bansArm}'s decision-time
  * expiry check.
  */
 const withinWindow = gte(
@@ -155,8 +155,8 @@ const bansArm = (qx: QueryExecutor, targetColumn: PgColumn, placeholderName: str
 		.from(bans)
 		.where(
 			and(
-				/** Execution clock: a ban that expired during a lock wait is not active. */
-				gte(banExpiresAt, sql`clock_timestamp()`),
+				/** Execution clock: a ban that expired by statement execution is not active. */
+				gte(banExpiresAt, sql`statement_timestamp()`),
 				isNotNull(targetColumn),
 				eq(targetColumn, sql.placeholder(placeholderName)),
 			),
