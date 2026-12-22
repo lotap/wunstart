@@ -2,7 +2,9 @@ import {EffectDrizzleQueryError} from 'drizzle-orm/effect-core'
 import {Effect, Schema} from 'effect'
 import type {SchemaError} from 'effect/Schema'
 
+import {claimAndCaptureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {ipNetwork} from '#/db/helpers/ip-network.ts'
+import {lockScopeKey, lockScopes} from '#/db/helpers/lock-scopes-fns.ts'
 import {DB} from '#/db/index.ts'
 import * as anonsQueries from '#/db/models/anons/queries.ts'
 import * as emailVerificationsCascades from '#/db/models/email-verifications/cascades.ts'
@@ -12,7 +14,7 @@ import * as trustedSourcesUsersQueries from '#/db/models/trusted-sources---users
 import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
-import {extractPgCode, extractPgError} from '#/db/ops/_extract-pg-error.ts'
+import {extractPgCode} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientDb} from '#/db/ops/_retry.ts'
 import {authAttemptAllowanceFailure} from '#/db/ops/auth-attempt-allowance-error.ts'
 import {
@@ -287,12 +289,25 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 				)
 			: hashTarget(code).pipe(withPreAuthHashing(ipAddress))
 
-		const verificationInput: Parameters<typeof emailVerificationsQueries.insert>[0] | undefined =
-			registeredAnonId
-				? {email: derivedEmail, anonId: registeredAnonId, userId: null, passcodeHash}
-				: userId
-					? {email: derivedEmail, anonId: null, userId, passcodeHash}
-					: undefined
+		type VerificationInput =
+			| {email: string; passcodeHash: string; anonId: string; userId: null}
+			| {email: string; passcodeHash: string; anonId: null; userId: string}
+
+		type VerificationInputWithEvaluatedAt = Parameters<typeof emailVerificationsQueries.insert>[0]
+
+		const verificationInput: VerificationInput | undefined = registeredAnonId
+			? {email: derivedEmail, anonId: registeredAnonId, userId: null, passcodeHash}
+			: userId
+				? {email: derivedEmail, anonId: null, userId, passcodeHash}
+				: undefined
+
+		const verificationWithEvaluatedAt = (
+			input: VerificationInput,
+			evaluatedAt: Date,
+		): VerificationInputWithEvaluatedAt =>
+			input.anonId !== null
+				? {...input, anonId: input.anonId, userId: null, evaluatedAt}
+				: {...input, anonId: null, userId: input.userId, evaluatedAt}
 
 		if (!verificationInput)
 			return yield* opsFailure({
@@ -370,10 +385,11 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 		 * Hashing and render stay outside; signed-in writes lock the user row and
 		 * assert the captured generation first, so a concurrent credential change,
 		 * removal, or sign-out-all sweep cannot miss a row inserted afterwards.
-		 * The insert runs in a savepoint so a unique violation (23505) can fall
-		 * through to the guarded rotation on the same outer transaction instead of
-		 * aborting it; the anon foreign-key backstop asks whether the anon row
-		 * vanished after the savepoint rollback.
+		 * The logical email/identity claim serializes the missing-row insert, and
+		 * the existing row is locked when present; the single evaluation time is
+		 * captured after those waits and drives both the rotation guard and the
+		 * written expiry. The anon foreign-key backstop asks whether the anon row
+		 * vanished after a savepoint rollback.
 		 */
 		const db = yield* DB
 
@@ -393,28 +409,37 @@ const _emailRequestPasscode = Effect.fn('emailRequestPasscode')(function* ({
 						})
 					}
 
+					const owner = verificationInput.anonId
+						? `anon:${verificationInput.anonId}`
+						: `user:${verificationInput.userId}`
+
+					const {
+						claimed: [locked],
+						evaluatedAt,
+					} = yield* claimAndCaptureEvaluatedAt(
+						tx,
+						Effect.gen(function* () {
+							yield* lockScopes(
+								[lockScopeKey('email_verification', owner, verificationInput.email.toLowerCase())],
+								tx,
+							)
+
+							/** Lock an existing generation before choosing rotate versus insert. */
+							return yield* emailVerificationsQueries.lockByEmailAndEntityId(verificationInput, tx)
+						}),
+					)
+
+					const verification = verificationWithEvaluatedAt(verificationInput, evaluatedAt)
+
+					if (locked)
+						return yield* emailVerificationsQueries.rotateExpiringCodeByEmail(verification, tx)
+
 					return yield* tx
 						.transaction((savepointTx) =>
-							emailVerificationsQueries.insert(verificationInput, savepointTx),
+							emailVerificationsQueries.insert(verification, savepointTx),
 						)
 						.pipe(
 							Effect.catchTag('EffectDrizzleQueryError', (drizzleError) => {
-								if (extractPgError(drizzleError) === 'UniqueViolation')
-									return Effect.gen(function* () {
-										/** Lock the existing generation before the guarded rotation. */
-										const [locked] = yield* emailVerificationsQueries.lockByEmailAndEntityId(
-											verificationInput,
-											tx,
-										)
-
-										if (!locked) return []
-
-										return yield* emailVerificationsQueries.rotateExpiringCodeByEmail(
-											verificationInput,
-											tx,
-										)
-									})
-
 								if (!registeredAnonId || !isForeignKeyViolation(drizzleError))
 									return Effect.fail(drizzleError)
 

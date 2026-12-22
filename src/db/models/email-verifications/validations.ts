@@ -4,6 +4,7 @@ import {Schema, Struct} from 'effect'
 import type {RefinementsFor} from '#/db/helpers/types.ts'
 import {
 	Argon2Hash,
+	DateValue,
 	NullishToNull,
 	PGVerboseInterval,
 	PositiveInt,
@@ -26,9 +27,9 @@ const selectPrimitive = createSelectSchema(activeTable, overrides)
 
 /// INSERT ///
 
-const insertBase = insertPrimitive.mapFields(
-	Struct.pick(['email', 'passcodeHash', 'anonId', 'userId']),
-)
+const insertBase = insertPrimitive
+	.mapFields(Struct.pick(['email', 'passcodeHash', 'anonId', 'userId']))
+	.mapFields(Struct.assign({evaluatedAt: DateValue}))
 
 export const Insert = Schema.Union([
 	insertBase.mapFields(
@@ -82,7 +83,7 @@ export const ByEmailAndEntityId = Schema.Union([
 
 const updateBase = selectPrimitive
 	.mapFields(Struct.pick(['id', 'anonId', 'userId', 'passcodeHash']))
-	.mapFields(Struct.assign({maxAttempts: Schema.Int}))
+	.mapFields(Struct.assign({maxAttempts: Schema.Int, evaluatedAt: DateValue}))
 
 export const Update = Schema.Union([
 	updateBase.mapFields(
@@ -101,9 +102,9 @@ export const Update = Schema.Union([
 
 /// DELETE ///
 
-const withPasscodeAndEntityIdBase = selectPrimitive.mapFields(
-	Struct.pick(['id', 'anonId', 'userId', 'passcodeHash']),
-)
+const withPasscodeAndEntityIdBase = selectPrimitive
+	.mapFields(Struct.pick(['id', 'anonId', 'userId', 'passcodeHash']))
+	.mapFields(Struct.assign({evaluatedAt: DateValue}))
 
 export const WithPasscodeAndEntityId = Schema.Union([
 	withPasscodeAndEntityIdBase.mapFields(

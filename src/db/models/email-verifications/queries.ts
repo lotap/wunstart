@@ -1,6 +1,6 @@
 import {and, asc, eq, getColumns, isNotNull, or, sql} from 'drizzle-orm'
 
-import {createPreparedQuery} from '#/db/helpers/query-fns.ts'
+import {createPreparedQuery, evaluatedAtParameter} from '#/db/helpers/query-fns.ts'
 
 import {PASSCODE_EXPIRATION} from './consts.ts'
 import {activeTable, archiveTable, tableName} from './schemas.ts'
@@ -28,25 +28,27 @@ const resendFloor = sql`(${PASSCODE_EXPIRATION}::interval - interval '1 minute')
 /// INSERT ///
 
 /**
- * Inserts a verification row with its expiry from `clock_timestamp()` (execution
- * time), matching the expiry checks and writes below: a lock wait cannot revive
- * an expired row or shorten a new code's lifespan. Retention cutoffs stay on
+ * Inserts a verification row with its expiry from the caller’s evaluation time,
+ * matching the expiry checks and writes below. Retention cutoffs stay on
  * transaction-start `now()`.
  */
 export const insert = createPreparedQuery({
 	vSchema: V.Insert,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const evaluatedAt = evaluatedAtParameter()
+
+		return qx
 			.insert(activeTable)
 			.values({
 				anonId: sql.placeholder('anonId'),
 				userId: sql.placeholder('userId'),
 				email: sql.placeholder('email'),
 				passcodeHash: sql.placeholder('passcodeHash'),
-				expiresAt: sql`clock_timestamp() + ${PASSCODE_EXPIRATION}::interval`,
+				expiresAt: sql`${evaluatedAt} + ${PASSCODE_EXPIRATION}::interval`,
 			})
 			.returning({id, expiresAt, resendAvailableAt: sql<Date>`${expiresAt} - ${resendFloor}`})
-			.prepare(`${labelPrefix}_insert`),
+			.prepare(`${labelPrefix}_insert`)
+	},
 })
 
 /// SELECT ///
@@ -137,6 +139,10 @@ export const selectByEmail = createPreparedQuery({
 			.prepare(`${labelPrefix}_select_by_email`),
 })
 
+/**
+ * Read-only entry pre-check evaluated in one statement snapshot. The mutation
+ * paths lock the row and recheck against their captured evaluation time.
+ */
 export const selectFromUnexpiredByEmailAndEntityId = createPreparedQuery({
 	vSchema: V.ByEmailAndEntityId,
 	stmtFn: (qx) =>
@@ -150,7 +156,7 @@ export const selectFromUnexpiredByEmailAndEntityId = createPreparedQuery({
 						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),
 					),
 					sql`lower(${email}) = lower(${sql.placeholder('email')})`,
-					sql`${expiresAt} > clock_timestamp()`,
+					sql`${expiresAt} > statement_timestamp()`,
 				),
 			)
 			.limit(1)
@@ -190,15 +196,16 @@ export const selectExpiredByCutoff = createPreparedQuery({
 
 /**
  * Reserves one attempt before the Argon2 comparison: increments `attempts` only
- * while the row matches the same passcode hash and entity, remains unexpired,
- * and is under the per-code max. Caller must first hold the row lock from
- * {@link lockForUpdate} in the same transaction so the guards run after any
- * wait.
+ * while the row matches the same passcode hash and entity, remains unexpired
+ * at the caller’s evaluation time, and is under the per-code max. Caller must
+ * first hold the row lock from {@link lockForUpdate} in the same transaction.
  */
 export const incrementAttempts = createPreparedQuery({
 	vSchema: V.Update,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const evaluatedAt = evaluatedAtParameter()
+
+		return qx
 			.update(activeTable)
 			.set({attempts: sql`${activeTable.attempts} + 1`})
 			.where(
@@ -209,12 +216,13 @@ export const incrementAttempts = createPreparedQuery({
 						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),
 					),
 					eq(passcodeHash, sql.placeholder('passcodeHash')),
-					sql`${expiresAt} > clock_timestamp()`,
+					sql`${expiresAt} > ${evaluatedAt}`,
 					sql`${attempts} < ${sql.placeholder('maxAttempts')}`,
 				),
 			)
 			.returning({attempts})
-			.prepare(`${labelPrefix}_increment_attempts`),
+			.prepare(`${labelPrefix}_increment_attempts`)
+	},
 })
 
 /**
@@ -223,19 +231,19 @@ export const incrementAttempts = createPreparedQuery({
  * code generation, while failure weight bounds guesses across codes for every flow
  * and, for unauthenticated presentations, `_attempt-allowance.ts` bounds them
  * before the hash. Neither is touched here. Caller must first hold the row lock
- * from {@link lockByEmailAndEntityId}; the resend-floor guard and new expiry
- * share one post-lock `statement_timestamp()` snapshot.
+ * from {@link lockByEmailAndEntityId} and supply the captured `evaluatedAt`; the
+ * resend-floor guard and new expiry use that same time.
  */
 export const rotateExpiringCodeByEmail = createPreparedQuery({
 	vSchema: V.Insert,
 	stmtFn: (qx) => {
-		const at = sql`statement_timestamp()`
+		const evaluatedAt = evaluatedAtParameter()
 
 		return qx
 			.update(activeTable)
 			.set({
 				attempts: 0,
-				expiresAt: sql`${at} + ${PASSCODE_EXPIRATION}::interval`,
+				expiresAt: sql`${evaluatedAt} + ${PASSCODE_EXPIRATION}::interval`,
 				passcodeHash: sql.placeholder('passcodeHash'),
 			})
 			.where(
@@ -248,7 +256,7 @@ export const rotateExpiringCodeByEmail = createPreparedQuery({
 					// Rotation window: the row must be at least a minute old. A row minted
 					// less than a minute ago still expires past this threshold, so it fails
 					// the comparison and the re-request is refused instead of rotating.
-					sql`${expiresAt} < ${at} + ${resendFloor}`,
+					sql`${expiresAt} < ${evaluatedAt} + ${resendFloor}`,
 				),
 			)
 			.returning({id, expiresAt, resendAvailableAt: sql<Date>`${expiresAt} - ${resendFloor}`})
@@ -259,15 +267,16 @@ export const rotateExpiringCodeByEmail = createPreparedQuery({
 /// DELETE ///
 
 /**
- * Deletes the row only if it is unexpired, holds the same passcode hash and
- * entity, and matches the id. Caller must first hold the row lock from
- * {@link lockForUpdate} in the same transaction so the expiry guard runs after
- * any wait.
+ * Deletes the row only if it is unexpired at the caller’s evaluation time, holds
+ * the same passcode hash and entity, and matches the id. Caller must first hold
+ * the row lock from {@link lockForUpdate} in the same transaction.
  */
 export const deleteFromUnexpiredWithPasscodeAndEntityId = createPreparedQuery({
 	vSchema: V.WithPasscodeAndEntityId,
-	stmtFn: (qx) =>
-		qx
+	stmtFn: (qx) => {
+		const evaluatedAt = evaluatedAtParameter()
+
+		return qx
 			.delete(activeTable)
 			.where(
 				and(
@@ -277,11 +286,12 @@ export const deleteFromUnexpiredWithPasscodeAndEntityId = createPreparedQuery({
 						and(isNotNull(userId), eq(userId, sql.placeholder('userId'))),
 					),
 					eq(passcodeHash, sql.placeholder('passcodeHash')),
-					sql`${expiresAt} > clock_timestamp()`,
+					sql`${expiresAt} > ${evaluatedAt}`,
 				),
 			)
 			.returning()
-			.prepare(`${labelPrefix}_delete_from_unexpired_with_passcode_and_entity_id`),
+			.prepare(`${labelPrefix}_delete_from_unexpired_with_passcode_and_entity_id`)
+	},
 })
 
 /// ARCHIVE ///

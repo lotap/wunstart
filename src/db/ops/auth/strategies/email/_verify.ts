@@ -1,5 +1,6 @@
 import {Effect} from 'effect'
 
+import {claimAndCaptureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import {DB} from '#/db/index.ts'
 import * as emailVerificationsQueries from '#/db/models/email-verifications/queries.ts'
 import {retryRollbackSafeDb, retryTransientDb} from '#/db/ops/_retry.ts'
@@ -95,7 +96,10 @@ export const verify = Effect.fn('emailVerify')(function* (
 	const [incrementedRow] = yield* db
 		.transaction((tx) =>
 			Effect.gen(function* () {
-				const [locked] = yield* emailVerificationsQueries.lockForUpdate({id}, tx)
+				const {
+					claimed: [locked],
+					evaluatedAt,
+				} = yield* claimAndCaptureEvaluatedAt(tx, emailVerificationsQueries.lockForUpdate({id}, tx))
 
 				if (!locked) return []
 
@@ -105,6 +109,7 @@ export const verify = Effect.fn('emailVerify')(function* (
 						id,
 						passcodeHash,
 						maxAttempts: PASSCODE_MAX_ATTEMPTS_PER_CODE,
+						evaluatedAt,
 					},
 					tx,
 				)

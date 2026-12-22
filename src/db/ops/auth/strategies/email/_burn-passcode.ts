@@ -1,6 +1,6 @@
-import {sql} from 'drizzle-orm'
 import {Effect} from 'effect'
 
+import {claimAndCaptureEvaluatedAt} from '#/db/helpers/evaluated-at-fns.ts'
 import type {Tx} from '#/db/helpers/types.ts'
 import * as emailVerificationsQueries from '#/db/models/email-verifications/queries.ts'
 import {archiveTable} from '#/db/models/email-verifications/schemas.ts'
@@ -27,10 +27,13 @@ export const burnPasscode = Effect.fn('emailVerifyBurnPasscode')(function* ({
 	tx: Tx
 } & ({anonId: string} | {userId: string} | {anonId: string; userId: string})) {
 	/** Lock the row before the guarded burn delete so its expiry check runs after any wait. */
-	yield* emailVerificationsQueries.lockForUpdate({id}, tx)
+	const {evaluatedAt} = yield* claimAndCaptureEvaluatedAt(
+		tx,
+		emailVerificationsQueries.lockForUpdate({id}, tx),
+	)
 
 	const [row] = yield* emailVerificationsQueries.deleteFromUnexpiredWithPasscodeAndEntityId(
-		{id, passcodeHash, ...identityIds},
+		{id, passcodeHash, ...identityIds, evaluatedAt},
 		tx,
 	)
 
@@ -43,5 +46,5 @@ export const burnPasscode = Effect.fn('emailVerifyBurnPasscode')(function* ({
 			message: INVALID_PASSCODE_MESSAGE,
 		})
 
-	yield* tx.insert(archiveTable).values({...row, ...identityIds, verifiedAt: sql`now()`})
+	yield* tx.insert(archiveTable).values({...row, ...identityIds, verifiedAt: evaluatedAt})
 })
