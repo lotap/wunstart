@@ -17,7 +17,7 @@ import {archiveInsertPrimitive} from './validations.ts'
 /** Adds given id to the anonsArchive, handles related cascades, and removes it from anons */
 export const archive = createArchiveFn({
 	archiveValidation: archiveInsertPrimitive,
-	selectFn: queries.select,
+	selectFn: queries.lockForUpdate,
 	activeTable,
 	archiveTable,
 	cascades: (tx, id, [archiveId]) => [

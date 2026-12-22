@@ -54,6 +54,24 @@ export const select = createPreparedQuery({
 			.prepare(`${labelPrefix}_select`),
 })
 
+/**
+ * Locks one active Anon row for retirement's archive cascade. Child inserts
+ * take a key-share lock on this row through their FKs, so the lock serializes
+ * retirement with activity logging, bans, and verification inserts instead of
+ * letting the cascade delete hit 23503.
+ */
+export const lockForUpdate = createPreparedQuery({
+	vSchema: V.Select,
+	stmtFn: (qx) =>
+		qx
+			.select()
+			.from(activeTable)
+			.where(eq(id, sql.placeholder('id')))
+			.limit(1)
+			.for('update')
+			.prepare(`${labelPrefix}_lock_for_update`),
+})
+
 /** Locks the live Anon row, if any, while activity logging resolves a moved target. */
 export const lockActiveForKeyShare = createPreparedQuery({
 	vSchema: V.Select,
