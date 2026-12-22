@@ -4,7 +4,12 @@ import {EncryptJWT, jwtDecrypt} from 'jose'
 import {DateTimeUtcFromSeconds, UUID} from '#/db/helpers/validators.ts'
 
 import {AccessTokenSecretsConfig} from '../_auth-layer.ts'
-import {generateSaltedKey, getKeyFromSecretsMap, JwtHandlerError} from './_jwt-utils.ts'
+import {
+	generateSaltedKey,
+	getKeyFromSecretsMap,
+	JwtHandlerError,
+	tokenMintFailure,
+} from './_jwt-utils.ts'
 import {ACCESS_TOKEN_EXPIRATION_MILLISECONDS} from './consts.ts'
 
 /** Set the algorithm for the JWE */
@@ -48,7 +53,7 @@ export const generateAccessToken = Effect.fn('generateAccessToken')(function* ({
 				.setProtectedHeader({alg, enc, kid: keyId, s: salt})
 				.setExpirationTime(DateTime.toDate(exp))
 				.encrypt(key, {crit: {kid: true, s: true}}),
-		catch: (cause) => new JwtHandlerError({operation: 'encrypt', cause}),
+		catch: () => tokenMintFailure('encrypt'),
 	})
 
 	return {exp, token}

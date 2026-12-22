@@ -615,8 +615,10 @@ export function AbusePanel() {
 					the weight-0 expired state. Only the grace expired row is unreachable (the grace JWE
 					carries no <InlineCode>exp</InlineCode>) and omitted; its policy map still defines it.
 					Token errors at the boundary fall through to <InlineCode>signAnon</InlineCode>; only
-					infrastructure or fresh-sign failures throw 503. Refresh-token outcomes follow the policy
-					table: expired/unknown-key-id JWS, missing session, sign-out/sign-out-all, and
+					infrastructure or fresh-sign failures throw 503. Infrastructure failures on token or
+					hashing paths are logged at weight 0; an unexpected typed failure that does not conform to
+					the ops-error contract still logs at baseline weight. Refresh-token outcomes follow the
+					policy table: expired/unknown-key-id JWS, missing session, sign-out/sign-out-all, and
 					live-session failures carry weight 0, while invalid known-key-id JWS, wrong nonce, future
 					generation, and reuse replay are charged (reuse replay logs baseline weight); behavior
 					lives in <PanelLink panel="auth">Auth</PanelLink>.

@@ -1,20 +1,21 @@
 import type {env} from 'cloudflare:workers'
-import {Context, Effect, Layer, Schema} from 'effect'
+import {Context, Effect, Layer} from 'effect'
 
-/** Layer-build failure: the Workers runtime or the `AUTH_HASHER` binding is unavailable */
-class HashingBindingError extends Schema.TaggedError<
-	HashingBindingError,
-	{readonly brand: unique symbol}
->()('HashingBindingError', {
-	message: Schema.String,
-	cause: Schema.Defect(),
-}) {}
+import {AUTH_INTERNAL_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 
-const bindingError = (cause: unknown) =>
-	new HashingBindingError({
-		message:
-			'cloudflare:workers is unavailable or the AUTH_HASHER binding is missing. Run inside the Workers runtime.',
-		cause,
+import {opsFailure} from './ops-error.ts'
+
+/**
+ * Layer-build failure: the Workers runtime or the `AUTH_HASHER` binding is
+ * unavailable. Mapped to a weight-0 internal ops failure so binding outages are
+ * charged like hash failures, not as unknown baseline-weight errors.
+ */
+const bindingFailure = () =>
+	opsFailure({
+		failureCause: 'INTERNAL_ERROR',
+		rateAllowance: Infinity,
+		meta: {operation: 'binding'},
+		message: AUTH_INTERNAL_FAILURE_MESSAGE,
 	})
 
 export class HashingStub extends Context.Service<
@@ -40,15 +41,15 @@ export class HashingStub extends Context.Service<
 			HashingStub,
 			Effect.gen(function* () {
 				// The lazy import and the binding lookup each have their own typed error handler,
-				// so a missing AUTH_HASHER surfaces as HashingBindingError, not a defect
+				// so a missing AUTH_HASHER surfaces as a weight-0 internal ops failure, not a defect
 				const {env} = yield* Effect.tryPromise({
 					try: () => import('cloudflare:workers'),
-					catch: bindingError,
+					catch: bindingFailure,
 				})
 
 				return yield* Effect.try({
 					try: () => env.AUTH_HASHER.get(env.AUTH_HASHER.idFromName(name)),
-					catch: bindingError,
+					catch: bindingFailure,
 				})
 			}),
 		)

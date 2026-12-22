@@ -7,9 +7,31 @@ import {hkdf, randomBytes} from 'node:crypto'
 import {Effect, Redacted, Schema} from 'effect'
 import {errors, type JWTHeaderParameters} from 'jose'
 
+import {AUTH_INTERNAL_FAILURE_MESSAGE} from '#/db/ops/auth/messages.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 
-import {AUTH_INTERNAL_FAILURE_MESSAGE} from './_messages.ts'
+/** Operation names recorded on a `JwtHandlerError`. */
+const JWT_HANDLER_OPERATIONS = ['sign', 'verify', 'encrypt', 'decrypt', 'parse'] as const
+
+/** Operation names recorded on a token infrastructure failure. */
+type TokenInfrastructureOperation = (typeof JWT_HANDLER_OPERATIONS)[number] | 'hkdf'
+
+/**
+ * Weight-0 internal ops failure for token infrastructure paths. Mapped before
+ * `createOpsFn` so infrastructure failures never log as UNKNOWN baseline
+ * weight; meta keeps only the operation.
+ */
+const tokenInfrastructureFailure = (operation: TokenInfrastructureOperation) =>
+	opsFailure({
+		failureCause: 'INTERNAL_ERROR',
+		rateAllowance: Infinity,
+		meta: {operation},
+		message: AUTH_INTERNAL_FAILURE_MESSAGE,
+	})
+
+/** Ops failure for a token-mint infrastructure failure (HKDF, sign, encrypt). */
+export const tokenMintFailure = (operation: 'sign' | 'encrypt' | 'hkdf') =>
+	tokenInfrastructureFailure(operation)
 
 /** Infrastructure failure while deriving a token key. */
 class JwtKeyDerivationError extends Schema.TaggedError<
@@ -52,7 +74,11 @@ export function deriveHashKey({
 	})
 }
 
-/** Generates a salt and uses {@link deriveHashKey} to generate a unique key for a token purpose */
+/**
+ * Mint-path key derivation maps HKDF failures to a weight-0 internal ops
+ * failure. Verification intentionally keeps `JwtKeyDerivationError` inside
+ * `JwtHandlerError` so `jwtFailureVerdict` still classifies it as `hkdf`.
+ */
 export const generateSaltedKey = Effect.fn('generateSaltedKey')(function* (
 	secretsEntries: [keyId: string, secret: Redacted.Redacted][],
 	purpose: TokenPurpose,
@@ -61,7 +87,12 @@ export const generateSaltedKey = Effect.fn('generateSaltedKey')(function* (
 
 	const [keyId, secret] = secretsEntries[0]
 	const salt = randomBytes(32).toString('base64url')
-	const key = yield* deriveHashKey({secret: Redacted.value(secret), salt, purpose})
+
+	const key = yield* deriveHashKey({
+		secret: Redacted.value(secret),
+		salt,
+		purpose,
+	}).pipe(Effect.mapError(() => tokenMintFailure('hkdf')))
 
 	return {keyId, salt, key}
 })
@@ -106,12 +137,12 @@ export function getKeyFromSecretsMap(
 	}
 }
 
-/** Tagged Error for capturing if `jose` functions throw while reading/writing tokens */
+/** Tagged Error for capturing if `jose` functions throw while reading or unpacking tokens */
 export class JwtHandlerError extends Schema.TaggedError<
 	JwtHandlerError,
 	{readonly brand: unique symbol}
 >()('JwtHandlerError', {
-	operation: Schema.Literals(['sign', 'verify', 'encrypt', 'decrypt', 'parse'] as const),
+	operation: Schema.Literals(JWT_HANDLER_OPERATIONS),
 	cause: Schema.Defect(),
 }) {}
 
@@ -162,10 +193,4 @@ export type TokenFailurePolicy = {
  * by type; the contract's dedicated classes exist for the boundaries that classify
  * (`verify-auth`, `runOp`), and this is intentionally erased to `INTERNAL_ERROR`.
  */
-export const hkdfFailure = (error: JwtHandlerError) =>
-	opsFailure({
-		failureCause: 'INTERNAL_ERROR',
-		rateAllowance: Infinity,
-		meta: {operation: error.operation},
-		message: AUTH_INTERNAL_FAILURE_MESSAGE,
-	})
+export const hkdfFailure = (error: JwtHandlerError) => tokenInfrastructureFailure(error.operation)

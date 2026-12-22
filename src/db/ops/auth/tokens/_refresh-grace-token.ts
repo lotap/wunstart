@@ -8,7 +8,12 @@ import {Effect, Schema} from 'effect'
 import {EncryptJWT, jwtDecrypt} from 'jose'
 
 import {RefreshGraceTokenSecretsConfig} from '../_auth-layer.ts'
-import {generateSaltedKey, getKeyFromSecretsMap, JwtHandlerError} from './_jwt-utils.ts'
+import {
+	generateSaltedKey,
+	getKeyFromSecretsMap,
+	JwtHandlerError,
+	tokenMintFailure,
+} from './_jwt-utils.ts'
 import {generateNonce} from './_refresh-token.ts'
 
 const alg = 'dir'
@@ -49,7 +54,7 @@ export const encryptRefreshGraceToken = Effect.fn('encryptRefreshGraceToken')(fu
 			new EncryptJWT({previousNonce, nonce, generation})
 				.setProtectedHeader({alg, enc, kid: keyId, s: salt})
 				.encrypt(key, {crit: {kid: true, s: true}}),
-		catch: (cause) => new JwtHandlerError({operation: 'encrypt', cause}),
+		catch: () => tokenMintFailure('encrypt'),
 	})
 })
 

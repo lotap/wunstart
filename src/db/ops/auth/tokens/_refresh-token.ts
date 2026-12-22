@@ -11,7 +11,12 @@ import {DateTimeUtcFromSeconds, UUID} from '#/db/helpers/validators.ts'
 import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 
 import {RefreshTokenSecretsConfig} from '../_auth-layer.ts'
-import {generateSaltedKey, getKeyFromSecretsMap, JwtHandlerError} from './_jwt-utils.ts'
+import {
+	generateSaltedKey,
+	getKeyFromSecretsMap,
+	JwtHandlerError,
+	tokenMintFailure,
+} from './_jwt-utils.ts'
 
 /** Set the algorithm for the JWS */
 const alg = 'HS256'
@@ -71,7 +76,7 @@ export const generateRefreshToken = Effect.fn('generateRefreshToken')(function* 
 				.setProtectedHeader({alg, kid: keyId, s: salt})
 				.setExpirationTime(DateTime.toDate(exp))
 				.sign(key, {crit: {kid: true, s: true}}),
-		catch: (cause) => new JwtHandlerError({operation: 'sign', cause}),
+		catch: () => tokenMintFailure('sign'),
 	})
 })
 

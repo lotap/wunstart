@@ -21,6 +21,9 @@ export const GENERIC_AUTH_FAILURE_MESSAGE = 'Something went wrong. Please try ag
 export const AUTH_ATTEMPT_ALLOWANCE_EXHAUSTED_MESSAGE =
 	'Too many attempts. Give it a few minutes and try again.'
 
+/** Generic fallback for an auth infrastructure failure the client can only retry. */
+export const AUTH_INTERNAL_FAILURE_MESSAGE = 'Something went wrong. Please try again later.'
+
 /** The sudo lease behind a protected action has lapsed. */
 export const VERIFICATION_EXPIRED_MESSAGE =
 	'Your verification has expired. Re-verify, then try again.'

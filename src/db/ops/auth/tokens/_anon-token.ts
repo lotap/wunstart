@@ -19,7 +19,12 @@ import {
 import {ANON_COOKIE_WEEKS} from '#/db/ops/auth/anons/consts.ts'
 
 import {AnonTokenSecretsConfig} from '../_auth-layer.ts'
-import {generateSaltedKey, getKeyFromSecretsMap, JwtHandlerError} from './_jwt-utils.ts'
+import {
+	generateSaltedKey,
+	getKeyFromSecretsMap,
+	JwtHandlerError,
+	tokenMintFailure,
+} from './_jwt-utils.ts'
 
 /** Set the algorithm for the JWS */
 const alg = 'HS256'
@@ -101,7 +106,7 @@ export const generateAnonToken = Effect.fn('generateAnonToken')(function* ({
 				 */
 				.setExpirationTime(DateTime.toDateUtc(DateTime.add(now, {weeks: ANON_COOKIE_WEEKS})))
 				.sign(key),
-		catch: (cause) => new JwtHandlerError({operation: 'sign', cause}),
+		catch: () => tokenMintFailure('sign'),
 	})
 
 	return {token, payload}

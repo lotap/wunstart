@@ -57,8 +57,8 @@ const _signAnon = Effect.fn('signAnon')(function* ({
 })
 
 /**
- * Generate a anon token as an operation
- * There are no expected errors for this activity, so errors will be logged as UNKNOWN
+ * Generate an anon token as an operation.
+ * Mint infrastructure failures map to weight-0 INTERNAL_ERROR ops failures.
  */
 export const signAnon = createOpsFn({
 	fn: _signAnon,
