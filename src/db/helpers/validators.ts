@@ -133,3 +133,7 @@ export const DateFromDateTimeUtc = Schema.DateTimeUtc.pipe(
 )
 
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThan(0))
+
+export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
+
+export const NonNegativeBigInt = Schema.BigInt.check(Schema.isGreaterThanOrEqualToBigInt(0n))

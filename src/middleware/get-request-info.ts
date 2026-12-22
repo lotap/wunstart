@@ -29,11 +29,19 @@ const decodeHeaderValue = (value: string) => {
 	}
 }
 
+/** Cut to `maxLength` UTF-16 code units without leaving a split surrogate pair. */
+const truncateHeader = (value: string, maxLength: number) => {
+	const sliced = value.slice(0, maxLength)
+	const last = sliced.charCodeAt(sliced.length - 1)
+
+	return last >= 0xd800 && last <= 0xdbff ? sliced.slice(0, -1) : sliced
+}
+
 /** Normalize an optional geolocation header to a bounded value, or null when absent/empty */
 const geoHeaderValue = (header: string, maxLength: number) => {
 	const raw = getRequestHeader(header)
 
-	return raw ? decodeHeaderValue(raw.trim()).slice(0, maxLength) || null : null
+	return raw ? truncateHeader(decodeHeaderValue(raw.trim()), maxLength) || null : null
 }
 
 /** Read the `cf-timezone` visitor-location header, returning null when absent or not a valid IANA zone */
@@ -95,16 +103,18 @@ export const getRequestInfo = createMiddleware().server(({next}) => {
 
 	const ipAddress = canonicalIp(resolvedIp)
 
-	const userAgent = (getRequestHeader('user-agent') ?? 'unknown')
-		.trim()
-		.slice(0, USER_AGENT_MAX_LENGTH)
+	const userAgent =
+		truncateHeader((getRequestHeader('user-agent') ?? 'unknown').trim(), USER_AGENT_MAX_LENGTH) ||
+		'unknown'
 
 	/**
 	 * Geolocation varies by provider; defaults to Cloudflare's visitor-location headers.
 	 * Country falls back to `XX` (CF's own "unknown client country" sentinel), while
 	 * city/region/timezone stay null when absent — absence is not a place
 	 */
-	const country = (getRequestHeader('cf-ipcountry') || 'XX').trim().slice(0, COUNTRY_MAX_LENGTH)
+	const country =
+		truncateHeader((getRequestHeader('cf-ipcountry') || 'XX').trim(), COUNTRY_MAX_LENGTH) || 'XX'
+
 	const city = geoHeaderValue('cf-ipcity', CITY_MAX_LENGTH)
 	const region = geoHeaderValue('cf-region-code', REGION_MAX_LENGTH)
 	const timezone = timezoneHeaderValue()

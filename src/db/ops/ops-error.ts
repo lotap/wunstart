@@ -1,5 +1,6 @@
 import {Cause, Option, Schema, Struct} from 'effect'
 
+import {NonNegativeInt} from '#/db/helpers/validators.ts'
 import {
 	EXCESSIVE_ACTIVITIES_THRESHOLD,
 	ACTIVITIES_BASELINE_WEIGHT,
@@ -14,7 +15,7 @@ import {InsertFailureVariant} from '#/db/models/activities/validations.ts'
  */
 const OpsErrorActivityPayload = InsertFailureVariant.mapFields(
 	Struct.omit(['label', 'success', 'ipAddress']),
-).mapFields(Struct.evolve({weight: () => Schema.Int}))
+).mapFields(Struct.evolve({weight: () => NonNegativeInt}))
 
 /**
  * The ops-error contract: a Struct rather than a Class, because generic code

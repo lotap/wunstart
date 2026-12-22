@@ -14,25 +14,32 @@ const IPV4_TAIL = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
 
 const HEXTET = /^[\da-f]{1,4}$/
 
-/** Parse a dotted quad into octets, or null when any octet is out of range */
+/** Parse a dotted quad into octets, or null when any octet is out of range or has a leading zero */
 const parseIpv4 = (dotted: string) => {
 	const match = IPV4_TAIL.exec(dotted)
 
 	if (!match) return null
 
-	const octets = match.slice(1).map(Number)
+	const parts = match.slice(1)
+
+	if (parts.some((part) => part.length > 1 && part.startsWith('0'))) return null
+
+	const octets = parts.map(Number)
 
 	return octets.every((octet) => octet <= 255) ? octets : null
 }
 
-/** Rewrite a dotted IPv4 tail into two hexadecimal hextets, or null if absent */
+/** Rewrite a dotted IPv4 tail into two hexadecimal hextets, or null if absent or invalid */
 const expandIpv4Tail = (ipAddress: string) => {
-	const separator = ipAddress.lastIndexOf(':'),
-		match = IPV4_TAIL.exec(ipAddress.slice(separator + 1))
+	const separator = ipAddress.lastIndexOf(':')
 
-	if (separator < 0 || !match) return null
+	if (separator < 0) return null
 
-	const [a = 0, b = 0, c = 0, d = 0] = match.slice(1).map(Number)
+	const octets = parseIpv4(ipAddress.slice(separator + 1))
+
+	if (!octets) return null
+
+	const [a = 0, b = 0, c = 0, d = 0] = octets
 
 	return `${ipAddress.slice(0, separator + 1)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`
 }

@@ -1,7 +1,7 @@
 import {createInsertSchema, createSelectSchema} from 'drizzle-orm/effect-schema'
 import {Effect, Schema, Struct} from 'effect'
 
-import {PositiveInt, UUID, withNullDefault} from '#/db/helpers/validators.ts'
+import {NonNegativeBigInt, PositiveInt, UUID, withNullDefault} from '#/db/helpers/validators.ts'
 
 import {PENALTY_INTERVAL_INITIAL_SECONDS} from './consts.ts'
 import {activeTable} from './schemas.ts'
@@ -32,7 +32,12 @@ const insertBaseVariant = insertPrimitive
 			ipNetwork: (field) => field.pipe(withNullDefault),
 			userId: (field) => field.pipe(withNullDefault),
 			usersArchiveId: (field) => field.pipe(withNullDefault),
-			totalWeight: (field) => field.pipe(Schema.withDecodingDefault(Effect.succeed(BigInt(0)))),
+			totalWeight: (field) =>
+				field
+					.pipe(Schema.withDecodingDefault(Effect.succeed(BigInt(0))))
+					.check(
+						Schema.makeFilter((value: bigint | undefined) => value === undefined || value >= 0n),
+					),
 		}),
 	)
 	.mapFields(Struct.assign({penaltySeconds: PenaltySeconds}))
@@ -88,7 +93,7 @@ export const Select = selectPrimitive.mapFields(Struct.pick(['id']))
 export const ExtendMany = Schema.Struct({
 	ids: Schema.Array(UUID),
 	activityId: UUID,
-	weightDelta: Schema.BigInt,
+	weightDelta: NonNegativeBigInt,
 }).check(
 	Schema.makeFilter(({ids}) => ids.length > 0, {
 		message: 'ExtendBans: ids must not be empty',

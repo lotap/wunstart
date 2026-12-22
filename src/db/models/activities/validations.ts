@@ -42,7 +42,11 @@ const InsertBaseVariant = insertPrimitive
 			userId: (field) => field.pipe(withNullDefault),
 			usersArchiveId: (field) => field.pipe(withNullDefault),
 			weight: (field) =>
-				field.pipe(Schema.withDecodingDefault(Effect.succeed(ACTIVITIES_BASELINE_WEIGHT))),
+				field
+					.pipe(Schema.withDecodingDefault(Effect.succeed(ACTIVITIES_BASELINE_WEIGHT)))
+					.check(
+						Schema.makeFilter((value: number | undefined) => value === undefined || value >= 0),
+					),
 		}),
 	)
 
