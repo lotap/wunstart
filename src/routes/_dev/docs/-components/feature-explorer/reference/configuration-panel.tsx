@@ -114,8 +114,9 @@ export function ConfigurationPanel() {
 					For the dev server and db scripts, file values win over exported shell variables. The
 					exceptions are the VPS cron jobs — <InlineCode>archive-old-activities</InlineCode>,{' '}
 					<InlineCode>purge-auth-attempts</InlineCode>,{' '}
-					<InlineCode>purge-restore-grants</InlineCode>, and{' '}
-					<InlineCode>scrub-expired-recovery-anchors</InlineCode> — which read an exported{' '}
+					<InlineCode>purge-restore-grants</InlineCode>,{' '}
+					<InlineCode>scrub-expired-recovery-anchors</InlineCode>, and{' '}
+					<InlineCode>archive-expired-email-verifications</InlineCode> — which read an exported{' '}
 					<InlineCode>DATABASE_URL</InlineCode> first because production has no files. Alchemy{' '}
 					<InlineCode>plan</InlineCode> and <InlineCode>deploy</InlineCode> instead resolve the
 					exported shell environment through Varlock against <InlineCode>.env.schema</InlineCode>;

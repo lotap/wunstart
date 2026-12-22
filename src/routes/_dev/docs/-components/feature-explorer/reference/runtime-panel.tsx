@@ -58,8 +58,9 @@ export function RuntimePanel() {
 					hasher Durable Object and exports the Start fetch handler plus a scheduled cron. The daily
 					job runs at 06:30 UTC: it archives activities past the retention window, deletes
 					auth-attempt rows (network, claimed-email, and account targets) past their retention
-					window, hard-deletes restore grants past the retention window beyond their expiry, and
-					scrubs expired recovery-anchor addresses past their retention window. See{' '}
+					window, hard-deletes restore grants past the retention window beyond their expiry, scrubs
+					expired recovery-anchor addresses past their retention window, and archives expired
+					email-verification rows past their retention window. See{' '}
 					<PanelLink panel="abuse">Rate limits & bans</PanelLink> and{' '}
 					<PanelLink panel="auth">Auth</PanelLink> for the owners.
 				</Prose>
@@ -69,9 +70,10 @@ export function RuntimePanel() {
 					<InlineCode>bun run archive-old-activities</InlineCode>,{' '}
 					<InlineCode>bun run purge-auth-attempts</InlineCode>,{' '}
 					<InlineCode>bun run purge-restore-grants</InlineCode>, and{' '}
-					<InlineCode>bun run scrub-expired-recovery-anchors</InlineCode> are the same four jobs for
-					a VPS cron. They read an exported <InlineCode>DATABASE_URL</InlineCode> first, then{' '}
-					<InlineCode>.env.local</InlineCode>, then <InlineCode>.env</InlineCode>, because
+					<InlineCode>bun run scrub-expired-recovery-anchors</InlineCode>, and{' '}
+					<InlineCode>bun run archive-expired-email-verifications</InlineCode> are the same five
+					jobs for a VPS cron. They read an exported <InlineCode>DATABASE_URL</InlineCode> first,
+					then <InlineCode>.env.local</InlineCode>, then <InlineCode>.env</InlineCode>, because
 					production may have no env files.
 				</Prose>
 			</PanelSection>

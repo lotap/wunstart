@@ -50,18 +50,21 @@ export function EmailPanel() {
 						A re-request replaces the active row once the current code is about a minute old (
 						<InlineCode>rotateExpiringCodeByEmail</InlineCode> in{' '}
 						<InlineCode>src/db/models/email-verifications/queries.ts</InlineCode>). The attempt
-						counter is per code and starts fresh with the new passcode by design. Signed-out
-						verification charges <InlineCode>enforceAuthAttemptAllowance</InlineCode> (the network
-						target always, the claimed email unless the known-network escape applies) and failure
-						weight. Signed-in credential operations — <InlineCode>passwordReverify</InlineCode>,{' '}
-						<InlineCode>emailReverify</InlineCode>, <InlineCode>emailChange</InlineCode>, and
-						signed-in passcode requests/sends — charge the <InlineCode>ACCOUNT</InlineCode> attempt
-						allowance before hashing or sending; the per-code attempt limit (
-						<InlineCode>PASSCODE_MAX_ATTEMPTS_PER_CODE</InlineCode>, distinct from the auth attempt
-						allowance) and failure weight also bound guesses. Auth logging excludes{' '}
-						<InlineCode>USER</InlineCode> scope, so signed-in failures and sends never weigh on a{' '}
-						<InlineCode>USER</InlineCode> ban. The targets, allowances, and ban scopes live in{' '}
-						<PanelLink panel="abuse">Rate limits & bans</PanelLink>.
+						counter is per code and starts fresh with the new passcode by design. An exhausted row
+						stays active but refuses further guesses until expiry or resend, so a correct check
+						already in flight can finish; the daily archive job moves expired rows past{' '}
+						<InlineCode>EMAIL_VERIFICATION_RETENTION_WINDOW</InlineCode> to the archive twin.
+						Signed-out verification charges <InlineCode>enforceAuthAttemptAllowance</InlineCode>{' '}
+						(the network target always, the claimed email unless the known-network escape applies)
+						and failure weight. Signed-in credential operations —{' '}
+						<InlineCode>passwordReverify</InlineCode>, <InlineCode>emailReverify</InlineCode>,{' '}
+						<InlineCode>emailChange</InlineCode>, and signed-in passcode requests/sends — charge the{' '}
+						<InlineCode>ACCOUNT</InlineCode> attempt allowance before hashing or sending; the
+						per-code attempt limit (<InlineCode>PASSCODE_MAX_ATTEMPTS_PER_CODE</InlineCode>,
+						distinct from the auth attempt allowance) and failure weight also bound guesses. Auth
+						logging excludes <InlineCode>USER</InlineCode> scope, so signed-in failures and sends
+						never weigh on a <InlineCode>USER</InlineCode> ban. The targets, allowances, and ban
+						scopes live in <PanelLink panel="abuse">Rate limits & bans</PanelLink>.
 					</PanelRow>
 					<PanelRow label="Deliverable mail" labelVariant="text">
 						The code is rendered before the verification row commits. A render failure fails the op;

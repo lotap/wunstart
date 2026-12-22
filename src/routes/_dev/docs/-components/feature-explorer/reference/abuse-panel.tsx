@@ -505,10 +505,12 @@ export function AbusePanel() {
 						failures share a message is the response contract below.
 					</PanelRow>
 					<PanelRow label="rate-limit denial">
-						Carries the full {threshold}. A denial extends only active bans for scopes its activity
-						targets and counts toward (IP, Anon when carried, User when opted in), so a
-						credential-only refusal does not extend a <InlineCode>FAILED_CREDENTIAL</InlineCode>{' '}
-						ban; the response is a direct 429 per the contract below.
+						Carries the full {threshold}. A denial extends active bans and can create a new
+						one-minute ban for clean scopes its activity targets and counts toward (IP, Anon when
+						carried, User when opted in), so a credential-only refusal never carries
+						<InlineCode>failedCredential</InlineCode> and neither extends nor creates a{' '}
+						<InlineCode>FAILED_CREDENTIAL</InlineCode> ban; the response is a direct 429 per the
+						contract below.
 					</PanelRow>
 					<PanelRow label="auth attempt allowance denial">
 						Zero. The auth attempt allowance bounds pre-hash work and is audited; the denial adds no

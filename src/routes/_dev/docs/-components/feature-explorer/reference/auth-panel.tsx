@@ -240,7 +240,7 @@ const authFlows: FeatureFlow[] = [
 			'Checks rate limits and bans before issuing or verifying a code.',
 			'A registered anon whose row is missing is replaced with a fresh identity and the request retried once.',
 			'New emails create the account and session. Local email lands in Mailpit.',
-			'Failed sends best-effort archive the verification row: concurrent-rotation/missing-row races are swallowed; other failures are logged and an immediate retry can still hit the resend floor. Wrong codes count up to the verifier’s attempt limit before the row is archived.',
+			'Failed sends best-effort archive the verification row: concurrent-rotation/missing-row races are swallowed; other failures are logged and an immediate retry can still hit the resend floor. Wrong codes consume the per-code attempt budget; exhausting it refuses further guesses until expiry or resend, leaving an in-flight correct check able to burn the row.',
 			'A sign-up race against an existing email falls back to sign-in with the already-verified code.',
 		],
 		mailpit: true,
@@ -691,10 +691,10 @@ export function AuthPanel() {
 						gate.
 					</PanelRow>
 					<PanelRow label="attempts">
-						{PASSCODE_MAX_ATTEMPTS_PER_CODE} wrong codes retire the row (
+						{PASSCODE_MAX_ATTEMPTS_PER_CODE} wrong codes exhaust the row (
 						<InlineCode>PASSCODE_MAX_ATTEMPTS_PER_CODE</InlineCode> in{' '}
-						<InlineCode>src/db/ops/auth/strategies/email/consts.ts</InlineCode>). The counter is
-						scoped to one code generation and restarts when a re-request rotates the code.
+						<InlineCode>src/db/ops/auth/strategies/email/consts.ts</InlineCode>). It stays active;
+						further guesses fail until expiry/resend and rotation restarts the counter.
 					</PanelRow>
 					<PanelRow label="storage">
 						Only the Argon2id hash is stored. A send failure best-effort archives the row (guarded

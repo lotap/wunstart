@@ -185,6 +185,9 @@ const logActivityAndHandleBans = Effect.fn('logActivityAndHandleBans')(function*
 				 * be opted in. The fresh lookup queries only targeted, opted-in
 				 * scopes; this guard still checks each row so a scope without a
 				 * target or the USER opt-in can never extend or create a ban.
+				 * A full-weight denial therefore also creates a new ban for a clean
+				 * targeted scope (for example a new network during a credential
+				 * ban), while omitting failedCredential keeps credential scope out.
 				 *
 				 * This prevents denied requests from compounding an unrelated ban's
 				 * penalty indefinitely.
