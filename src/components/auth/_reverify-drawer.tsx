@@ -23,6 +23,7 @@ import {useHasSudo} from '#/contexts/has-sudo.tsx'
 import {useConfiguredAppForm, validateAfterFirstSubmit} from '#/hooks/use-app-form.ts'
 import {PasscodeCredentials, PasswordCredentials} from '#/isomorphic/validations/auth.ts'
 import {Password} from '#/isomorphic/validators.ts'
+import {getUserFacingMessage} from '#/lib/user-facing-error.ts'
 import {handleEmailRequestPasscodeFromSession} from '#/server-fns/handle-email-request-passcode-from-session.ts'
 import {handleEmailReverify} from '#/server-fns/handle-email-reverify.ts'
 import {handleGetUserProfile} from '#/server-fns/handle-get-user-profile.ts'
@@ -91,10 +92,7 @@ function ReverifyEmailForm({email}: {email: string}) {
 							recoverDeadSession(error)
 							toast.add({
 								type: 'error',
-								title:
-									error instanceof Error
-										? error.message
-										: 'Something went wrong on our end. Please try again later.',
+								title: getUserFacingMessage(error),
 							})
 						}
 					}}

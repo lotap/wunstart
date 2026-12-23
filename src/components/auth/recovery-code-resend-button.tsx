@@ -5,6 +5,7 @@ import {useState} from 'react'
 import {PendingActionButton} from '#/components/global/pending-action-button.tsx'
 import {FieldDescription} from '#/components/ui/field.tsx'
 import {toast} from '#/components/ui/toast.tsx'
+import {getUserFacingMessage} from '#/lib/user-facing-error.ts'
 
 import {SLOW_AUTH_REQUEST_NOTICE} from './slow-auth-request-notice.ts'
 
@@ -63,10 +64,7 @@ export function RecoveryCodeResendButton({
 					} catch (error) {
 						toast.add({
 							type: 'error',
-							title:
-								error instanceof Error
-									? error.message
-									: 'Something went wrong on our end. Please try again later.',
+							title: getUserFacingMessage(error),
 						})
 					}
 				}}

@@ -22,7 +22,7 @@ const OpsErrorActivityPayload = InsertFailureVariant.mapFields(
 
 /**
  * The ops-error contract: a Struct rather than a Class, because generic code
- * (createOpsFn's sanitizer, logFailedActivity, sanitizeErrors) must recognize
+ * (createOpsFn's sanitizer, logFailedActivity, the HTTP error boundaries) must recognize
  * any conforming error by structural shape, not by class identity. The
  * conformers are OpsError, RateLimitError, and ops' own duck-typed
  * TaggedError subclasses. Classes are the conformers; this Struct is the
@@ -34,7 +34,7 @@ const OpsErrorActivityPayload = InsertFailureVariant.mapFields(
  *
  * - preserved (not wrapped) by the `createOpsFn` error sanitizer
  * - persisted with its own activity data by `logFailedActivity`
- * - surfaced with its own message by `sanitizeErrors` at the HTTP boundary
+ * - surfaced with its own message by the HTTP error boundaries
  * - inspectable by `runOp` recovery hooks
  *
  * `OpsError` is the generic built-in conformer, and ops declare their own

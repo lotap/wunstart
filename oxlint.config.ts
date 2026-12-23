@@ -228,6 +228,14 @@ const config = defineConfig({
 				TextEncoder: 'readonly',
 			},
 		},
+
+		/// CLIENT ERROR COPY ///
+		{
+			files: ['src/lib/user-facing-error.ts'],
+			globals: {
+				console: 'readonly',
+			},
+		},
 	],
 })
 

@@ -100,7 +100,7 @@ export const handleEmailRequestPasscode = createAnonServerFn({method: 'POST'})
 
 				/**
 				 * A second miss is not a loop: drop the identity and ask for a reload.
-				 * The 400 is final; `sanitizeErrors` owns the 422 rewrite.
+				 * The 400 is final; the server-fn error boundary owns the 422 rewrite.
 				 */
 				deleteCookie(ANON_TOKEN_COOKIE_NAME, anonCookieConfig)
 				throwKnownServerError(400, ANON_SESSION_EXPIRED_MESSAGE)

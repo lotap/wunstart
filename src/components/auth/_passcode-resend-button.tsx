@@ -6,6 +6,7 @@ import {useEffect, useState} from 'react'
 
 import {PendingActionButton} from '#/components/global/pending-action-button.tsx'
 import {toast} from '#/components/ui/toast.tsx'
+import {getUserFacingMessage} from '#/lib/user-facing-error.ts'
 
 import {useDeadSessionRecovery} from './_hooks.ts'
 import type {PasscodeRequestQueryOptions, PasscodeRequestResult} from './_utils.ts'
@@ -84,10 +85,7 @@ export function PasscodeResendButton({
 
 					toast.add({
 						type: 'error',
-						title:
-							error instanceof Error
-								? error.message
-								: 'Something went wrong on our end. Please try again later.',
+						title: getUserFacingMessage(error),
 					})
 				}
 			}}

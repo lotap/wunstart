@@ -6,6 +6,7 @@ import {clearAuthFormState} from '#/components/auth/auth-form-storage.ts'
 import {clearIdentityCache} from '#/components/auth/identity-cache.ts'
 import {clearLastUsedEmail} from '#/components/auth/last-used-email.ts'
 import {toast} from '#/components/ui/toast.tsx'
+import {getUserFacingMessage} from '#/lib/user-facing-error.ts'
 import {handleSignOutAll} from '#/server-fns/handle-sign-out-all.ts'
 
 export function useSignOutAll() {
@@ -24,7 +25,7 @@ export function useSignOutAll() {
 			toast.add({
 				type: 'error',
 				title: 'Sign out all failed',
-				description: error instanceof Error ? error.message : 'Please try again.',
+				description: getUserFacingMessage(error),
 			})
 		}
 	}

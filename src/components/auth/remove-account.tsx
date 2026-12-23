@@ -16,6 +16,7 @@ import {
 import {Spinner} from '#/components/ui/spinner.tsx'
 import {toast} from '#/components/ui/toast.tsx'
 import {RESTORE_WINDOW} from '#/db/models/user-restore-grants/consts.ts'
+import {getUserFacingMessage} from '#/lib/user-facing-error.ts'
 import {handleRemoveUser} from '#/server-fns/handle-remove-user.ts'
 
 import {useDeadSessionRecovery} from './_hooks.ts'
@@ -79,10 +80,7 @@ function ConfirmRemoval({closeRemoveAccountDrawer}: {closeRemoveAccountDrawer?: 
 										recoverDeadSession(error)
 										toast.add({
 											type: 'error',
-											title:
-												error instanceof Error
-													? error.message
-													: 'Something went wrong on our end. Please try again later.',
+											title: getUserFacingMessage(error),
 										})
 									}
 								}}

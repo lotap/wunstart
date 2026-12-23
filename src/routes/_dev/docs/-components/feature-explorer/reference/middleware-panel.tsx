@@ -26,13 +26,18 @@ const middlewareLayers = [
 			{
 				name: 'sanitizeErrors',
 				description:
-					'Ops errors become 422 responses with their client-safe message. Known server errors pass through; everything else becomes a generic 500 with the cause kept for logs.',
+					'Ops errors become 422 responses with their client-safe message. Known server errors keep their status and message; everything else becomes a generic 500 with the cause kept for logs. This request pass covers router requests; sanitizeServerFnErrors applies the same mapping inside every server function.',
 			},
 		],
 	},
 	{
 		label: 'Function',
 		items: [
+			{
+				name: 'sanitizeServerFnErrors',
+				description:
+					'Sanitizes handler and middleware rejections before the framework serializes them as an error result; an unexpected failure is generic 500 copy, never the raw error text or a 200 error envelope.',
+			},
 			{
 				name: 'serverFnNoStore',
 				description:
@@ -145,6 +150,15 @@ export function MiddlewarePanel() {
 						</section>
 					))}
 				</div>
+
+				<Prose>
+					On the client, <InlineCode>serverFnFetch</InlineCode> rejects responses Start did not tag
+					(leaving only redirect and not-found JSON) with generic copy, so an edge or proxy error
+					cannot become a server-fn result or an HTML error message.{' '}
+					<InlineCode>markServerFnErrors</InlineCode> marks server-fn rejections as user-facing, and
+					forms and toasts show that sanitized message or fall back to generic copy for client
+					errors.
+				</Prose>
 
 				<Prose>
 					Every handler gets the verified context: <InlineCode>ipAddress</InlineCode>,{' '}

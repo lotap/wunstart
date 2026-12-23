@@ -12,6 +12,7 @@ import {OnSubmitErrors} from '#/components/form-fields/on-submit-errors.tsx'
 import {OtpField} from '#/components/form-fields/otp.tsx'
 import {PasswordField} from '#/components/form-fields/password.tsx'
 import {SubmitButton} from '#/components/form-fields/submit-button.tsx'
+import {getUserFacingMessage} from '#/lib/user-facing-error.ts'
 
 const {fieldComponent} = getFormHookHelpers()
 
@@ -106,10 +107,7 @@ const createFormOptions = <T extends object>({
 				return undefined
 			} catch (error) {
 				return createValidationError({
-					form:
-						error instanceof Error
-							? error.message
-							: 'Something went wrong on our end. Please try again later.',
+					form: getUserFacingMessage(error),
 					fields: {},
 				})
 			}
