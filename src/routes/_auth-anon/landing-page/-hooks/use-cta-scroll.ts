@@ -223,7 +223,7 @@ export function useCtaScroll({
 			 */
 			const shaderShift = Math.max(0, sectionRect.top)
 
-			if (!shaderCanvas || !shaderCanvas.isConnected) {
+			if (!shaderCanvas?.isConnected) {
 				shaderCanvas = shaderFrameRef.current?.querySelector('canvas') ?? null
 			}
 

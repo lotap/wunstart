@@ -1,7 +1,9 @@
 import {defineRule} from '@oxlint/plugins'
 import type {ESTree} from '@oxlint/plugins'
 
-function isFailedCredentialKey(property: ESTree.ObjectProperty): boolean {
+function isFailedCredentialKey(
+	property: ESTree.ObjectProperty | ESTree.ObjectMethodProperty,
+): boolean {
 	if (property.computed) return false
 	const key = property.key
 

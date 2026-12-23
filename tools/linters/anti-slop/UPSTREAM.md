@@ -149,3 +149,24 @@ group-singleline-bindings”)
 - Baseline remains `13909c9` plus the selected PRs above. A future
   update must reconcile these unmerged changes again until upstream
   merges or supersedes them.
+
+## 2026-12-22 upstream check (no source changes)
+
+- Base/baseline: remains `13909c9` plus the selected PRs from
+  2026-11-15. Upstream `main` is `63dbb09f73438e550a6991dc6d778f979ffbf183`
+  (2026-11-20, “docs: recommend cloudflare/oxlint-config over anti-slop”).
+- Incoming: only `README.md` and `skills/install-anti-slop/SKILL.md`
+  changed after `13909c9`; the refreshed skill bundle's `assets/anti-slop`
+  matches upstream at `13909c9`, and no `src/` changes landed.
+- Adopted: none. No new rules, fixes, or tests to port; the selected PR
+  merge in the 2026-11-15 entry remains the effective baseline.
+- Dependency/config: no rule/config changes. The updated skill note
+  recommending `cloudflare/oxlint-config` applies to fresh installs, not
+  this existing vendored setup.
+- Local compatibility fix: `effect/shared/tagged-values.ts` widens
+  `propertyName` to accept `ObjectMethodProperty` alongside
+  `ObjectProperty` for `@oxlint/plugins` 1.98 typing.
+- Verification: `bun run test:lint` passes (27 files, 752 tests);
+  `bun run check` passes.
+- Backup of the pre-check tree: `.tmp/anti-slop-backup-2026-12-22/`;
+  upstream clone at `.tmp/anti-slop-upstream/`.

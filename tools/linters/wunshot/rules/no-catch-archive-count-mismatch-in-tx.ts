@@ -58,7 +58,9 @@ function isMismatchTag(argument: ESTree.Argument): boolean {
 	return argument.type === 'Literal' && argument.value === MISMATCH_TAG
 }
 
-function isMismatchProperty(property: ESTree.ObjectProperty): boolean {
+function isMismatchProperty(
+	property: ESTree.ObjectProperty | ESTree.ObjectMethodProperty,
+): boolean {
 	if (property.computed) return false
 
 	if (property.key.type === 'Identifier') return property.key.name === MISMATCH_TAG
