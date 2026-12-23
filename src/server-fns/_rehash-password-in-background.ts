@@ -1,8 +1,9 @@
-import {Cause, Effect} from 'effect'
+import {Effect} from 'effect'
 
 import {dbLayer} from '#/db/index.ts'
 import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {rehashPassword} from '#/db/ops/auth/strategies/password/_rehash-password.ts'
+import {extractErrorProps} from '#/db/ops/ops-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 
 const warnScheduleFailure = (detail: string, cause: unknown) =>
@@ -44,7 +45,10 @@ export const rehashPasswordInBackground = async (params: {
 			// oxlint-disable-next-line effecttsgo/strict-effect-provide
 			Effect.provide([dbLayer, HashingStub.layer(userHasherKey(params.userId))]),
 			Effect.catchCause((cause) =>
-				Effect.logWarning('Failed to rehash the password after sign-in', Cause.pretty(cause)),
+				Effect.logWarning('Failed to rehash the password after sign-in', {
+					operation: 'rehashPassword',
+					...extractErrorProps(cause),
+				}),
 			),
 		),
 	)

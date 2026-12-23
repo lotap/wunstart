@@ -1,4 +1,4 @@
-import {Cause, DateTime, Effect} from 'effect'
+import {DateTime, Effect} from 'effect'
 
 import {DB} from '#/db/index.ts'
 import * as usersQueries from '#/db/models/users/queries.ts'
@@ -19,7 +19,7 @@ import {
 } from '#/db/ops/auth/sessions/_verify-live-session.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
-import {opsFailure} from '#/db/ops/ops-error.ts'
+import {extractErrorProps, opsFailure} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
 import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {PasswordCredentials} from '#/isomorphic/validations/auth.ts'
@@ -117,7 +117,10 @@ const _passwordReverify = Effect.fn('passwordReverify')(function* ({
 		if (needsRehash(passwordHash)) {
 			yield* rehashPassword({userId, password, passwordHash}).pipe(
 				Effect.catchCause((cause) =>
-					Effect.logWarning('Failed to rehash the password after reverify', Cause.pretty(cause)),
+					Effect.logWarning('Failed to rehash the password after reverify', {
+						operation: 'rehashPassword',
+						...extractErrorProps(cause),
+					}),
 				),
 			)
 		}
