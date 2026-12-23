@@ -30,7 +30,7 @@ export const activeTable = createActiveTable(
 			.references(() => activities.id),
 		scope: attributedBanScopes().notNull(),
 	},
-	(t) => [uniqueIndex(`${tableName}_activity_scope_unique`).on(t.activityId, t.scope)],
+	(t) => [uniqueIndex().on(t.activityId, t.scope)],
 )
 
 /** Archive twin of {@link activeTable}, retaining attribution for retained activity facts. */

@@ -32,7 +32,7 @@ export const activeTable = createActiveTable(
 		restoredAt: timestamp(TIMESTAMPTZ_CONFIG),
 	},
 	(t) => [
-		uniqueIndex(`${tableName}_users_archive_kind_unique`).on(t.usersArchiveId, t.kind),
+		uniqueIndex().on(t.usersArchiveId, t.kind),
 		/** The retention purge scans by window_expires_at (`deleteByCutoff`). */
 		index().on(t.windowExpiresAt),
 	],

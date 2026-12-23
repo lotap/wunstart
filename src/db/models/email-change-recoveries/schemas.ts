@@ -36,7 +36,7 @@ export const activeTable = createActiveTable(
 		lastSentAt: timestamp(TIMESTAMPTZ_CONFIG).notNull().defaultNow(),
 	},
 	(t) => [
-		uniqueIndex(`${tableName}_user_unique`).on(t.userId),
+		uniqueIndex().on(t.userId),
 		/**
 		 * The signed-out recovery page looks up every anchor for the submitted
 		 * address, so it cannot assume one row per address: the address may have

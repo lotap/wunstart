@@ -1,0 +1,123 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "698ba76b-851d-4374-98fc-0c4263634d26",
+  "prevIds": [
+    "7d7bb16b-8b68-4a85-9f9a-80c26e803e48"
+  ],
+  "footprints": [
+    {
+      "statementType": "rename_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "activity_ban_scopes",
+        "activity_ban_scopes_activity_scope_unique"
+      ],
+      "writes": [
+        "s|idx|public.activity_ban_scopes_activity_scope_unique",
+        "n|idx|public.activity_ban_scopes_activity_scope_unique",
+        "n|rel|public.activity_ban_scopes_activity_scope_unique",
+        "s|idx|public.activity_ban_scopes_activity_id_scope_index",
+        "n|idx|public.activity_ban_scopes_activity_id_scope_index",
+        "n|rel|public.activity_ban_scopes_activity_id_scope_index"
+      ],
+      "reads": [
+        "e|tbl|public.activity_ban_scopes",
+        "n|sch|public",
+        "e|col|public.activity_ban_scopes.activity_id",
+        "e|col|public.activity_ban_scopes.scope"
+      ]
+    },
+    {
+      "statementType": "rename_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "email_change_recoveries",
+        "email_change_recoveries_user_unique"
+      ],
+      "writes": [
+        "s|idx|public.email_change_recoveries_user_unique",
+        "n|idx|public.email_change_recoveries_user_unique",
+        "n|rel|public.email_change_recoveries_user_unique",
+        "s|idx|public.email_change_recoveries_user_id_index",
+        "n|idx|public.email_change_recoveries_user_id_index",
+        "n|rel|public.email_change_recoveries_user_id_index"
+      ],
+      "reads": [
+        "e|tbl|public.email_change_recoveries",
+        "n|sch|public",
+        "e|col|public.email_change_recoveries.user_id"
+      ]
+    },
+    {
+      "statementType": "rename_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "user_restore_grants",
+        "user_restore_grants_users_archive_kind_unique"
+      ],
+      "writes": [
+        "s|idx|public.user_restore_grants_users_archive_kind_unique",
+        "n|idx|public.user_restore_grants_users_archive_kind_unique",
+        "n|rel|public.user_restore_grants_users_archive_kind_unique",
+        "s|idx|public.user_restore_grants_users_archive_id_kind_index",
+        "n|idx|public.user_restore_grants_users_archive_id_kind_index",
+        "n|rel|public.user_restore_grants_users_archive_id_kind_index"
+      ],
+      "reads": [
+        "e|tbl|public.user_restore_grants",
+        "n|sch|public",
+        "e|col|public.user_restore_grants.users_archive_id",
+        "e|col|public.user_restore_grants.kind"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "rename",
+      "key": "indexes\u0000[\"public\",\"activity_ban_scopes_activity_scope_unique\"]",
+      "set": {
+        "name": "activity_ban_scopes_activity_id_scope_index"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "indexes\u0000[\"public\",\"email_change_recoveries_user_unique\"]",
+      "set": {
+        "name": "email_change_recoveries_user_id_index"
+      }
+    },
+    {
+      "op": "rename",
+      "key": "indexes\u0000[\"public\",\"user_restore_grants_users_archive_kind_unique\"]",
+      "set": {
+        "name": "user_restore_grants_users_archive_id_kind_index"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"email_change_recoveries_user_id_index\"]",
+      "set": {
+        "nameExplicit": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"user_restore_grants_users_archive_id_kind_index\"]",
+      "set": {
+        "nameExplicit": false
+      }
+    },
+    {
+      "op": "alter",
+      "key": "indexes\u0000[\"public\",\"activity_ban_scopes_activity_id_scope_index\"]",
+      "set": {
+        "nameExplicit": false
+      }
+    }
+  ]
+}
