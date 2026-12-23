@@ -82,7 +82,15 @@ export const activeTable = createActiveLogTable(
 /**
  * The activities archive table. Preserves relations while keeping the activities table small and efficient.
  */
-export const archiveTable = createArchiveLogTable(`${tableName}_archive`, {
-	...baseCols,
-	weight: smallint().notNull(),
-})
+export const archiveTable = createArchiveLogTable(
+	`${tableName}_archive`,
+	{
+		...baseCols,
+		weight: smallint().notNull(),
+	},
+	(table) => [
+		/** Account and Anon removal re-point archived activities by live target. */
+		index().on(table.userId),
+		index().on(table.anonId),
+	],
+)

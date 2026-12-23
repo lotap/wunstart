@@ -1,5 +1,5 @@
 import {sql} from 'drizzle-orm'
-import {bigint, smallint, text, timestamp, uniqueIndex, uuid} from 'drizzle-orm/pg-core'
+import {bigint, index, smallint, text, timestamp, uniqueIndex, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 import {rawSqlNowPlusInterval} from '#/db/helpers/raw-sql.ts'
@@ -39,13 +39,28 @@ export const activeTable = createActiveTable(
 	(t) => [
 		uniqueIndex('email_verifications_email_lower_anon_unique').on(sql`lower(${t.email})`, t.anonId),
 		uniqueIndex('email_verifications_email_lower_user_unique').on(sql`lower(${t.email})`, t.userId),
+		/** Retention sweep selects expired rows oldest-first. */
+		index().on(t.expiresAt),
+		/** Entity-keyed archival cascades filter by anonId or userId alone. */
+		index().on(t.anonId),
+		index().on(t.userId),
 	],
 )
 
 /** The email_verification archive table. Preserves relations while keeping the active table small and efficient */
-export const archiveTable = createArchiveTable(`${tableName}_archive`, {
-	...baseCols,
-	anonsArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => anonsArchive.archiveId),
-	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
-	verifiedAt: timestamp(TIMESTAMPTZ_CONFIG),
-})
+export const archiveTable = createArchiveTable(
+	`${tableName}_archive`,
+	{
+		...baseCols,
+		anonsArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => anonsArchive.archiveId),
+		usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
+		verifiedAt: timestamp(TIMESTAMPTZ_CONFIG),
+	},
+	(t) => [
+		/** Sign-up marks the just-archived row verified by active id. */
+		index().on(t.id),
+		/** Removal cascades re-point archived rows by entity. */
+		index().on(t.anonId),
+		index().on(t.userId),
+	],
+)

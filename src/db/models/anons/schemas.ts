@@ -1,4 +1,4 @@
-import {bigint, inet, text, timestamp, uuid} from 'drizzle-orm/pg-core'
+import {bigint, index, inet, text, timestamp, uuid} from 'drizzle-orm/pg-core'
 
 import {ARCHIVE_ID_CONFIG, TIMESTAMPTZ_CONFIG} from '#/db/helpers/column-config.ts'
 import {createActiveTable, createArchiveTable} from '#/db/helpers/table-fns.ts'
@@ -32,10 +32,19 @@ export const activeTable = createActiveTable(tableName, {
  * If an anon creates an account or signs-in as a user, the relation can be saved to the archive table.
  * Useful for linking the user to the anon's earlier actions in logs and analytics.
  */
-export const archiveTable = createArchiveTable(`${tableName}_archive`, {
-	...baseCols,
-	createdAt: timestamp(TIMESTAMPTZ_CONFIG), // allow null in createdAt
-	updatedAt: timestamp(TIMESTAMPTZ_CONFIG), // allow null in updatedAt
-	userId: uuid().references(() => users.id),
-	usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
-})
+export const archiveTable = createArchiveTable(
+	`${tableName}_archive`,
+	{
+		...baseCols,
+		createdAt: timestamp(TIMESTAMPTZ_CONFIG), // allow null in createdAt
+		updatedAt: timestamp(TIMESTAMPTZ_CONFIG), // allow null in updatedAt
+		userId: uuid().references(() => users.id),
+		usersArchiveId: bigint(ARCHIVE_ID_CONFIG).references(() => usersArchive.archiveId),
+	},
+	(t) => [
+		/** Moved-target resolution selects the newest archive row by active id. */
+		index().on(t.id, t.archiveId),
+		/** Account removal re-points archived Anons by User. */
+		index().on(t.userId),
+	],
+)

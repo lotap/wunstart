@@ -124,7 +124,11 @@ export const archiveTable = createArchiveTable(
 	/**
 	 * Primes the same containment join as the active twin’s GIN index: retention
 	 * re-points archived bans too (a merged-away ban keeps its own evidence), so
-	 * both twins scan activityIds.
+	 * both twins scan activityIds. Live-target indexes cover removal cascades.
 	 */
-	(table) => [index().using('gin', table.activityIds)],
+	(table) => [
+		index().using('gin', table.activityIds),
+		index().on(table.userId),
+		index().on(table.anonId),
+	],
 )
