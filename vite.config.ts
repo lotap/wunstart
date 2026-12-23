@@ -154,14 +154,14 @@ function base(plugins: Array<PluginOption>, excludeDevRoutes = false) {
 }
 
 const config = defineConfig(({command, mode}) => {
-	const excludeDevRoutes = command === 'build' && mode !== 'development'
+	const excludeDevRoutes = command === 'build'
 
-	if (command === 'build' && mode !== 'development') {
+	if (command === 'build') {
 		const env = loadEnv(mode, import.meta.dirname, '')
 
 		if (env['VITE_COOKIE_DOMAIN'] !== undefined && env['VITE_COOKIE_DOMAIN'] !== '') {
 			throw new Error(
-				'VITE_COOKIE_DOMAIN is set for a production build. Remove it: Vite inlines it into the Worker bundle and switches cookies to __Http- subdomain sharing. Subdomain cookies wait for the session-bound JWE.',
+				'VITE_COOKIE_DOMAIN is set for a build. Remove it: Vite inlines it into the Worker bundle and switches cookies to __Http- subdomain sharing. Subdomain cookies wait for the session-bound JWE.',
 			)
 		}
 	}

@@ -64,8 +64,8 @@ const TRUSTED_IP_HEADER = 'cf-connecting-ip' as const
 /**
  * Development-only address when the local runtime exposes no socket address.
  *
- * Gate on MODE: only a development-mode server may substitute loopback; a
- * production build uses mode production and still fails closed.
+ * Gate on DEV: only the development server may substitute loopback; a build
+ * still fails closed.
  */
 const DEV_CLIENT_IP = '127.0.0.1'
 
@@ -94,7 +94,7 @@ export const getRequestInfo = createMiddleware().server(({next}) => {
 	const resolvedIp =
 		resolveValidIp(getRequestHeader(TRUSTED_IP_HEADER)) ??
 		resolveValidIp(getRequestIP({xForwardedFor: false})) ??
-		(import.meta.env.MODE === 'development' ? DEV_CLIENT_IP : null)
+		(import.meta.env.DEV ? DEV_CLIENT_IP : null)
 
 	if (!resolvedIp || !isClientIpAddress(resolvedIp)) {
 		throwKnownServerError(503, SERVICE_UNAVAILABLE_MESSAGE)

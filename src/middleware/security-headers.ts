@@ -6,8 +6,8 @@ import {getRequestProtocol, setResponseHeader} from '@tanstack/react-start/serve
 /** A production bundle selects the nonce policy. */
 const nonceCsp = import.meta.env.PROD
 
-/** Only a deployed server enforces TLS; `alchemy dev` runs with `MODE=development`. */
-const deployedServer = import.meta.env.MODE === 'production'
+/** Only a build enforces TLS; `alchemy dev` runs the development server. */
+const deployedServer = import.meta.env.PROD
 
 /** One-year HSTS for deployed HTTPS responses; preload stays opt-in. */
 const hsts = 'max-age=31536000; includeSubDomains'
