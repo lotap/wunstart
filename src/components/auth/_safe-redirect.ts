@@ -1,3 +1,5 @@
+const MAX_REDIRECT_LENGTH = 2048
+
 /**
  * True for a same-origin absolute path that cannot become protocol-relative.
  *
@@ -28,7 +30,7 @@ const isSingleSlashPath = (pathname: string) => {
  * never reach the router.
  */
 export function safeRedirectTarget(raw: string | undefined, origin: string): string {
-	if (!raw) return '/'
+	if (!raw || raw.length > MAX_REDIRECT_LENGTH) return '/'
 
 	try {
 		const base = new URL(origin)

@@ -14,17 +14,22 @@ import {RESTORE_CODE_LENGTH} from '#/db/models/user-restore-grants/consts.ts'
  */
 const EMAIL_REGEX = /^[\w+-]+(?:\.[\w+-]+)*@[\da-z]+(?:[.-][\da-z]+)*\.[a-z]{2,}$/i
 
+const EMAIL_MAX_LENGTH = 254
+
+/** Room for leading/trailing whitespace removed by trim; the 254-char check stays authoritative. */
+const EMAIL_RAW_MAX_LENGTH = EMAIL_MAX_LENGTH + 32
+
+const EMAIL_TOO_LONG_MESSAGE = 'That email address is too long to be real. Double-check it?'
+
 export const Email = Schema.String.pipe(
+	/** Reject pathological raw input before the transforms scan and copy it. */
+	Schema.check(Schema.isMaxLength(EMAIL_RAW_MAX_LENGTH, {message: EMAIL_TOO_LONG_MESSAGE})),
 	// trim() to handle common input quirks with leading/trailing whitespace
 	Schema.decode(SchemaTransformation.trim()),
 	// always use lowercase for case-sensitive dedupe
 	Schema.decode(SchemaTransformation.toLowerCase()),
 	// https://errata.rfc-editor.org/eid1690/ specifies a max of 254 characters
-	Schema.check(
-		Schema.isMaxLength(254, {
-			message: 'That email address is too long to be real. Double-check it?',
-		}),
-	),
+	Schema.check(Schema.isMaxLength(EMAIL_MAX_LENGTH, {message: EMAIL_TOO_LONG_MESSAGE})),
 	// match email pattern spec
 	Schema.check(
 		Schema.isPattern(EMAIL_REGEX, {
@@ -33,7 +38,19 @@ export const Email = Schema.String.pipe(
 	),
 )
 
+const PASSWORD_MAX_BYTES = 72
+
+/**
+ * Raw guard before NFC/UTF-8 work: canonical decomposition of a 72-byte value
+ * fits within 2× its byte limit in UTF-16 code units; the byte check stays authoritative.
+ */
+const PASSWORD_RAW_MAX_LENGTH = PASSWORD_MAX_BYTES * 2
+
+const PASSWORD_TOO_LONG_MESSAGE = 'That password is too long to store. Try a shorter one.'
+
 export const Password = Schema.String.pipe(
+	/** Reject pathological raw input before the transforms scan and copy it. */
+	Schema.check(Schema.isMaxLength(PASSWORD_RAW_MAX_LENGTH, {message: PASSWORD_TOO_LONG_MESSAGE})),
 	/**
 	 * Based on NIST guidelines https://pages.nist.gov/800-63-3/sp800-63b.html#5111-memorized-secret-authenticators
 	 * May increase to 15 following new draft https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63B-4.2pd.pdf
@@ -61,8 +78,8 @@ export const Password = Schema.String.pipe(
 	 * short enough to prevent [DoS attacks associated with long passwords](https://www.acunetix.com/vulnerabilities/web/long-password-denial-of-service/)
 	 */
 	Schema.check(
-		Schema.makeFilter((s) => new TextEncoder().encode(s).length <= 72, {
-			message: 'That password is too long to store. Try a shorter one.',
+		Schema.makeFilter((s) => new TextEncoder().encode(s).length <= PASSWORD_MAX_BYTES, {
+			message: PASSWORD_TOO_LONG_MESSAGE,
 		}),
 	),
 )

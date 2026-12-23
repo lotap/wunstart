@@ -7,6 +7,9 @@ import {StatusPageFrame} from './_status-page-frame.tsx'
 
 const maxPathLength = 96
 
+/** Bound raw decode and regex work before the display cap. */
+const maxRawPathLength = 4096
+
 const controlAndBidiCharacters =
 	// oxlint-disable-next-line eslint/no-control-regex -- Stripping control and bidi characters is the point.
 	/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g
@@ -15,10 +18,11 @@ const controlAndBidiCharacters =
 function readablePath(pathname: string): string {
 	if (pathname === '' || pathname === '/') return ''
 
-	let decoded = pathname
+	const bounded = pathname.slice(0, maxRawPathLength)
+	let decoded = bounded
 
 	try {
-		decoded = decodeURI(pathname)
+		decoded = decodeURI(bounded)
 	} catch {
 		// Keep the raw path when the percent-encoding is malformed.
 	}

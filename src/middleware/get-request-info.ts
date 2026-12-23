@@ -18,6 +18,19 @@ import {throwKnownServerError} from './known-server-error.ts'
 
 const PERCENT_ENCODED_PATTERN = /%[0-9A-Fa-f]{2}/
 
+/** Percent-encoded UTF-8 can expand a character ninefold; keep slack before the cap. */
+const MAX_HEADER_RAW_MULTIPLE = 12
+
+/** Longest textual inet address (45 chars) with slack for surrounding whitespace. */
+const IP_HEADER_MAX_LENGTH = 64
+
+/** Read a header only when its raw size is bounded; oversized values are treated as absent. */
+const readBoundedHeader = (header: string, maxLength: number) => {
+	const raw = getRequestHeader(header)
+
+	return raw && raw.length <= maxLength * MAX_HEADER_RAW_MULTIPLE ? raw : undefined
+}
+
 /** Decode a percent-encoded header value (e.g. CF's `cf-ipcity`), falling back to the raw value */
 const decodeHeaderValue = (value: string) => {
 	if (!PERCENT_ENCODED_PATTERN.test(value)) return value
@@ -39,7 +52,7 @@ const truncateHeader = (value: string, maxLength: number) => {
 
 /** Normalize an optional geolocation header to a bounded value, or null when absent/empty */
 const geoHeaderValue = (header: string, maxLength: number) => {
-	const raw = getRequestHeader(header)
+	const raw = readBoundedHeader(header, maxLength)
 
 	return raw ? truncateHeader(decodeHeaderValue(raw.trim()), maxLength) || null : null
 }
@@ -92,7 +105,7 @@ export const getRequestInfo = createMiddleware().server(({next}) => {
 	 * closed, while development falls back to loopback so the app stays usable.
 	 */
 	const resolvedIp =
-		resolveValidIp(getRequestHeader(TRUSTED_IP_HEADER)) ??
+		resolveValidIp(readBoundedHeader(TRUSTED_IP_HEADER, IP_HEADER_MAX_LENGTH)) ??
 		resolveValidIp(getRequestIP({xForwardedFor: false})) ??
 		(import.meta.env.DEV ? DEV_CLIENT_IP : null)
 
@@ -103,8 +116,10 @@ export const getRequestInfo = createMiddleware().server(({next}) => {
 	const ipAddress = canonicalIp(resolvedIp)
 
 	const userAgent =
-		truncateHeader((getRequestHeader('user-agent') ?? 'unknown').trim(), USER_AGENT_MAX_LENGTH) ||
-		'unknown'
+		truncateHeader(
+			(readBoundedHeader('user-agent', USER_AGENT_MAX_LENGTH) ?? 'unknown').trim(),
+			USER_AGENT_MAX_LENGTH,
+		) || 'unknown'
 
 	/**
 	 * Geolocation varies by provider; defaults to Cloudflare's visitor-location headers.
@@ -112,7 +127,10 @@ export const getRequestInfo = createMiddleware().server(({next}) => {
 	 * city/region/timezone stay null when absent — absence is not a place
 	 */
 	const country =
-		truncateHeader((getRequestHeader('cf-ipcountry') || 'XX').trim(), COUNTRY_MAX_LENGTH) || 'XX'
+		truncateHeader(
+			(readBoundedHeader('cf-ipcountry', COUNTRY_MAX_LENGTH) || 'XX').trim(),
+			COUNTRY_MAX_LENGTH,
+		) || 'XX'
 
 	const city = geoHeaderValue('cf-ipcity', CITY_MAX_LENGTH)
 	const region = geoHeaderValue('cf-region-code', REGION_MAX_LENGTH)
