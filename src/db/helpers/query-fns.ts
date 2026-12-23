@@ -73,14 +73,14 @@ type ExecutedPreparedStmt<Stmt> = Effect.Effect<
  * Convenience function to reduce boilerplate for using prepared statements that query the database.
  *
  * The function returned automatically handles typing for the input based on the validation schema and using a transaction if one is provided.
+ *
+ * Statements are cached per `DB` service instance, so a request-scoped layer keeps a request-scoped cache and a long-lived layer reuses statements across calls. Passing `tx` rebuilds uncached per call.
  */
 export function createPreparedQuery<
 	VSchema extends StructLike,
 	Stmt extends ReturnType<DB['Service']['_']['session']['prepareQuery']>,
 >({vSchema, stmtFn}: {vSchema: VSchema; stmtFn: (qx: QueryExecutor) => Stmt}) {
-	const stmtEffect = Effect.map(DB, (db) => stmtFn(db))
-
-	const cachedStmt = stmtEffect.pipe(Effect.cached, Effect.flatten)
+	const stmtCache = new WeakMap<DB['Service'], Stmt>()
 
 	return Effect.fn(function* (input: VSchema['Encoded'], tx?: Tx) {
 		const parsed = yield* Schema.decodeUnknownEffect(vSchema)(input)
@@ -107,7 +107,13 @@ export function createPreparedQuery<
 			return yield* txStmt.execute(parsed as Record<string, unknown>) as ExecutedPreparedStmt<Stmt>
 		}
 
-		const stmt = yield* cachedStmt
+		const db = yield* DB
+		let stmt = stmtCache.get(db)
+
+		if (stmt === undefined) {
+			stmt = stmtFn(db)
+			stmtCache.set(db, stmt)
+		}
 
 		// SAFETY: the guard above proves `parsed` is a plain object whose entries
 		// the schema already validated; `Record<string, unknown>` is drizzle's own
