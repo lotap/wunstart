@@ -1,4 +1,4 @@
-import {dateTimeFormatter, isValidTimeZone, zoneNameFormatter} from '#/lib/timezone.ts'
+import {canonicalTimeZone, dateTimeFormatter, zoneNameFormatter} from '#/lib/timezone.ts'
 
 /** Fallback when the visitor timezone is unknown or invalid. */
 const EMAIL_FALLBACK_TIMEZONE = 'America/New_York'
@@ -7,7 +7,7 @@ const EMAIL_FALLBACK_TIMEZONE = 'America/New_York'
 const resolveEmailTimezone = (timezone: string | null | undefined): string => {
 	if (!timezone) return EMAIL_FALLBACK_TIMEZONE
 
-	return isValidTimeZone(timezone) ? timezone : EMAIL_FALLBACK_TIMEZONE
+	return canonicalTimeZone(timezone) ?? EMAIL_FALLBACK_TIMEZONE
 }
 
 /**

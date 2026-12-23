@@ -12,7 +12,7 @@ import {
 	USER_AGENT_MAX_LENGTH,
 } from '#/db/helpers/validators.ts'
 import {SERVICE_UNAVAILABLE_MESSAGE} from '#/db/ops/messages.ts'
-import {isValidTimeZone} from '#/lib/timezone.ts'
+import {canonicalTimeZone} from '#/lib/timezone.ts'
 
 import {throwKnownServerError} from './known-server-error.ts'
 
@@ -44,11 +44,11 @@ const geoHeaderValue = (header: string, maxLength: number) => {
 	return raw ? truncateHeader(decodeHeaderValue(raw.trim()), maxLength) || null : null
 }
 
-/** Read the `cf-timezone` visitor-location header, returning null when absent or not a valid IANA zone */
+/** Read the `cf-timezone` visitor-location header as its canonical IANA zone, or null */
 const timezoneHeaderValue = () => {
 	const raw = geoHeaderValue('cf-timezone', 64)
 
-	return raw && isValidTimeZone(raw) ? raw : null
+	return raw ? canonicalTimeZone(raw) : null
 }
 
 /**
