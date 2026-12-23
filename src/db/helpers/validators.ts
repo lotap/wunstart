@@ -6,6 +6,11 @@ const ARGON2_HASH_REGEX =
 
 export const Argon2Hash = Schema.String.check(Schema.isPattern(ARGON2_HASH_REGEX))
 
+/** Lowercase hex SHA-256 digest, as stored for refresh-session nonces. */
+const SHA256_HASH_REGEX = /^[a-f0-9]{64}$/u
+
+export const Sha256Hash = Schema.String.check(Schema.isPattern(SHA256_HASH_REGEX))
+
 /**
  * The IPv4/IPv6 subset of Postgres `inet` syntax this app accepts.
  *

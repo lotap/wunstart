@@ -163,10 +163,11 @@ export function addRateLimitEvent({
 }
 
 /**
- * Sign-out attempts allowed per network per minute. Sign-out runs the Argon2 nonce
- * check but cannot guess a credential, and one shared egress can legitimately
- * produce several sign-outs at once. Its own lane keeps a sign-out burst from
- * spending the shared auth budget; the global limiter stays the outer bound.
+ * Sign-out attempts allowed per network per minute. Sign-out verifies the refresh
+ * token and nonce but cannot guess a credential, and one shared egress can
+ * legitimately produce several sign-outs at once. Its own lane keeps a sign-out
+ * burst from spending the shared auth budget; the global limiter stays the outer
+ * bound.
  */
 const SIGN_OUT_ATTEMPTS_PER_MINUTE = 30
 
@@ -210,8 +211,7 @@ export const rateLimit = createRateLimit(AUTH_REQUESTS_PER_MINUTE, 'auth')
 
 /**
  * Sign-out lane: {@link SIGN_OUT_ATTEMPTS_PER_MINUTE} requests per minute per
- * network, keyed `sign-out|<network>`. Both sign-out handlers run the refresh
- * nonce check, so the lane bounds the Argon2 work without charging it to the
- * shared auth budget.
+ * network, keyed `sign-out|<network>`. Both sign-out handlers verify the refresh
+ * token and nonce, so the lane keeps sign-out bursts off the shared auth budget.
  */
 export const signOutRateLimit = createRateLimit(SIGN_OUT_ATTEMPTS_PER_MINUTE, 'sign-out')

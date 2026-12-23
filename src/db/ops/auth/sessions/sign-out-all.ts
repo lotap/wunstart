@@ -87,7 +87,7 @@ const _signOutAll = Effect.fn('signOutAll')(function* ({
 	/**
 	 * The access token proved `userId`; bind the refresh session to it so mixed
 	 * cookies fail closed instead of archiving another user’s sessions. Compare
-	 * before the nonce check: a mismatched token does not need a hasher round-trip.
+	 * before the nonce check: a mismatched token does not need that comparison.
 	 * Charge no ban weight: the mismatch authorizes nothing, and the access-token
 	 * user is not the party who supplied the foreign cookie — cookie tossing from
 	 * a sibling host produces the same state, so it must not ban their account.

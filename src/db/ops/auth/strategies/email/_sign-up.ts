@@ -5,7 +5,6 @@ import * as emailVerificationsQueries from '#/db/models/email-verifications/quer
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {createUser} from '#/db/ops/auth/users/_create-user.ts'
-import {HashingStub} from '#/db/ops/service-bindings.ts'
 
 import {burnPasscode} from './_burn-passcode.ts'
 import type {VerifyPasscodeContext} from './_verify-passcode-context.ts'
@@ -22,12 +21,8 @@ export const signUpWithVerifiedCode = Effect.fn('emailVerifyPasscode.signUp')(fu
 
 	const db = yield* DB
 
-	/**
-	 * Generate the refresh nonce/hash through the AuthHasher DO before the
-	 * transaction opens. Hashing must never run inside a database transaction
-	 */
-	// oxlint-disable-next-line effecttsgo/strict-effect-provide
-	const sessionNonce = yield* Effect.provide(generateNonce(), HashingStub.layer(anonId))
+	/** Generate the refresh nonce and its hash before the transaction opens. */
+	const sessionNonce = generateNonce()
 
 	return yield* retryTransientOrArchiveRace(
 		db.transaction((tx) =>

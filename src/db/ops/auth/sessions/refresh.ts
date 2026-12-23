@@ -11,8 +11,6 @@ import * as usersQueries from '#/db/models/users/queries.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {checkCurrentBansAndExcessiveActivities} from '#/db/ops/_current-bans-and-excessive-activities.ts'
 import {retryRollbackSafeDb, retryTransientDb} from '#/db/ops/_retry.ts'
-import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
-import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {formatUserAgent} from '#/db/ops/auth/_user-agent.ts'
 import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import {hkdfFailure, jwtFailureVerdict} from '#/db/ops/auth/tokens/_jwt-utils.ts'
@@ -22,6 +20,7 @@ import {
 	noncesMatch,
 } from '#/db/ops/auth/tokens/_refresh-grace-token.ts'
 import {
+	checkNonceHash,
 	generateRefreshToken,
 	type RefreshTokenPayloadCustomClaims,
 } from '#/db/ops/auth/tokens/_refresh-token.ts'
@@ -30,7 +29,6 @@ import {REFRESH_TOKEN_FAILURES} from '#/db/ops/auth/tokens/refresh-token-policie
 import {authTokenFailure} from '#/db/ops/auth/tokens/token-error.ts'
 import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
-import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
 import {renderSessionEndedNotification} from '#/email/templates/session-ended-notification.tsx'
 import {SESSION_EXPIRED_MESSAGE} from '#/isomorphic/auth-messages.ts'
@@ -83,8 +81,9 @@ const getSessionRow = Effect.fn('getSessionRow')(function* (sessionId: string) {
  *
  * The rotation and token signing run in one transaction while the session row
  * is locked, so a concurrent sign-out or credential change cannot commit
- * between the CAS and minting tokens for the dead row. The nonce hash and
- * grace-token encryption stay outside the transaction (Durable Object work).
+ * between the CAS and minting tokens for the dead row. The successor nonce
+ * hash and grace-token encryption stay outside the transaction so no crypto
+ * work holds a database connection or row lock.
  *
  * Returns none if the CAS missed (caller reloads and reclassifies).
  */
@@ -106,9 +105,9 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 	region: string | null
 }) {
 	/** Ensure the refresh token matches the hashed one stored in the database */
-	const isNonceVerified = yield* verifyTarget(rowData.nonceHash, nonce)
+	const isNonceMatching = checkNonceHash(nonce, rowData.nonceHash)
 
-	if (!isNonceVerified)
+	if (!isNonceMatching)
 		return yield* authTokenFailure({
 			failureCause: 'WRONG_NONCE',
 			rateAllowance: 4,
@@ -117,8 +116,7 @@ const attemptRotation = Effect.fn('attemptRotation')(function* ({
 
 	/**
 	 * Generate the successor nonce/hash and grace token before the transaction
-	 * opens: hashing is Durable Object work and must not hold a database
-	 * connection or row lock.
+	 * opens so no crypto work holds a database connection or row lock.
 	 */
 	const {
 		token: graceToken,
@@ -720,10 +718,7 @@ const _refresh = Effect.fn('refresh')(function* ({
 		city,
 		region,
 		timezone,
-	}).pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userHasherKey(session.userId))),
-	)
+	})
 })
 
 /**

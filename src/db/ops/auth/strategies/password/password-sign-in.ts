@@ -11,7 +11,6 @@ import {
 	enforceAuthAttemptAllowance,
 	skipsCredentialAttempt,
 } from '#/db/ops/auth/_attempt-allowance.ts'
-import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {DUMMY_ARGON2_HASH, verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {recordTrustedSource} from '#/db/ops/auth/_trusted-sources.ts'
@@ -26,7 +25,6 @@ import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {formatBanCooldownMessage} from '#/db/ops/bans/ban-cooldown.ts'
 import {opsFailure} from '#/db/ops/ops-error.ts'
 import {rateLimitFailure} from '#/db/ops/rate-limit-error.ts'
-import {HashingStub} from '#/db/ops/service-bindings.ts'
 import {EmailRenderError, EmailService} from '#/email/service.ts'
 import {renderSignInNotification} from '#/email/templates/sign-in-notification.tsx'
 import {EmailPasswordCredentials} from '#/isomorphic/validations/auth.ts'
@@ -177,14 +175,8 @@ const _passwordSignIn = Effect.fn('passwordSignIn')(function* ({
 		const db = yield* DB
 		const now = yield* DateTime.now
 
-		/**
-		 * Generate the refresh nonce/hash through the AuthHasher DO before the
-		 * transaction opens. Hashing must never run inside a database transaction
-		 */
-		const {nonce, nonceHash} = yield* generateNonce().pipe(
-			// oxlint-disable-next-line effecttsgo/strict-effect-provide
-			Effect.provide(HashingStub.layer(userHasherKey(userId))),
-		)
+		/** Generate the refresh nonce and its hash before the transaction opens. */
+		const {nonce, nonceHash} = generateNonce()
 
 		/**
 		 * Wrap the auth processes in a transaction

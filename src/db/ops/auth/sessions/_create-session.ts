@@ -10,10 +10,8 @@ import {generateRefreshToken} from '#/db/ops/auth/tokens/_refresh-token.ts'
 /**
  * Inserts a session row from a precomputed {@link NonceWithHash} and signs its refresh token.
  *
- * The nonce must be generated via `generateNonce` BEFORE opening the transaction.
- * Its hash runs on the AuthHasher Durable Object (~hundreds of ms), and holding a
- * database transaction open across that call both stalls the connection pool and
- * forces the hashing work to repeat on every transient-DB retry.
+ * The nonce must be generated via `generateNonce` BEFORE opening the transaction
+ * so every retry inserts the same precomputed nonce/hash pair.
  *
  * Session creation locks the user row and re-checks `expectedAuthGeneration`
  * against the committed value. That closes the race where a sign-in verifies a

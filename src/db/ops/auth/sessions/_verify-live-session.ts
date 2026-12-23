@@ -19,8 +19,8 @@ import {decodeRefreshSession} from './_refresh-session.ts'
  * work. The refresh token is signed and carries the sessionId; `verifyAuth`
  * pairs it with the access token without reading the row, so this plain PK
  * lookup is what proves the session is still live. `decodeRefreshSession`
- * verifies the refresh JWS signature itself; only the nonce hash is skipped:
- * that costs an Argon2 DO round-trip, and no path here rotates the session.
+ * verifies the refresh JWS signature itself; only the nonce check is skipped:
+ * this proves liveness and user binding, and no path here rotates the session.
  */
 export const verifyLiveSession = Effect.fn('verifyLiveSession')(function* ({
 	refreshToken,

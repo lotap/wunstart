@@ -31,7 +31,7 @@ const bindings = [
 	{
 		name: 'AUTH_HASHER',
 		description:
-			'Durable Object binding for Argon2id hashing of passwords, passcodes, recovery/restore codes, and refresh nonces.',
+			'Durable Object binding for Argon2id hashing of passwords, passcodes, and recovery/restore codes.',
 	},
 ]
 
@@ -39,7 +39,7 @@ const bindings = [
 const hashingFacts = [
 	'Workers allows 10 ms of CPU per request on the free plan; Argon2id needs about 700 ms at the current parameters.',
 	'The AuthHasher Durable Object has a 30 s budget, so one hash costs about 2% of it.',
-	'_hasher-key.ts owns two namespaced keys: authenticated hashing uses user:<userId>; every unauthenticated pre-auth hash uses net:<HMAC-SHA-256(ipNetwork(ipAddress))> keyed by the single HASHER_SHARD_SECRET through withPreAuthHashing, so a known email cannot target a victim’s shard and clearing cookies does not create new shards. The sign-up session nonce is the exception: _sign-up.ts passes the raw Anon id directly to HashingStub.layer.',
+	'_hasher-key.ts owns two namespaced keys: authenticated hashing uses user:<userId>; every unauthenticated pre-auth hash uses net:<HMAC-SHA-256(ipNetwork(ipAddress))> keyed by the single HASHER_SHARD_SECRET through withPreAuthHashing, so a known email cannot target a victim’s shard and clearing cookies does not create new shards.',
 	'Parameters live in _hashing-config.ts: m=65536, t=3, p=1, dkLen=32. Password sign-in returns a rehash hand-off to the host, which schedules it with Workers waitUntil (outside Workers it logs a scheduler failure instead of detaching work; if waitUntil rejects it awaits the rehash before logging). Password reverify rehashes inline best-effort after a correct password, catching/logging failure so it cannot block the sudo mint.',
 ]
 
@@ -48,7 +48,7 @@ export function RuntimePanel() {
 		<>
 			<PanelHeader
 				title="Runtime & hashing"
-				description="The Worker entry, its bindings, and the Durable Object that keeps password hashing off the request CPU budget."
+				description="The Worker entry, its bindings, and the Durable Object that keeps password and code hashing off the request CPU budget."
 			/>
 
 			<PanelSection id="worker-entry" title="Worker entry">
@@ -131,15 +131,14 @@ export function RuntimePanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="password-hashing" title="Password hashing">
+			<PanelSection id="password-hashing" title="Argon2 hashing">
 				<Prose>
-					Password hashing runs in <InlineCode>AuthHasher</InlineCode>, not in the request Worker.
-					The op asks for a stub, and the layer addresses the authenticated User shard or the
-					HMAC-keyed client network shard for pre-auth hashing (
-					<InlineCode>_hasher-key.ts</InlineCode>); pre-auth hashes pass through{' '}
-					<InlineCode>withPreAuthHashing</InlineCode> (<InlineCode>_pre-auth-hasher.ts</InlineCode>)
-					to resolve the HMAC-keyed network key, and the sign-up session nonce passes the raw Anon
-					id key directly.
+					Password, passcode, and recovery/restore code hashing runs in{' '}
+					<InlineCode>AuthHasher</InlineCode>, not in the request Worker. The op asks for a stub,
+					and the layer addresses the authenticated User shard or the HMAC-keyed client network
+					shard for pre-auth hashing (<InlineCode>_hasher-key.ts</InlineCode>); pre-auth hashes pass
+					through <InlineCode>withPreAuthHashing</InlineCode> (
+					<InlineCode>_pre-auth-hasher.ts</InlineCode>) to resolve the HMAC-keyed network key.
 				</Prose>
 				<DocBulletList>
 					{hashingFacts.map((fact) => (
@@ -166,9 +165,9 @@ export function RuntimePanel() {
 					<InlineCode>authLayer</InlineCode>, <InlineCode>emailLayer</InlineCode>). The one layer an
 					op scopes itself is <InlineCode>HashingStub.layer(name)</InlineCode> around its hashing
 					work — the tag and layer factory travel with the module — using{' '}
-					<InlineCode>userHasherKey</InlineCode>, <InlineCode>withPreAuthHashing</InlineCode>, or
-					the raw Anon id for the sign-up nonce. <InlineCode>cloudflare:workers</InlineCode> is
-					imported lazily so modules stay importable outside the Workers runtime.
+					<InlineCode>userHasherKey</InlineCode> or <InlineCode>withPreAuthHashing</InlineCode>.{' '}
+					<InlineCode>cloudflare:workers</InlineCode> is imported lazily so modules stay importable
+					outside the Workers runtime.
 				</Prose>
 			</PanelSection>
 

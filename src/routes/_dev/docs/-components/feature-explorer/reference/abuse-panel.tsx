@@ -470,10 +470,10 @@ export function AbusePanel() {
 						30 sign-out requests per minute per network (
 						<InlineCode>SIGN_OUT_ATTEMPTS_PER_MINUTE</InlineCode> in{' '}
 						<InlineCode>src/middleware/rate-limit.ts</InlineCode>), keyed{' '}
-						<InlineCode>sign-out|&lt;network&gt;</InlineCode>. Both sign-out handlers run the
-						refresh nonce check, but sign-out cannot guess a credential and a shared egress can sign
-						out several devices at once, so the lane bounds the Argon2 work without spending the
-						global or auth score. The global limiter remains the outer bound.
+						<InlineCode>sign-out|&lt;network&gt;</InlineCode>. Both sign-out handlers verify the
+						refresh token and nonce, but sign-out cannot guess a credential and a shared egress can
+						sign out several devices at once, so the lane keeps sign-out bursts off the global and
+						auth score. The global limiter remains the outer bound.
 					</PanelRow>
 					<PanelRow label="storage">
 						An in-memory <InlineCode>Map</InlineCode> in the Worker. It is per isolate, not shared

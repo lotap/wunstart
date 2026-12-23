@@ -14,9 +14,8 @@ import {createSession} from './_create-session.ts'
  *
  * Call inside the transaction that commits the credential or identity change,
  * after the new auth generation is known. Generate the nonce and its hash
- * before the transaction opens: hashing runs on the AuthHasher Durable Object.
- * Wrap the caller's transaction with `retryTransientOrArchiveRace`: the archive
- * can lose a concurrent race.
+ * before the transaction opens. Wrap the caller's transaction with
+ * `retryTransientOrArchiveRace`: the archive can lose a concurrent race.
  */
 export const reissueSession = Effect.fn('reissueSession')(function* (
 	{

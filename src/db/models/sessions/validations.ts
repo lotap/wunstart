@@ -3,7 +3,6 @@ import {Struct} from 'effect'
 
 import type {RefinementsFor} from '#/db/helpers/types.ts'
 import {
-	Argon2Hash,
 	Cities,
 	Country,
 	Countries,
@@ -12,6 +11,7 @@ import {
 	IpAddress,
 	IpAddresses,
 	Regions,
+	Sha256Hash,
 	UserAgent,
 	UserAgents,
 } from '#/db/helpers/validators.ts'
@@ -21,7 +21,7 @@ import {activeTable} from './schemas.ts'
 /// PRIMITIVES ///
 
 const overrides = {
-	nonceHash: Argon2Hash,
+	nonceHash: Sha256Hash,
 	ipAddresses: IpAddresses,
 	userAgents: UserAgents,
 	countries: Countries,
@@ -67,8 +67,8 @@ export const Rotate = selectPrimitive
 	.mapFields(Struct.pick(['id', 'refreshGeneration', 'graceToken']))
 	.mapFields(
 		Struct.assign({
-			currentNonceHash: Argon2Hash,
-			nextNonceHash: Argon2Hash,
+			currentNonceHash: Sha256Hash,
+			nextNonceHash: Sha256Hash,
 			ipAddress: IpAddress,
 			userAgent: UserAgent,
 			country: Country,

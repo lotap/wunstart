@@ -68,7 +68,7 @@ const _passwordChange = Effect.fn('passwordChange')(function* ({
 
 	return yield* Effect.gen(function* () {
 		const passwordHash = yield* hashTarget(password)
-		const sessionNonce = signOutOtherSessions ? yield* generateNonce() : null
+		const sessionNonce = signOutOtherSessions ? generateNonce() : null
 
 		const db = yield* DB
 

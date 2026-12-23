@@ -16,7 +16,6 @@ import {emailLowerUniqueIndex} from '#/db/models/users/schemas.ts'
 import {createOpsFn} from '#/db/ops/_create-ops-fn.ts'
 import {extractPgConstraint} from '#/db/ops/_extract-pg-error.ts'
 import {retryTransientOrArchiveRace} from '#/db/ops/_retry.ts'
-import {userHasherKey} from '#/db/ops/auth/_hasher-key.ts'
 import {verifyTarget} from '#/db/ops/auth/_hashing.ts'
 import {withPreAuthHashing} from '#/db/ops/auth/_pre-auth-hasher.ts'
 import {recordTrustedSource} from '#/db/ops/auth/_trusted-sources.ts'
@@ -27,7 +26,6 @@ import {generateAccessToken} from '#/db/ops/auth/tokens/_access-token.ts'
 import type {AnonTokenPayloadCustomClaims} from '#/db/ops/auth/tokens/_anon-token.ts'
 import {generateNonce} from '#/db/ops/auth/tokens/_refresh-token.ts'
 import {createOpsFailure, opsFailure} from '#/db/ops/ops-error.ts'
-import {HashingStub} from '#/db/ops/service-bindings.ts'
 import type {RestoreUserCredentials} from '#/isomorphic/validations/auth.ts'
 
 import {emailAnchorScope} from './_email-anchor-scope.ts'
@@ -166,15 +164,8 @@ const _restoreUser = Effect.fn('restoreUser')(function* ({
 	// should be unreachable: a grant's usersArchiveId FK guarantees the archive row
 	if (!archived) return yield* Effect.die(new Error('Problem restoring the removed user'))
 
-	/**
-	 * The nonce hash is Argon2 work, so it runs before the restore transaction;
-	 * hashing inside would stall the pool and repeat on retry. Key it to the
-	 * archived User id, which the restore reuses.
-	 */
-	const {nonce, nonceHash} = yield* generateNonce().pipe(
-		// oxlint-disable-next-line effecttsgo/strict-effect-provide
-		Effect.provide(HashingStub.layer(userHasherKey(archived.id))),
-	)
+	/** Generate the session nonce and its hash before the restore transaction opens. */
+	const {nonce, nonceHash} = generateNonce()
 
 	const now = yield* DateTime.now
 

@@ -2,13 +2,12 @@
 // layer this app does not install. node:crypto is available in both the Workers
 // and Node runtimes.
 // @effect-diagnostics-next-line nodeBuiltinImport:off
-import {randomBytes} from 'node:crypto'
+import {createHash, randomBytes, timingSafeEqual} from 'node:crypto'
 
 import {DateTime, Effect, Schema} from 'effect'
 import {jwtVerify, SignJWT} from 'jose'
 
 import {DateTimeUtcFromSeconds, UUID} from '#/db/helpers/validators.ts'
-import {hashTarget} from '#/db/ops/auth/_hashing.ts'
 
 import {RefreshTokenSecretsConfig} from '../_auth-layer.ts'
 import {
@@ -23,18 +22,24 @@ import {
 /** Set the algorithm for the JWS */
 const alg = 'HS256'
 
-/** Generates a cspr base64 url-encoded string and its hash */
-export const generateNonce = Effect.fn('generateNonce')(function* () {
+/** Generates a random base64url nonce and its SHA-256 hash. */
+export const generateNonce = () => {
 	const nonce = randomBytes(32).toString('base64url')
+	const nonceHash = createHash('sha256').update(nonce).digest('hex')
 
-	return {
-		nonce,
-		nonceHash: yield* hashTarget(nonce),
-	}
-})
+	return {nonce, nonceHash}
+}
 
-/** A generated refresh nonce paired with its Argon2id hash */
-export type NonceWithHash = Effect.Success<ReturnType<typeof generateNonce>>
+/** A generated refresh nonce paired with its SHA-256 hash */
+export type NonceWithHash = ReturnType<typeof generateNonce>
+
+/** Constant-time check of a presented nonce against a stored SHA-256 digest. */
+export const checkNonceHash = (nonce: string, nonceHash: string) => {
+	const presented = createHash('sha256').update(nonce).digest()
+	const stored = Buffer.from(nonceHash, 'hex')
+
+	return presented.byteLength === stored.byteLength && timingSafeEqual(presented, stored)
+}
 
 /**
  * Payload of refresh token. Handles transformations between DateTimes and numbers/strings
@@ -54,9 +59,8 @@ export type RefreshTokenPayloadCustomClaims = Omit<(typeof RefreshTokenPayload)[
  * This implementation generates a unique salt per token that is stored in a custom `s` header.
  * Using a unique salt per token mitigates some risks of rainbow table attacks and limits exposure if the derived key is compromised
  *
- * The nonce must be generated (and hashed) by {@link generateNonce} outside any database
- * transaction before calling this. Hashing runs on the AuthHasher Durable Object and
- * must never run while a transaction is open
+ * The nonce must come from {@link generateNonce} so the stored hash and the
+ * signed token agree
  */
 export const generateRefreshToken = Effect.fn('generateRefreshToken')(function* ({
 	exp,

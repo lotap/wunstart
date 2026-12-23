@@ -41,7 +41,7 @@ export const noncesMatch = (a: string, b: string) => {
 /**
  * Encrypts a successive nonce into a JWE under the dedicated grace-token secret
  * set. Kept separate from nonce hashing so the deploy gate can verify the
- * purpose config and round trip without a hashing runtime.
+ * purpose config and round trip in isolation.
  */
 export const encryptRefreshGraceToken = Effect.fn('encryptRefreshGraceToken')(function* ({
 	generation,
@@ -78,7 +78,7 @@ export const generateRefreshGraceToken = Effect.fn('generateRefreshGraceToken')(
 	generation,
 	previousNonce,
 }: Omit<(typeof RefreshGraceTokenPayload)['Type'], 'nonce'>) {
-	const {nonce, nonceHash} = yield* generateNonce()
+	const {nonce, nonceHash} = generateNonce()
 	const token = yield* encryptRefreshGraceToken({generation, previousNonce, nonce})
 
 	return {

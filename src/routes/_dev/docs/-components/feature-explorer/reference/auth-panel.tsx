@@ -74,7 +74,6 @@ const verifyPasscodeChart = (formPath: string) => `flowchart LR
   op -->|"burn code"| archive[("email_verifications_archive")]
   op -->|"create session"| sessions[("sessions")]
   op -->|"retire anon"| anons[("anons · anons_archive")]
-  op -->|"nonce hash"| hash
   op -->|"access JWE"| secrets{{"authLayer secrets"}}
   op -->|"notify existing"| mail{{"EmailService"}}
   op -->|"log"| logs
@@ -88,7 +87,6 @@ const passwordSignInChart = `flowchart LR
   op -.->|"passwordRehash handoff"| rehash["rehashPasswordInBackground · CAS update hash"] --> users
   op -->|"upsert row"| attempts[("auth_attempts")]
   op -->|"verify password"| hash{{"AuthHasher DO"}}
-  op -->|"nonce hash"| hash
   op -->|"access JWE"| secrets{{"authLayer secrets"}}
   op -->|"create session"| sessions[("sessions")]
   op -->|"retire anon"| anons[("anons · anons_archive")]
@@ -110,7 +108,6 @@ const refreshChart = `flowchart LR
   op -->|"load session"| sessions[("sessions")]
   op -->|"pre-check IP only"| logs[("activities · bans")]
   op -->|"current generation"| rotate["verify nonce · CAS rotate"]
-  rotate -->|"AuthHasher DO"| hash{{"AuthHasher DO"}}
   rotate -->|"new access + refresh"| nextCookie[/"access + refresh cookies"/]
   op -->|"one generation behind"| grace["grace replay"] -->|"new tokens"| nextCookie
   op -->|"older / expired grace"| revoke["revoke session"] -->|"notify"| mail{{"EmailService"}}
@@ -121,8 +118,7 @@ const refreshChart = `flowchart LR
 const signOutChart = `flowchart LR
   menu(["/settings · user menu"]) -->|"this device"| outFn["handleSignOut"] --> authOut["requireAuth · signOutRateLimit"] -->|"runOp"| outOp["signOut"]
   outOp -->|"refresh JWS"| secrets{{"authLayer secrets"}}
-  outOp -->|"verify nonce"| hash{{"AuthHasher DO"}}
-  outOp -->|"read"| active[("sessions")]
+  outOp -->|"read · verify nonce"| active[("sessions")]
   outOp -->|"archive"| sessions[("sessions_archive")]
   outOp -->|"fresh anon token"| anon["generateAnonToken"]
   outOp -->|"log"| logs[("activities · bans")]
@@ -130,7 +126,6 @@ const signOutChart = `flowchart LR
   menu -->|"all devices"| allFn["handleSignOutAll"] --> authAll["requireAuth · signOutRateLimit"] -->|"runOp"| allOp["signOutAll"]
   allOp -->|"refresh JWS"| secrets
   allOp -->|"live session · user binding · nonce"| active
-  allOp -->|"verify nonce"| hash
   allOp -->|"bump generation"| users[("users")]
   allOp -->|"archive by user"| sessions
   allOp -->|"retire passcodes"| verifications[("email_verifications · email_verifications_archive")]
@@ -938,12 +933,12 @@ export function AuthPanel() {
 						run a watcher loop against every new Session the owner creates.
 					</PanelRow>
 					<PanelRow label="at rest">
-						Passcodes and refresh nonces are Argon2id hashes; the grace nonce is encrypted under a
-						separate secret ring. Each token purpose derives a separate key, so one derived key
-						cannot stand in for another.
+						Passwords, passcodes, and recovery/restore codes are Argon2id hashes; refresh nonces are
+						SHA-256 hashes; the grace nonce is encrypted under a separate secret ring. Each token
+						purpose derives a separate key, so one derived key cannot stand in for another.
 					</PanelRow>
 					<PanelRow label="hashing">
-						Password and passcode hashing runs in AuthHasher.{' '}
+						Password, passcode, and recovery/restore code hashing runs in AuthHasher.{' '}
 						<PanelLink panel="runtime">Runtime & hashing</PanelLink> owns the shard keys and durable
 						bounds.
 					</PanelRow>

@@ -110,7 +110,7 @@ const _emailChange = Effect.fn('emailChange')(function* ({
 	const db = yield* DB
 
 	return yield* Effect.gen(function* () {
-		const sessionNonce = signOutOtherSessions ? yield* generateNonce() : null
+		const sessionNonce = signOutOtherSessions ? generateNonce() : null
 
 		/**
 		 * Hash the recovery code before the transaction opens. The code is only
