@@ -7,7 +7,7 @@ import {Button} from '#/components/ui/button.tsx'
 
 import {StatusPageFrame} from './_status-page-frame.tsx'
 
-export function RouteError({error, reset}: ErrorComponentProps) {
+export function RouteError({reset}: ErrorComponentProps) {
 	const router = useRouter()
 	const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -47,12 +47,6 @@ export function RouteError({error, reset}: ErrorComponentProps) {
 					<ArrowRight aria-hidden="true" className="size-3.5" />
 				</Link>
 			</div>
-
-			{import.meta.env.DEV && (
-				<pre className="mt-10 max-w-2xl overflow-auto rounded-lg border border-border bg-muted p-4 text-sm wrap-break-word whitespace-pre-wrap">
-					{error instanceof Error ? error.message : 'Unknown error'}
-				</pre>
-			)}
 		</StatusPageFrame>
 	)
 }

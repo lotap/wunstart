@@ -24,7 +24,7 @@ const statusPageFiles = [
 	},
 	{
 		name: 'src/components/global/status-pages/route-error.tsx',
-		description: 'Route error page. Try again, Take me home, and the dev-only error detail.',
+		description: 'Route error page. Try again and Take me home.',
 	},
 	{
 		name: 'src/routes/__root.tsx',
@@ -65,8 +65,9 @@ export function StatusPagesPanel() {
 					</PanelRow>
 					<PanelRow label="Error" labelVariant="text">
 						Route-level failures. An SSR failure returns HTTP 500; the page sets{' '}
-						<InlineCode>noindex</InlineCode> and shows the dev-only error message below the actions.{' '}
-						<InlineCode>Try again</InlineCode> resets the boundary and invalidates the router.
+						<InlineCode>noindex</InlineCode> and shows a generic message — error details stay out of
+						the page. <InlineCode>Try again</InlineCode> resets the boundary and invalidates the
+						router.
 					</PanelRow>
 					<PanelRow label="Audience" labelVariant="text">
 						An unmatched 404 resolves as adaptive: external for Anons, internal for signed-in Users.
@@ -110,7 +111,7 @@ export function StatusPagesPanel() {
 						labelVariant="plain"
 						width="wide"
 					>
-						Visual error preview with a sample message.
+						Visual error preview with a sample error.
 					</PanelRow>
 					<PanelRow
 						label={
