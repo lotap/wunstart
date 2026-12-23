@@ -567,6 +567,12 @@ function EmailChangeRecoverySection() {
 					fails closed with the same generic message. Support verifies the account owner and
 					restores the address manually; do not weaken the unique index.
 				</PanelRow>
+				<PanelRow label="released address">
+					Control of the pre-change address is the proof for the window. If that address changes
+					hands before the window ends, its new holder can request a code and revert the account;
+					the window bounds this accepted risk. The removal <InlineCode>ANCHOR</InlineCode> grant
+					inherits it.
+				</PanelRow>
 				<PanelRow label="ambiguous address">
 					If more than one active anchor shares the address, recovery and resend send nothing
 					instead of guessing which account a code belongs to. Support resolves the account by other
@@ -596,7 +602,8 @@ function RemovalRecoverySection() {
 					There is no archive twin: a grant is an expiring capability, swept by{' '}
 					<InlineCode>purgeRestoreGrants</InlineCode> in batches once its window is past the
 					retention period; the permanent record is the user archive row plus the removal activity.
-					The daily schedule lives in <PanelLink panel="runtime">Runtime & hashing</PanelLink>.
+					The daily schedule lives in <PanelLink panel="runtime">Runtime & hashing</PanelLink>. The
+					anchor grant carries the recovery anchor’s released-address accepted risk.
 				</PanelRow>
 				<PanelRow label="code">
 					{RESTORE_CODE_LENGTH} digits, with {RESTORE_CODE_EXPIRATION} expiry and also bounded by

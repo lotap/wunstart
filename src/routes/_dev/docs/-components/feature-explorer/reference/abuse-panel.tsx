@@ -199,7 +199,10 @@ function BansSection() {
 					Accepted: verification re-checks the credential ban and trusted source before
 					authenticating, the send stays bounded by IP/Anon bans, resend floor, send weight, and
 					request lanes, and no database check can be atomic with external email delivery; a late
-					recheck only narrows the window.
+					recheck only narrows the window. Accepted residual: with a credential ban active, a
+					trusted-source request proceeds while an unknown or untrusted one returns 429, so a caller
+					on a network trusted by an account who first fills that credential ban can confirm the
+					account exists and trusts that network.
 				</PanelRow>
 				<PanelRow label="USER">
 					The signed-in User. A temporary product-action restriction, never enforced by auth
@@ -207,7 +210,10 @@ function BansSection() {
 					check it through the app API below. Weight and evidence come only from activity explicitly
 					attributed to <InlineCode>USER</InlineCode> (
 					<InlineCode>countTowardUserBan: true</InlineCode> with a User target); IP or Anon weight
-					never folds in.
+					never folds in. Removal moves the ban to <InlineCode>usersArchiveId</InlineCode>; a
+					removed user’s still-valid access token is not a live <InlineCode>USER</InlineCode> target
+					until restore re-attaches the ban, so product ops that must close that window require a
+					live session.
 				</PanelRow>
 				<PanelRow label="ANON">The anonymous identity.</PanelRow>
 				<PanelRow label="ARCHIVED_*">
@@ -342,6 +348,78 @@ function ResponsesSection() {
 	)
 }
 
+/** Request limiter lanes and the accepted cross-instance residual. */
+function RequestLimiterSection() {
+	return (
+		<PanelSection id="abuse-request-limiter" title="Request limiter">
+			<Prose>
+				<InlineCode>createRateLimit(max)</InlineCode> admits up to <InlineCode>max</InlineCode>{' '}
+				requests per network per <InlineCode>WINDOW_MS</InlineCode> (
+				<InlineCode>src/middleware/rate-limit.ts</InlineCode>). Each accepted request adds{' '}
+				<InlineCode>ceil({threshold} / max)</InlineCode> to that lane’s score; a request that
+				arrives while the score is already at least {threshold} or whose weight would push it above{' '}
+				{threshold} is rejected with 429 without being recorded, so accepted events age out
+				individually and rejected traffic cannot slide the window. The scoped auth, refresh, and
+				sign-out buckets use the same formula in their own keys.
+			</Prose>
+			<PanelList>
+				<PanelRow label="createRateLimit(150)">
+					The global limiter: 150 requests per minute per network, set by{' '}
+					<InlineCode>createRateLimit(150)</InlineCode> in <InlineCode>src/start.ts</InlineCode>.
+				</PanelRow>
+				<PanelRow label="rateLimit">
+					The auth limiter: 10 requests per minute per network (<InlineCode>rateLimit</InlineCode>{' '}
+					in <InlineCode>src/middleware/rate-limit.ts</InlineCode>,{' '}
+					<InlineCode>{"createRateLimit(10, 'auth')"}</InlineCode>). Attach it to auth-flow
+					functions. It is keyed <InlineCode>auth|&lt;network&gt;</InlineCode> with its own score
+					and does not share the global key or budget; the global limiter remains the outer bound.
+				</PanelRow>
+				<PanelRow label="refresh bucket">
+					30 fallback refresh attempts per minute per network (
+					<InlineCode>REFRESH_ATTEMPTS_PER_MINUTE</InlineCode> in{' '}
+					<InlineCode>src/middleware/verify-auth.ts</InlineCode>). Keyed{' '}
+					<InlineCode>refresh|&lt;network&gt;</InlineCode> so it does not spend the global/auth
+					score. Checked in <InlineCode>verifyAuth</InlineCode> before the refresh op; a normal
+					browser refreshes about once per access-token lifetime. The lane is per-network and runs
+					before the token is verified, so on a shared egress a dead pair retrying at the global
+					rate can 429 other clients’ refresh fallback for the rest of the window. Per-session
+					keying would need the verification the lane exists to bound.
+				</PanelRow>
+				<PanelRow label="sign-out bucket">
+					30 sign-out requests per minute per network (
+					<InlineCode>SIGN_OUT_ATTEMPTS_PER_MINUTE</InlineCode> in{' '}
+					<InlineCode>src/middleware/rate-limit.ts</InlineCode>), keyed{' '}
+					<InlineCode>sign-out|&lt;network&gt;</InlineCode>. Both sign-out handlers verify the
+					refresh token and nonce, but sign-out cannot guess a credential and a shared egress can
+					sign out several devices at once, so the lane keeps sign-out bursts off the global and
+					auth score. The global limiter remains the outer bound.
+				</PanelRow>
+				<PanelRow label="storage">
+					An in-memory <InlineCode>Map</InlineCode> in the Worker. It is per isolate, not shared
+					across instances, and resets on deploy. Treat it as defense in depth, not a global edge
+					limit.
+				</PanelRow>
+				<PanelRow label="stacking">
+					Each lane has its own key and score: the global limiter uses the bare network key, the
+					auth limiter <InlineCode>auth|&lt;network&gt;</InlineCode>, fallback refresh{' '}
+					<InlineCode>refresh|&lt;network&gt;</InlineCode>, and sign-out{' '}
+					<InlineCode>sign-out|&lt;network&gt;</InlineCode> (
+					<InlineCode>addRateLimitEvent</InlineCode> with a <InlineCode>scope</InlineCode>). A
+					request that passes both the global and auth limiters consumes each lane’s weight in its
+					own score; no lane spends another lane’s budget.
+				</PanelRow>
+			</PanelList>
+			<Prose>
+				For a real cross-instance limit, add an edge rate-limiting rule or a shared Redis-compatible
+				limiter (Redis, Valkey, Upstash). The in-memory limiter stays useful as the last local
+				guard. Accepted: until one is in front, the per-target allowances and bans bound work per
+				network, email, and account, but not total distributed hashing across attacker-chosen
+				targets; a public deployment must supply the edge limit, shared limiter, or bot challenge.
+			</Prose>
+		</PanelSection>
+	)
+}
+
 /** Topic docs for rate limits, activity weights, and bans. */
 export function AbusePanel() {
 	return (
@@ -432,70 +510,7 @@ export function AbusePanel() {
 				</Prose>
 			</PanelSection>
 
-			<PanelSection id="abuse-request-limiter" title="Request limiter">
-				<Prose>
-					<InlineCode>createRateLimit(max)</InlineCode> admits up to <InlineCode>max</InlineCode>{' '}
-					requests per network per <InlineCode>WINDOW_MS</InlineCode> (
-					<InlineCode>src/middleware/rate-limit.ts</InlineCode>). Each accepted request adds{' '}
-					<InlineCode>ceil({threshold} / max)</InlineCode> to that lane’s score; a request that
-					arrives while the score is already at least {threshold} or whose weight would push it
-					above {threshold} is rejected with 429 without being recorded, so accepted events age out
-					individually and rejected traffic cannot slide the window. The scoped auth, refresh, and
-					sign-out buckets use the same formula in their own keys.
-				</Prose>
-				<PanelList>
-					<PanelRow label="createRateLimit(150)">
-						The global limiter: 150 requests per minute per network, set by{' '}
-						<InlineCode>createRateLimit(150)</InlineCode> in <InlineCode>src/start.ts</InlineCode>.
-					</PanelRow>
-					<PanelRow label="rateLimit">
-						The auth limiter: 10 requests per minute per network (<InlineCode>rateLimit</InlineCode>{' '}
-						in <InlineCode>src/middleware/rate-limit.ts</InlineCode>,{' '}
-						<InlineCode>{"createRateLimit(10, 'auth')"}</InlineCode>). Attach it to auth-flow
-						functions. It is keyed <InlineCode>auth|&lt;network&gt;</InlineCode> with its own score
-						and does not share the global key or budget; the global limiter remains the outer bound.
-					</PanelRow>
-					<PanelRow label="refresh bucket">
-						30 fallback refresh attempts per minute per network (
-						<InlineCode>REFRESH_ATTEMPTS_PER_MINUTE</InlineCode> in{' '}
-						<InlineCode>src/middleware/verify-auth.ts</InlineCode>). Keyed{' '}
-						<InlineCode>refresh|&lt;network&gt;</InlineCode> so it does not spend the global/auth
-						score. Checked in <InlineCode>verifyAuth</InlineCode> before the refresh op; a normal
-						browser refreshes about once per access-token lifetime. The lane is per-network and runs
-						before the token is verified, so on a shared egress a dead pair retrying at the global
-						rate can 429 other clients’ refresh fallback for the rest of the window. Per-session
-						keying would need the verification the lane exists to bound.
-					</PanelRow>
-					<PanelRow label="sign-out bucket">
-						30 sign-out requests per minute per network (
-						<InlineCode>SIGN_OUT_ATTEMPTS_PER_MINUTE</InlineCode> in{' '}
-						<InlineCode>src/middleware/rate-limit.ts</InlineCode>), keyed{' '}
-						<InlineCode>sign-out|&lt;network&gt;</InlineCode>. Both sign-out handlers verify the
-						refresh token and nonce, but sign-out cannot guess a credential and a shared egress can
-						sign out several devices at once, so the lane keeps sign-out bursts off the global and
-						auth score. The global limiter remains the outer bound.
-					</PanelRow>
-					<PanelRow label="storage">
-						An in-memory <InlineCode>Map</InlineCode> in the Worker. It is per isolate, not shared
-						across instances, and resets on deploy. Treat it as defense in depth, not a global edge
-						limit.
-					</PanelRow>
-					<PanelRow label="stacking">
-						Each lane has its own key and score: the global limiter uses the bare network key, the
-						auth limiter <InlineCode>auth|&lt;network&gt;</InlineCode>, fallback refresh{' '}
-						<InlineCode>refresh|&lt;network&gt;</InlineCode>, and sign-out{' '}
-						<InlineCode>sign-out|&lt;network&gt;</InlineCode> (
-						<InlineCode>addRateLimitEvent</InlineCode> with a <InlineCode>scope</InlineCode>). A
-						request that passes both the global and auth limiters consumes each lane’s weight in its
-						own score; no lane spends another lane’s budget.
-					</PanelRow>
-				</PanelList>
-				<Prose>
-					For a real cross-instance limit, add an edge rate-limiting rule or a shared
-					Redis-compatible limiter (Redis, Valkey, Upstash). The in-memory limiter stays useful as
-					the last local guard.
-				</Prose>
-			</PanelSection>
+			<RequestLimiterSection />
 
 			<PanelSection id="abuse-activities" title="Activities and weight">
 				<Prose>

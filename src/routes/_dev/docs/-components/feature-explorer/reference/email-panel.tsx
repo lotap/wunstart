@@ -193,8 +193,10 @@ export function EmailPanel() {
 						card stays light, and Gmail and Outlook ignore full dark variants.
 					</PanelRow>
 					<PanelRow label="No enumeration" labelVariant="text">
-						Registered and unregistered addresses get the same response. Only the inbox owner sees
-						whether an account exists.
+						On a request the ban pre-check allows, registered and unregistered addresses get the
+						same response. Only the inbox owner sees whether an account exists. A credential-banned
+						trusted-source request proceeds while an unknown or untrusted one gets 429; that
+						accepted account/trust oracle is owned by the trusted-source escape.
 					</PanelRow>
 				</PanelList>
 			</PanelSection>
