@@ -36,7 +36,7 @@ const middlewareLayers = [
 			{
 				name: 'sanitizeServerFnErrors',
 				description:
-					'Sanitizes handler and middleware rejections before the framework serializes them as an error result; an unexpected failure is generic 500 copy, never the raw error text or a 200 error envelope.',
+					'Sanitizes handler and middleware rejections before the framework serializes them as an error result; an unexpected failure is logged on the server and returns generic 500 copy, never the raw error text or a 200 error envelope.',
 			},
 			{
 				name: 'serverFnNoStore',

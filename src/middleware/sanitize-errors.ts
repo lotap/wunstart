@@ -9,13 +9,13 @@ import type {UserFacingServerError} from '#/isomorphic/server-fn-error.ts'
 
 import {KnownServerError} from './known-server-error.ts'
 
-type SanitizedFailure = {message: string; status: number}
+type SanitizedFailure = {message: string; status: number; unexpected: boolean}
 
 /**
  * Map a thrown error to the copy and status the client receives: ops errors
  * keep their client-safe message at 422, KnownServerError keeps its carried
- * status and message, and everything else becomes generic 500 copy with the
- * cause retained for diagnostics.
+ * status and message, and everything else becomes generic 500 copy flagged
+ * as unexpected for the caller to log.
  */
 function sanitizeFailure(cause: unknown): SanitizedFailure {
 	/**
@@ -24,15 +24,17 @@ function sanitizeFailure(cause: unknown): SanitizedFailure {
 	 * tests that contract with `isOpsError`, not a class roster, so every
 	 * conformer is covered.
 	 */
-	if (isOpsError(cause)) return {status: 422, message: cause.message}
+	if (isOpsError(cause)) return {status: 422, message: cause.message, unexpected: false}
 
 	/**
 	 * The status the caller chose is what the error response carries. Only an
 	 * ops error is rewritten to 422.
 	 */
-	if (Schema.is(KnownServerError)(cause)) return {status: cause.status, message: cause.message}
+	if (Schema.is(KnownServerError)(cause)) {
+		return {status: cause.status, message: cause.message, unexpected: false}
+	}
 
-	return {status: 500, message: UNEXPECTED_ERROR_MESSAGE}
+	return {status: 500, message: UNEXPECTED_ERROR_MESSAGE, unexpected: true}
 }
 
 /** Sanitizes errors thrown outside a server function (router requests). */
@@ -58,7 +60,7 @@ export const sanitizeErrors = createMiddleware().server(async ({next}) => {
  * framework or transport error.
  */
 export const sanitizeServerFnErrors = createMiddleware({type: 'function'}).server(
-	async ({next}) => {
+	async ({next, serverFnMeta}) => {
 		try {
 			return await next()
 		} catch (cause) {
@@ -66,6 +68,10 @@ export const sanitizeServerFnErrors = createMiddleware({type: 'function'}).serve
 
 			const failure = sanitizeFailure(cause)
 			setResponseStatus(failure.status)
+
+			if (failure.unexpected) {
+				console.error(`Unexpected error in server function ${serverFnMeta.name}`, cause)
+			}
 
 			const safeError: UserFacingServerError = {userFacingMessage: failure.message}
 			throw safeError
