@@ -61,6 +61,32 @@ const penaltyExpiresAtSql = (
 	ELSE ${expiresAt}
 END`
 
+/**
+ * Expiry for a ban row merged from two live rows: the later stored expiry or
+ * the exponential penalty from their combined weight at `evaluatedAt`,
+ * matching `extendMany`. Mirrors calculatePenaltySeconds; keep the formula and
+ * casts in sync.
+ */
+export const mergedBanExpiresAt = ({
+	firstExpiresAt,
+	secondExpiresAt,
+	firstTotalWeight,
+	secondTotalWeight,
+	evaluatedAt,
+}: {
+	firstExpiresAt: SQLWrapper
+	secondExpiresAt: SQLWrapper
+	firstTotalWeight: SQLWrapper
+	secondTotalWeight: SQLWrapper
+	evaluatedAt: SQLWrapper
+}): SQL<Date> => sql<Date>`GREATEST(
+	${firstExpiresAt},
+	${secondExpiresAt},
+	${evaluatedAt} + make_interval(secs => ${penaltySecondsSql(
+		sql`${firstTotalWeight} + ${secondTotalWeight}`,
+	)})
+)`
+
 /// INSERT ///
 
 /**

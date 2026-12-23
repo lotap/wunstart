@@ -5,6 +5,7 @@ import {dbLayer} from '#/db/index.ts'
 import {authLayer} from '#/db/ops/auth/_auth-layer.ts'
 import {registerAnon} from '#/db/ops/auth/anons/register-anon.ts'
 import {ANON_SESSION_EXPIRED_MESSAGE} from '#/db/ops/auth/messages.ts'
+import {checkEmailRequestPasscodeAccess} from '#/db/ops/auth/strategies/email/check-email-request-passcode-access.ts'
 import {
 	AnonNotFoundError,
 	emailRequestPasscode,
@@ -39,9 +40,19 @@ export const handleEmailRequestPasscode = createAnonServerFn({method: 'POST'})
 				layers: [authLayer, dbLayer, emailLayer],
 			})
 
+		/** Refuse banned callers before `registerAnon` inserts a row. */
+		const assertRequestAllowed = () =>
+			runOp({
+				op: checkEmailRequestPasscodeAccess,
+				data: {email: data.email, ipAddress},
+				layers: [dbLayer],
+			})
+
 		let anonTokenPayload: AnonTokenPayloadCustomClaims = anon
 
 		if (!anonTokenPayload.registered) {
+			await assertRequestAllowed()
+
 			const {payload, token} = await runOp({
 				op: registerAnon,
 				data: {anonTokenPayload, ipAddress, userAgent, country, city, region},
@@ -64,6 +75,8 @@ export const handleEmailRequestPasscode = createAnonServerFn({method: 'POST'})
 			 * reset, archive race). Mint a fresh identity with a new id — never reuse
 			 * the stale one, because the archive retains it — and retry once.
 			 */
+			await assertRequestAllowed()
+
 			const {payload} = await runOp({
 				op: signAnon,
 				data: {ipAddress, userAgent, country, city, region},

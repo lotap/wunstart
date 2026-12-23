@@ -11,6 +11,7 @@ import {
 } from '#/db/models/activities/schemas.ts'
 import {archiveTable as anonsArchive} from '#/db/models/anons/schemas.ts'
 import * as bansCascades from '#/db/models/bans/cascades.ts'
+import {mergedBanExpiresAt} from '#/db/models/bans/queries.ts'
 import {activeTable as bans, archiveTable as bansArchive} from '#/db/models/bans/schemas.ts'
 import * as emailChangeRecoveriesCascades from '#/db/models/email-change-recoveries/cascades.ts'
 import {archiveTable as emailChangeRecoveriesArchive} from '#/db/models/email-change-recoveries/schemas.ts'
@@ -135,21 +136,17 @@ const attachBanToUser = (tx: Tx, userId: string, banId: string) =>
 
 /**
  * Merges two live ban rows. Caller holds both row locks and has captured `evaluatedAt`
- * after the lock wait, so one evaluation of liveness covers both rows.
+ * after the lock wait, so one evaluation of liveness covers both rows. The
+ * survivor keeps the later stored expiry or the penalty for the summed weight
+ * at `evaluatedAt`, matching `extendMany`.
  */
 const mergeActiveBans = (
 	tx: Tx,
 	userId: string,
 	existingUserBan: ActiveBan,
 	archivedUserBan: ActiveBan,
+	evaluatedAt: Date,
 ) => {
-	const expiresAt = [existingUserBan.expiresAt, archivedUserBan.expiresAt]
-		.filter((value): value is Date => value !== null)
-		.reduce<Date | null>(
-			(latest, value) => (latest === null || value > latest ? value : latest),
-			null,
-		)
-
 	return tx
 		.update(bans)
 		.set({
@@ -163,7 +160,13 @@ const mergeActiveBans = (
 				]),
 			],
 			totalWeight: existingUserBan.totalWeight + archivedUserBan.totalWeight,
-			expiresAt,
+			expiresAt: mergedBanExpiresAt({
+				firstExpiresAt: sql`${existingUserBan.expiresAt}`,
+				secondExpiresAt: sql`${archivedUserBan.expiresAt}`,
+				firstTotalWeight: sql`${existingUserBan.totalWeight}`,
+				secondTotalWeight: sql`${archivedUserBan.totalWeight}`,
+				evaluatedAt: sql`${evaluatedAt}`,
+			}),
 		})
 		.where(eq(bans.id, existingUserBan.id))
 		.returning({id: bans.id})
@@ -201,7 +204,7 @@ export const reconcileRestoredUserBans = Effect.fn('reconcileRestoredUserBans')(
 
 	if (existingUserBan && archivedUserBan) {
 		if (existingActive && archivedActive) {
-			yield* mergeActiveBans(tx, userId, existingUserBan, archivedUserBan)
+			yield* mergeActiveBans(tx, userId, existingUserBan, archivedUserBan, evaluatedAt)
 
 			/**
 			 * Archive the merged-away row in its own pre-merge state: the survivor

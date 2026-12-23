@@ -50,8 +50,10 @@ const absoluteSessionCap =
 const requestPasscodeChart = (formPath: string) => `flowchart LR
   form(["${formPath}"]) -->|"email + intent"| fn["handleEmailRequestPasscode"]
   fn -->|"middleware"| rl["requireAnon · rateLimit"] -->|"runOp"| op["emailRequestPasscode"]
-  fn -->|"runOp · if unregistered"| reg["registerAnon"] -->|"insert"| anons[("anons")]
-  reg -->|"log"| logs[("activities · bans")]
+  fn -->|"runOp · if unregistered"| chk["checkEmailRequestPasscodeAccess"]
+  chk -->|"allowed"| reg["registerAnon"] -->|"insert"| anons[("anons")]
+  chk -->|"refused · 429"| logs[("activities · bans")]
+  reg -->|"log"| logs
   reg -.->|"registered anon · Set-Cookie"| cookie[/"anon cookie"/]
   op -->|"pre-check"| logs
   op -->|"anon liveness"| anons
@@ -216,7 +218,12 @@ const authFlows: FeatureFlow[] = [
 		name: 'Create account',
 		routes: ['/sign-up'],
 		serverFunctions: ['handleEmailRequestPasscode', 'handleEmailVerifyPasscode'],
-		ops: ['registerAnon', 'emailRequestPasscode', 'emailVerifyPasscode'],
+		ops: [
+			'checkEmailRequestPasscodeAccess',
+			'registerAnon',
+			'emailRequestPasscode',
+			'emailVerifyPasscode',
+		],
 		models: [
 			'anons',
 			'anons_archive',
@@ -255,7 +262,13 @@ const authFlows: FeatureFlow[] = [
 			'handleEmailRequestPasscode',
 			'handleEmailVerifyPasscode',
 		],
-		ops: ['passwordSignIn', 'registerAnon', 'emailRequestPasscode', 'emailVerifyPasscode'],
+		ops: [
+			'passwordSignIn',
+			'checkEmailRequestPasscodeAccess',
+			'registerAnon',
+			'emailRequestPasscode',
+			'emailVerifyPasscode',
+		],
 		models: [
 			'users',
 			'sessions',
