@@ -1,7 +1,3 @@
-/* oxlint-disable anti-slop/no-unknown-parameters -- JSON.parse is the adapter config decode boundary */
-/* oxlint-disable anti-slop/no-runtime-typeof -- untyped JSON is narrowed at that parser boundary */
-/* oxlint-disable anti-slop/no-unsafe-dictionary-type -- parsed JSON stays an untyped dictionary until validated */
-
 // Provider-agnostic write adapter boundary. The generator never knows a
 // secrets manager's API or CLI: a tracked `.secrets-adapter.json` names an
 // executable, and the generator pipes a JSON write request to its stdin.
@@ -15,6 +11,8 @@ import {spawnSync} from 'node:child_process'
 import {existsSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
 
+import {Result, Schema} from 'effect'
+
 import {fail} from '../helpers/output.ts'
 import {ROOT} from '../helpers/paths.ts'
 import type {ManagedSecretEnvName} from './managed.ts'
@@ -22,6 +20,10 @@ import type {ManagedSecretEnvName} from './managed.ts'
 export const SECRETS_ADAPTER_CONFIG = '.secrets-adapter.json'
 const CONFIG_PATH = join(ROOT, SECRETS_ADAPTER_CONFIG)
 const MAX_ADAPTER_ERROR_CHARS = 2000
+
+const SecretsAdapterConfigSchema = Schema.Struct({
+	command: Schema.NonEmptyArray(Schema.NonEmptyString),
+})
 
 export type SecretsAdapter = {
 	readonly command: ReadonlyArray<string>
@@ -43,40 +45,16 @@ export function loadSecretsAdapter(): SecretsAdapter {
 		fail(`${SECRETS_ADAPTER_CONFIG} is not valid JSON`, 'check the adapter config, then retry')
 	}
 
-	if (!isRecord(parsed)) {
-		fail(
-			`${SECRETS_ADAPTER_CONFIG} must contain a JSON object`,
-			'check the adapter config, then retry',
-		)
-	}
+	const decoded = Schema.decodeUnknownResult(SecretsAdapterConfigSchema)(parsed)
 
-	const rawCommand = parsed['command']
-
-	if (!Array.isArray(rawCommand) || rawCommand.length === 0) {
+	if (Result.isFailure(decoded)) {
 		fail(
-			`${SECRETS_ADAPTER_CONFIG} needs a non-empty "command" array`,
+			`${SECRETS_ADAPTER_CONFIG} must be a JSON object with a non-empty "command" array of non-empty strings`,
 			'example: {"command": ["node", "scripts/write-provider-secrets.mjs"]}',
 		)
 	}
 
-	const command: Array<string> = []
-
-	for (const part of rawCommand) {
-		if (typeof part !== 'string' || part === '') {
-			fail(
-				`${SECRETS_ADAPTER_CONFIG} "command" entries must be non-empty strings`,
-				'check the adapter config, then retry',
-			)
-		}
-
-		command.push(part)
-	}
-
-	return {command}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
+	return {command: decoded.success.command}
 }
 
 export function writeProviderValues(
