@@ -11,7 +11,9 @@ declares resources. Wrangler is not in the path, and there is no
 | --- | --- |
 | `alchemy.run.ts` | stage, providers, state, secrets option, Website |
 | `.env.schema` | deploy-time Varlock env declaration, sensitivity, requiredness |
-| `tools/pkg-scripts/alchemy.sh` | isolated Alchemy entry; Varlock wraps `plan`/`deploy` |
+| `.env.production` / `.env.production.local` / `.env.provider` | optional deploy value layers: non-secret config, gitignored local encrypted values, provider refs |
+| `tools/pkg-scripts/alchemy.sh` | isolated Alchemy entry; Varlock wraps `plan`/`deploy` with the optional layers |
+| `tools/secrets/` | production secret program: CLI, ring operations, local encrypted file, Varlock boundary, generic command adapter |
 | `src/infra/db.ts` | `databaseProviders` and `ProdDb` (`{database, appRole}`) |
 | `src/infra/hyperdrive.ts` | `ProdGraph`: managed DB + optional Hyperdrive |
 | `src/infra/email.ts` | `EMAIL`, slots, `EMAIL_FROM`, transport secrets; `EmailEnv` / `EmailRuntimeEnv` |
@@ -54,14 +56,19 @@ Only `dev_*` and `prod` exist. The selector fails closed:
 
 Profiles (`~/.alchemy`) authenticate Cloudflare and PlanetScale; they hold no
 app secrets. The `secrets` option is `Alchemy.Secrets.ProcessEnv()`: dev uses
-the `dev`/`agent-dev` dotenv overlay, and prod exports values in the deploy
-shell. A future resolver plugin can feed the same schema entries without
-changing app code. Deploy through `bun run alchemy`: for `plan` and `deploy`,
-`tools/pkg-scripts/alchemy.sh` runs `varlock run --inject vars --path
-.env.schema -- bun --no-env-file …` (node fallback analogous); other commands
-run the bin under `bun --no-env-file` directly. The wrapper unsets
-`npm_execpath`. A package script that runs the bin directly lets its Bun child
-load `.env.production`/`.env.local` and bypasses Varlock validation.
+the `dev`/`agent-dev` dotenv overlay; prod resolves values through Varlock from
+`.env.schema` plus whichever optional production layers exist, in precedence
+order: `.env.production` (tracked non-secrets), `.env.production.local`
+(gitignored Varlock-encrypted values or provider bootstrap credentials), and
+`.env.provider` (tracked provider resolver refs; highest layer,
+overriding matching local keys). Ambient exported values still win for CI.
+Deploy through `bun run alchemy`: for `plan` and `deploy`,
+`tools/pkg-scripts/alchemy.sh` loads `.env.schema` plus the existing layers
+with `varlock run --inject vars … -- bun --no-env-file …` (node fallback
+analogous); other commands run the bin under `bun --no-env-file` directly. No
+shell sourcing is needed. The wrapper unsets `npm_execpath`. A package script
+that runs the bin directly lets its Bun child load
+`.env.production`/`.env.local` and bypasses Varlock validation.
 
 ## Dev path
 
@@ -133,39 +140,96 @@ and purpose entries), a secret shared across entries, rings, or the hasher
 shard secret, and any secret shorter than 32 bytes. The hasher shard secret is
 a single independent random key, not a ring. Keys have no runtime expiry.
 `bun run generate-secrets --out .env.production.local`
-emits four fresh `randomBytes(32)` key rings and `HASHER_SHARD_SECRET` (mode
-600, gitignored, values never printed); `--rotate` moves each token ring’s
-current into `previous` and adds a fresh current, `--rotate-hasher` replaces
-`HASHER_SHARD_SECRET` (adding it to a pre-existing file), and `--retire <kid>`
-removes a matching `previous` key id from each ring that carries it after its
-tokens have expired. The pure parse/serialize/rotate/retire helpers live in
-`tools/helpers/token-secrets.ts`; file writing stays in
-`tools/pkg-scripts/generate-secrets.ts`. Dev is exempt from the deployed
-checks because `.env.development` intentionally shares dummy key rings and a
-dummy hasher shard secret.
+emits four fresh `randomBytes(32)` key rings and `HASHER_SHARD_SECRET` as
+Varlock local-encrypted values (`KEY=varlock("local:…")`) in a gitignored
+mode-600 file, never printing the values. Local encryption is device-bound
+(macOS Secure Enclave with Touch ID/fallback file key in Varlock's user config
+dir — `$XDG_CONFIG_HOME/varlock`, legacy `~/.varlock`, default
+`~/.config/varlock` — Windows TPM/DPAPI, Linux TPM2/Secret Service or file fallback), so the file does
+not share across machines or CI. The generator reads and rewrites the
+encrypted file via the Varlock CLI (`printenv --template` for current values,
+`encrypt` per rewritten value); `--encrypt` converts schema-declared sensitive
+static plaintext values in place while preserving non-sensitive keys, comments,
+and resolver/reference expressions. `--rotate` moves each
+token ring’s current into `previous` and adds a fresh current, `--rotate-hasher`
+replaces `HASHER_SHARD_SECRET` (adding it to a pre-existing file), and
+`--retire <kid>` removes a matching `previous` key id from each ring that
+carries it after its tokens have expired. The pure parse/serialize/rotate/retire
+helpers live in `tools/helpers/token-secrets.ts`; the executable entry is
+`tools/pkg-scripts/generate-secrets.ts` and its modules live in `tools/secrets/`
+(`operations.ts` ring rules, `local-store.ts` encrypted file, `varlock.ts` CLI
+boundary, `secrets-adapter.ts` generic command adapter). Dev is exempt from the
+deployed checks because `.env.development` intentionally shares dummy key rings
+and a dummy hasher shard secret. The generator runs through
+`run-ts.sh --no-env-file` so Bun/Nub never auto-load `.env.local` or
+`.env.development` into the generator, Varlock, or adapter environment.
+
+The optional `.env.provider` layer upgrades storage without changing
+the ring contract or app code. Store each managed env name as one opaque
+secret value; providers do not own the `current`/`previous` ring shape or
+rotation timing. Provider names, resolver syntax, plugin setup, auth
+credentials, and provider-specific values live in the operator’s provider
+layer/docs, never in `tools/secrets/`: Varlock resolves reads for deploy and
+for active provider rotation (`activeLayerPaths()`). Provider bootstrap
+credentials are declared in `.env.schema` as plain `@sensitive @internal`
+items — not plugin-specific `@type` decorators, which schema-only generator
+commands cannot resolve — with encrypted values in `.env.production.local` for
+local deploys or ambient runner env in CI.
+
+`generate-secrets` writes through a provider-agnostic command adapter. A
+tracked `.secrets-adapter.json` contains `{"command": ["…"]}`; when the
+provider layer is present, `--push-provider --out .env.production.local` reads
+the local encrypted values and sends all five to the adapter with
+`createIfMissing: true`. `--rotate` and `--retire` resolve current values
+through Varlock from all active layers and send changed keys with
+`createIfMissing: false` (update existing entries only); `--rotate-hasher`
+reads the four token rings and generates a new hasher, sending changed values
+with `createIfMissing: true` so a missing hasher can be added. Fresh provider
+generation requires `--force` and sends all five with `createIfMissing: true`.
+Before provider writes, `.env.provider` must assign all five managed keys;
+missing or empty assignments fail before writing. After each adapter write,
+the generator resolves the written keys back through Varlock with caching
+skipped and fails if they do not match the values just written, catching
+`.env.provider` mappings that do not target the same provider as the adapter.
+The adapter receives one JSON request on stdin
+(`{"createIfMissing": boolean, "values": {"ENV_NAME": "value"}}`) — never argv
+— runs from the repo root with the inherited environment, and must exit 0 on
+success; stdout is ignored and stderr is surfaced on failure. Adapters write
+values verbatim and must not parse, normalize, or rotate ring JSON; they need
+write-capable provider credentials, which may be distinct from read-only
+Varlock tokens. A missing or invalid adapter fails before writing; without one,
+provider values are updated through provider tooling, while deploy still
+resolves the provider layer. `generate-secrets` refuses `--encrypt` and its own
+managed-secret writes to `.env.production.local` while the provider layer is
+active; bootstrap and other non-managed secrets can still live there. No
+provider API, CLI flags, URLs, or provider names are hardcoded in
+`tools/secrets/`.
 
 ## Deploy env validation (Varlock)
 
 `.env.schema` at the repo root is the deploy-time env contract and
 `package.json` sets `varlock.loadPath` to it. Only `plan` and `deploy` go
-through `varlock run --inject vars --path .env.schema -- …`; `profile`, `state`,
-`destroy`, `dev`, agent dev, migrations, and cron scripts keep their existing
-loaders. `--path .env.schema` treats the schema as a single file, so Varlock
-never loads `.env.local` or `.env.development`; process env has the highest
-precedence (ambient provider credentials pass through unchanged), so production
-values must be exported into the deploy shell. `--inject vars` omits the
+through `varlock run --inject vars … -- …`; `profile`, `state`, `destroy`,
+`dev`, agent dev, migrations, and cron scripts keep their existing loaders.
+`alchemy.sh` passes `.env.schema` plus whichever explicit layers exist:
+`.env.production`, `.env.production.local`, `.env.provider` (later
+paths override earlier ones). Explicit file paths mean Varlock never loads
+`.env.local` or `.env.development`; process env has the highest precedence
+(ambient provider credentials pass through unchanged), so exported deploy
+shell values still override layers for CI. `--inject vars` omits the
 `__VARLOCK_ENV` config blob, and `--no-env-file` keeps the child Bun process
 from loading env files. The wrapper exports `VARLOCK_TELEMETRY_DISABLED=1` and
 `DO_NOT_TRACK=1`; piped output is redacted for `@sensitive` items by default
 (interactive TTY output passes through). Varlock owns names, requiredness,
-simple types, sensitivity, and future resolution; token key-ring parsing,
+simple types, sensitivity, and source resolution; token key-ring parsing,
 hasher-shard-secret checks, email selection, and other domain checks stay in
-app code. A new
-env binding adds a schema item (with `@sensitive` when appropriate); a future
-secret-manager plugin belongs in `.env.schema`, while token-ring and
-hasher-secret rotation stay through `generate-secrets` rather than a
-provider’s generic random rotation. No `@varlock/cloudflare-integration`, Vite integration, generated
-types, or runtime injection are used.
+app code. A new env binding adds a schema item (with `@sensitive` when
+appropriate); a secret-manager plugin and resolver refs belong in
+`.env.provider` (see the deployment guide’s provider upgrade path),
+while token-ring and hasher-secret rotation stay through `generate-secrets`
+rather than a provider’s generic random rotation. No
+`@varlock/cloudflare-integration`, Vite integration, generated types, or
+runtime injection are used.
 
 ## Website and guards
 
