@@ -14,7 +14,8 @@ declares resources. Wrangler is not in the path, and there is no
 | `.env.production` / `.env.production.local` / `.env.provider` | optional deploy value layers: non-secret config, gitignored local encrypted values, provider refs |
 | `tools/pkg-scripts/alchemy.sh` | isolated Alchemy entry; Varlock wraps `plan`/`deploy` with the optional layers |
 | `tools/secrets/` | production secret program: CLI, ring operations, local encrypted file, Varlock boundary, generic command adapter |
-| `src/infra/db.ts` | `databaseProviders` and `ProdDb` (`{database, appRole}`) |
+| `src/infra/db.ts` | `databaseProviders` and `ProdDb` (`{database, appRole, studioDatabaseUrl}`; `studio-role` is read-only) |
+| `tools/pkg-scripts/db-studio-prod.ts` | prod Studio wrapper: reads `studioDatabaseUrl` from Alchemy state and runs `drizzle-kit studio` |
 | `src/infra/hyperdrive.ts` | `ProdGraph`: managed DB + optional Hyperdrive |
 | `src/infra/email.ts` | `EMAIL`, slots, `EMAIL_FROM`, transport secrets; `EmailEnv` / `EmailRuntimeEnv` |
 | `src/infra/secrets.ts` | deployed-only secret checks |
@@ -89,7 +90,11 @@ before it can serve can wedge this release.
 `ProdDb` is `PostgresDatabase('app-db', {region: {slug: 'aws-us-east-2'}, clusterSize:
 'PS_5', replicas: 0, migrations: './src/db/migrations', deletionProtection: true})` plus
 `PostgresRole('app-role', {database, branch: 'main', inheritedRoles:
-['pg_read_all_data', 'pg_write_all_data']})`.
+['pg_read_all_data', 'pg_write_all_data']})` and a read-only
+`PostgresRole('studio-role', {database, branch: 'main', inheritedRoles:
+['pg_read_all_data']})`. `ProdDb` returns the studio role’s direct
+`connectionUrl` as `studioDatabaseUrl`; `buildWebsite` carries it to the prod
+stack output of the same name and the app never binds it.
 
 - Production is the database's `main` branch; do not branch production.
 - `migrations` reads the Drizzle v1 layout (`<timestamp>_<name>/migration.sql`
@@ -98,10 +103,21 @@ before it can serve can wedge this release.
 - Hyperdrive uses `appRole.origin` (5432) and `appRole.pooledOrigin` (6432) with
   `caching: {disabled: true}`. URL consumers use `connectionUrl` /
   `connectionUrlPooled`, already `Redacted<string>`; never stack poolers.
-- `HYPERDRIVE_ENABLED=false` skips only the connection. `ProdDb` and the role
+- `HYPERDRIVE_ENABLED=false` skips only the connection. `ProdDb` and the roles
   still exist, and the Website binds `appRole.connectionUrl` as `DATABASE_URL`
   (`secret_text`). `src/db/index.ts` prefers `DATABASE_URL` and fails with
   `DbConfigError` when neither it nor `HYPERDRIVE` exists.
+- `bun run db:studio:prod` reads the prod stack output `studioDatabaseUrl`
+  through the configured Alchemy state store (same profile as the CLI) and
+  spawns `drizzle-kit studio` with `DATABASE_URL` only in the child
+  environment; it prints no URL, and `run-ts.sh --no-env-file` keeps
+  `.env.local` out. The role carries only `pg_read_all_data`, so data writes
+  fail. An existing deployment needs one `bun run alchemy deploy --stage prod`
+  after this stack change to create the role and output. Local `db:studio`
+  still uses `.env.local`. A database swap supplies the same provider-neutral
+  `studioDatabaseUrl` from `src/infra/db.ts` (a managed read-only role URL, or
+  an operator-configured read-only URL where the provider has no role
+  resource).
 
 `db:migrate:prod` is guarded break-glass, not the primary path: it requires
 `PROD_MIGRATE_CONFIRM=1`, rejects loopback hosts, and warns that the tracker

@@ -22,5 +22,12 @@ export const ProdDb = Effect.gen(function* () {
 		inheritedRoles: ['pg_read_all_data', 'pg_write_all_data'],
 	})
 
-	return {database, appRole}
+	// Read-only operator credential for Drizzle Studio; the app keeps appRole.
+	const studioRole = yield* Planetscale.PostgresRole('studio-role', {
+		database,
+		branch: 'main',
+		inheritedRoles: ['pg_read_all_data'],
+	})
+
+	return {database, appRole, studioDatabaseUrl: studioRole.connectionUrl}
 })

@@ -88,7 +88,7 @@ export const buildWebsite = (input: {
 				}
 			: baseEnv
 
-		return yield* Cloudflare.Website.Vite('Website', {
+		const website = yield* Cloudflare.Website.Vite('Website', {
 			// The app identity is the Worker name; `app-identity` owns it.
 			name: prod ? appInfo.name : undefined,
 			main: './src/server.ts',
@@ -101,6 +101,8 @@ export const buildWebsite = (input: {
 			},
 			env,
 		})
+
+		return {website, studioDatabaseUrl: graph?.db.studioDatabaseUrl}
 	})
 
 /**

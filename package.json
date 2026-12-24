@@ -45,6 +45,7 @@
 		"db:push": "sh tools/pkg-scripts/drizzle-kit.sh push",
 		"db:skills": "sh tools/pkg-scripts/drizzle-kit.sh skills",
 		"db:studio": "sh tools/pkg-scripts/drizzle-kit.sh studio",
+		"db:studio:prod": "sh tools/pkg-scripts/run-ts.sh --no-env-file tools/pkg-scripts/db-studio-prod.ts",
 		"db:up": "sh tools/pkg-scripts/drizzle-kit.sh up",
 		"dev": "dotenv -e .env.development -e .env.local --override -- sh tools/pkg-scripts/dev.sh",
 		"dev:email": "email dev --dir src/email/templates --port 3001",

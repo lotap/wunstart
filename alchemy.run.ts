@@ -108,8 +108,10 @@ export default Alchemy.Stack(
 			Alchemy.RemovalPolicy.protect(!local),
 		)
 
-		const website = yield* Website
+		const {website, studioDatabaseUrl} = yield* Website
 
-		return {url: website.url}
+		return studioDatabaseUrl === undefined
+			? {url: website.url}
+			: {url: website.url, studioDatabaseUrl}
 	}),
 )

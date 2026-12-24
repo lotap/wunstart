@@ -17,7 +17,9 @@ const environmentGroups: Array<{
 						<InlineCode>branch-env</InlineCode> writes the branch database URL to{' '}
 						<InlineCode>.env.local</InlineCode>, and trunk uses the committed URL. A deployed Worker
 						gets its connection from the managed role: <InlineCode>HYPERDRIVE</InlineCode> when
-						enabled, otherwise a bound <InlineCode>DATABASE_URL</InlineCode>.
+						enabled, otherwise a bound <InlineCode>DATABASE_URL</InlineCode>.{' '}
+						<InlineCode>bun run db:studio:prod</InlineCode> does not read this variable; it uses the
+						prod stack’s <InlineCode>studioDatabaseUrl</InlineCode> output.
 					</>
 				),
 			},
@@ -219,7 +221,7 @@ const environmentGroups: Array<{
 				description: (
 					<>
 						Defaults to <InlineCode>true</InlineCode>. <InlineCode>false</InlineCode> keeps the
-						managed database and role and binds <InlineCode>DATABASE_URL</InlineCode> instead of
+						managed database and app role and binds <InlineCode>DATABASE_URL</InlineCode> instead of
 						Hyperdrive.
 					</>
 				),

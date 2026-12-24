@@ -567,7 +567,7 @@ function DatabaseProviderTabs() {
 									</ExternalDocLink>{' '}
 									on—it is the connection layer between the Worker and Postgres—or set{' '}
 									<InlineCode>HYPERDRIVE_ENABLED=false</InlineCode> to bind the app role’s direct
-									URL. The database and role are created either way.
+									URL. The database and its app and read-only Studio roles are created either way.
 								</>
 							),
 						},
@@ -1003,6 +1003,17 @@ function DeploySteps() {
 function OperationsSection() {
 	return (
 		<PanelSection id="deploy-operations" title="After the first deploy">
+			<PanelSubheading>Inspect production data</PanelSubheading>
+			<Prose>
+				Run <InlineCode>bun run db:studio:prod</InlineCode> after the deploy that creates the
+				read-only <InlineCode>studio-role</InlineCode>. The stack records its direct URL as the
+				production <InlineCode>studioDatabaseUrl</InlineCode> output; the wrapper reads it through
+				your Alchemy profile and passes it only to Drizzle Studio, so no URL is printed or copied
+				into <InlineCode>.env.local</InlineCode>. The role can read but not write data. Existing
+				deployments need one <InlineCode>bun run alchemy deploy --stage prod</InlineCode> after this
+				stack change to create the role and output. Local <InlineCode>bun run db:studio</InlineCode>{' '}
+				still reads <InlineCode>.env.local</InlineCode>.
+			</Prose>
 			<PanelSubheading>Rotate a token secret</PanelSubheading>
 			<StepList
 				steps={[
@@ -1122,11 +1133,11 @@ function OperationsSection() {
 						content: (
 							<>
 								Query <InlineCode>activities</InlineCode> (and its archive if the window predates
-								retention) for the exposure window in the affected database’s PlanetScale console,
-								or with <InlineCode>psql</InlineCode> against its direct connection string.{' '}
-								<InlineCode>bun run db:studio</InlineCode> loads <InlineCode>.env.local</InlineCode>{' '}
-								and cannot reach production. Record the retired kid and date with the environment
-								and database.
+								retention) for the exposure window with{' '}
+								<InlineCode>bun run db:studio:prod</InlineCode>, a read-only production Studio
+								session, or with <InlineCode>psql</InlineCode> against the direct connection string
+								from the provider console. Record the retired kid and date with the environment and
+								database.
 							</>
 						),
 					},
