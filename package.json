@@ -50,7 +50,7 @@
 		"dev:email": "email dev --dir src/email/templates --port 3001",
 		"fmt": "oxfmt alchemy.run.ts src/ tools/",
 		"fmt:check": "oxfmt --check alchemy.run.ts src/ tools/",
-		"generate-secrets": "sh tools/pkg-scripts/run-ts.sh tools/pkg-scripts/generate-secrets.ts",
+		"generate-secrets": "sh tools/pkg-scripts/run-ts.sh --no-env-file tools/pkg-scripts/generate-secrets.ts",
 		"install-deps": "sh tools/pkg-scripts/run-ts.sh tools/setup/install-deps/main.ts",
 		"lint": "oxlint alchemy.run.ts src/ tools/",
 		"lint:check": "oxlint --deny-warnings alchemy.run.ts src/ tools/",

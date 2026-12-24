@@ -9,8 +9,8 @@
  *
  * Dependency-free (builtins only) so setup phases and the generator can use
  * it before dependencies exist. File delivery stays in
- * `tools/pkg-scripts/generate-secrets.ts`; a future secret-manager adapter can
- * call these pure helpers without touching files.
+ * `tools/secrets/`; its local and provider targets call
+ * these pure helpers without changing the ring rules.
  */
 
 export const TOKEN_SECRETS_VERSION = 1

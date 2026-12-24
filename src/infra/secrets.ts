@@ -125,7 +125,7 @@ export const assertDistinctSecrets = Effect.gen(function* () {
 
 			if (Buffer.byteLength(secret, 'utf8') < MIN_SECRET_BYTES) {
 				return yield* fail(
-					`${name} key id ${kid} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local`,
+					`${name} key id ${kid} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local or through the active provider layer`,
 				)
 			}
 
@@ -156,7 +156,7 @@ export const assertDistinctSecrets = Effect.gen(function* () {
 
 	if (Buffer.byteLength(hasherSecret, 'utf8') < MIN_SECRET_BYTES) {
 		return yield* fail(
-			`${HASHER_SHARD_SECRET_NAME} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local`,
+			`${HASHER_SHARD_SECRET_NAME} carries fewer than ${MIN_SECRET_BYTES} bytes; generate values with bun run generate-secrets --out .env.production.local or through the active provider layer`,
 		)
 	}
 
