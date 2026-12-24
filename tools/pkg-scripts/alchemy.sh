@@ -5,10 +5,14 @@
 # fallback holds the same isolation. Every deployed command goes through
 # `bun run alchemy <command>`.
 #
-# `plan` and `deploy` resolve and validate exported deploy env through Varlock
-# first. `--path .env.schema` loads only the schema file (never `.env.local` or
-# `.env.development`); `--inject vars` omits the serialized config blob and
-# `--no-env-file` keeps Bun from loading env files in the child.
+# `plan` and `deploy` resolve and validate deploy env through Varlock first.
+# Varlock loads `.env.schema` plus whichever production layers exist, in
+# precedence order: `.env.production` (tracked non-secrets),
+# `.env.production.local` (gitignored local encrypted values or bootstrap
+# credentials), and `.env.provider` (tracked provider refs; highest
+# precedence). It never loads `.env.local` or `.env.development`; `--inject
+# vars` omits the serialized config blob and `--no-env-file` keeps Bun from
+# loading env files in the child.
 set -eu
 
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -30,15 +34,30 @@ run_wrapped() {
 		exit 1
 	fi
 
+	# Build optional layer flags in order; paths are fixed relative names with
+	# no spaces, so unquoted expansion through IFS is safe.
+	layers=""
+	if [ -f "$ROOT/.env.production" ]; then
+		layers="$layers --path .env.production"
+	fi
+	if [ -f "$ROOT/.env.production.local" ]; then
+		layers="$layers --path .env.production.local"
+	fi
+	if [ -f "$ROOT/.env.provider" ]; then
+		layers="$layers --path .env.provider"
+	fi
+
 	if command -v bun >/dev/null 2>&1; then
+		# shellcheck disable=SC2086 # fixed layer paths, no spaces
 		exec bun --no-env-file "$ROOT/node_modules/varlock/bin/cli.js" run \
-			--inject vars --path .env.schema -- \
+			--inject vars --path .env.schema $layers -- \
 			bun --no-env-file "$ROOT/node_modules/.bin/alchemy" "$@"
 	fi
 
 	if command -v node >/dev/null 2>&1; then
+		# shellcheck disable=SC2086 # fixed layer paths, no spaces
 		exec node "$ROOT/node_modules/varlock/bin/cli.js" run \
-			--inject vars --path .env.schema -- \
+			--inject vars --path .env.schema $layers -- \
 			node "$ROOT/node_modules/.bin/alchemy" "$@"
 	fi
 
