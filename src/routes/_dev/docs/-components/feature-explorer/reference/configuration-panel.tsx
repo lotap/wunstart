@@ -118,10 +118,13 @@ export function ConfigurationPanel() {
 					<InlineCode>scrub-expired-recovery-anchors</InlineCode>, and{' '}
 					<InlineCode>archive-expired-email-verifications</InlineCode> — which read an exported{' '}
 					<InlineCode>DATABASE_URL</InlineCode> first because production has no files. Alchemy{' '}
-					<InlineCode>plan</InlineCode> and <InlineCode>deploy</InlineCode> instead resolve the
-					exported shell environment through Varlock against <InlineCode>.env.schema</InlineCode>;
-					it loads only that schema file, never <InlineCode>.env.local</InlineCode> or{' '}
-					<InlineCode>.env.development</InlineCode>.
+					<InlineCode>plan</InlineCode> and <InlineCode>deploy</InlineCode> instead resolve deploy
+					values through Varlock: <InlineCode>.env.schema</InlineCode> plus whichever optional
+					production layers exist, in precedence order — <InlineCode>.env.production</InlineCode>,{' '}
+					<InlineCode>.env.production.local</InlineCode>, and <InlineCode>.env.provider</InlineCode>
+					. Varlock never loads <InlineCode>.env.local</InlineCode> or{' '}
+					<InlineCode>.env.development</InlineCode> for deploy values; exported shell values still
+					win for CI.
 				</Prose>
 				<dl className="grid gap-4 md:grid-cols-3">
 					<div className="flex flex-col gap-2 rounded-xl border p-5">
@@ -131,8 +134,40 @@ export function ConfigurationPanel() {
 						<dd className="text-base leading-relaxed text-muted-foreground">
 							Committed Varlock declaration for Alchemy <InlineCode>plan</InlineCode>/
 							<InlineCode>deploy</InlineCode>: names, requiredness, simple types, sensitivity, and
-							descriptions. Loads only itself, so production values come from the exported shell
-							environment.
+							descriptions. Provider bootstrap credentials add their own declarations when you
+							upgrade.
+						</dd>
+					</div>
+					<div className="flex flex-col gap-2 rounded-xl border p-5">
+						<dt>
+							<code className="font-mono text-sm text-foreground">.env.production</code>
+						</dt>
+						<dd className="text-base leading-relaxed text-muted-foreground">
+							Optional tracked production values that are not sensitive, such as{' '}
+							<InlineCode>EMAIL_FROM</InlineCode>, transport slots, or domain flags. Later layers
+							override it.
+						</dd>
+					</div>
+					<div className="flex flex-col gap-2 rounded-xl border p-5">
+						<dt>
+							<code className="font-mono text-sm text-foreground">.env.production.local</code>
+						</dt>
+						<dd className="text-base leading-relaxed text-muted-foreground">
+							Gitignored default production secrets written by{' '}
+							<InlineCode>generate-secrets</InlineCode> as Varlock local-encrypted{' '}
+							<InlineCode>varlock(&quot;local:…&quot;)</InlineCode> values. Device-bound; may also
+							hold bootstrap credentials when a provider layer is active.
+						</dd>
+					</div>
+					<div className="flex flex-col gap-2 rounded-xl border p-5">
+						<dt>
+							<code className="font-mono text-sm text-foreground">.env.provider</code>
+						</dt>
+						<dd className="text-base leading-relaxed text-muted-foreground">
+							Optional tracked upgrade layer: Varlock plugin setup and provider references.
+							Overrides matching keys from the local layer;{' '}
+							<InlineCode>generate-secrets</InlineCode> requires all five managed keys assigned and
+							verifies provider writes resolve back through the layer.
 						</dd>
 					</div>
 					<div className="flex flex-col gap-2 rounded-xl border p-5">

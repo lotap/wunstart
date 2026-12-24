@@ -22,27 +22,314 @@ const checkoutCommands = `bun run app-identity <name>
 bun run install-deps
 bun run branch-env --yes`
 
-const cloudflareEmailEnv = `export EMAIL_TRANSPORT_PRIMARY='sendemail'
-export EMAIL_FROM='noreply@example.com'`
+const cloudflareEmailEnv = `EMAIL_TRANSPORT_PRIMARY=sendemail
+EMAIL_FROM=noreply@example.com`
 
-const brevoEmailEnv = `export EMAIL_TRANSPORT_PRIMARY='brevo'
-export BREVO_API_KEY='…'
-export EMAIL_FROM='noreply@example.com'`
+const brevoEmailEnv = `EMAIL_TRANSPORT_PRIMARY=brevo
+EMAIL_FROM=noreply@example.com`
 
 const bootstrapCommand = 'bun run alchemy state bootstrap --backend cloudflare'
 
-const secretSetupCommands = `bun run generate-secrets --out .env.production.local
-set -a; . .env.production.local; set +a`
+const localEncryptionCommands = 'bun run generate-secrets --out .env.production.local'
+
+const opInstallCommand = 'bun add -D @varlock/1password-plugin'
+
+const opProviderFile = `# @plugin(@varlock/1password-plugin)
+# @initOp(allowAppAuth=true)
+# ---
+ACCESS_TOKEN_SECRETS=op("op://wunstart-prod/wunstart/ACCESS_TOKEN_SECRETS")
+ANON_TOKEN_SECRETS=op("op://wunstart-prod/wunstart/ANON_TOKEN_SECRETS")
+REFRESH_TOKEN_SECRETS=op("op://wunstart-prod/wunstart/REFRESH_TOKEN_SECRETS")
+REFRESH_GRACE_TOKEN_SECRETS=op("op://wunstart-prod/wunstart/REFRESH_GRACE_TOKEN_SECRETS")
+HASHER_SHARD_SECRET=op("op://wunstart-prod/wunstart/HASHER_SHARD_SECRET")`
+
+const infisicalInstallCommand = 'bun add -D @varlock/infisical-plugin'
+
+const infisicalSchemaItems = `# @sensitive @internal
+INFISICAL_CLIENT_ID=
+# @sensitive @internal
+INFISICAL_CLIENT_SECRET=`
+
+const infisicalEncryptCommands = `bunx varlock encrypt --key INFISICAL_CLIENT_ID >> .env.production.local
+bunx varlock encrypt --key INFISICAL_CLIENT_SECRET >> .env.production.local`
+
+const infisicalProviderFile = `# @plugin(@varlock/infisical-plugin)
+# @initInfisical(
+#   projectId=<project-id>,
+#   environment=production,
+#   clientId=$INFISICAL_CLIENT_ID,
+#   clientSecret=$INFISICAL_CLIENT_SECRET,
+#   secretPath=/
+# )
+# ---
+ACCESS_TOKEN_SECRETS=infisical()
+ANON_TOKEN_SECRETS=infisical()
+REFRESH_TOKEN_SECRETS=infisical()
+REFRESH_GRACE_TOKEN_SECRETS=infisical()
+HASHER_SHARD_SECRET=infisical()`
+
+const dopplerInstallCommand = 'bun add -D @varlock/doppler-plugin'
+
+const dopplerSchemaItem = `# @sensitive @internal
+DOPPLER_TOKEN=`
+
+const dopplerEncryptCommand = 'bunx varlock encrypt --key DOPPLER_TOKEN >> .env.production.local'
+
+const dopplerProviderFile = `# @plugin(@varlock/doppler-plugin)
+# @initDoppler(
+#   project=wunstart,
+#   config=production,
+#   serviceToken=$DOPPLER_TOKEN
+# )
+# ---
+ACCESS_TOKEN_SECRETS=doppler()
+ANON_TOKEN_SECRETS=doppler()
+REFRESH_TOKEN_SECRETS=doppler()
+REFRESH_GRACE_TOKEN_SECRETS=doppler()
+HASHER_SHARD_SECRET=doppler()`
+
+const bitwardenInstallCommand = 'bun add -D @varlock/bitwarden-plugin'
+
+const bitwardenSchemaItem = `# @sensitive @internal
+BITWARDEN_ACCESS_TOKEN=`
+
+const bitwardenEncryptCommand =
+	'bunx varlock encrypt --key BITWARDEN_ACCESS_TOKEN >> .env.production.local'
+
+const bitwardenProviderFile = `# @plugin(@varlock/bitwarden-plugin)
+# @initBitwarden(accessToken=$BITWARDEN_ACCESS_TOKEN)
+# ---
+ACCESS_TOKEN_SECRETS=bitwarden("<ACCESS_TOKEN_SECRETS_UUID>")
+ANON_TOKEN_SECRETS=bitwarden("<ANON_TOKEN_SECRETS_UUID>")
+REFRESH_TOKEN_SECRETS=bitwarden("<REFRESH_TOKEN_SECRETS_UUID>")
+REFRESH_GRACE_TOKEN_SECRETS=bitwarden("<REFRESH_GRACE_TOKEN_SECRETS_UUID>")
+HASHER_SHARD_SECRET=bitwarden("<HASHER_SHARD_SECRET_UUID>")`
+
+const adapterConfig = '{"command": ["node", "scripts/write-provider-secrets.mjs"]}'
+
+const adapterPayload = '{"createIfMissing": true, "values": {"ACCESS_TOKEN_SECRETS": "…"}}'
+
+const revealValueCommand =
+	'bunx varlock reveal --path .env.schema --path .env.production.local ACCESS_TOKEN_SECRETS'
+
+const pushProviderCommand = 'bun run generate-secrets --push-provider --out .env.production.local'
 
 const planCommand = 'bun run alchemy plan --stage prod'
 
 const firstDeployCommand = 'PROD_DOMAIN_LIVE=false bun run alchemy deploy --stage prod'
 
-const domainCommands = `export PROD_DOMAIN='app.example.com'
-export PROD_DOMAIN_LIVE=true
-bun run alchemy deploy --stage prod`
+const domainEnv = `PROD_DOMAIN=app.example.com
+PROD_DOMAIN_LIVE=true`
 
 const breakGlassCommand = `PROD_MIGRATE_CONFIRM=1 DATABASE_URL='postgres://…' bun run db:migrate:prod`
+
+function SecretProviderTabs() {
+	return (
+		<Tabs defaultValue="infisical" className="gap-3">
+			<TabsList aria-label="Secret provider" className="max-w-full overflow-x-auto">
+				<TabsTrigger value="infisical">Infisical</TabsTrigger>
+				<TabsTrigger value="doppler">Doppler</TabsTrigger>
+				<TabsTrigger value="1password">1Password</TabsTrigger>
+				<TabsTrigger value="bitwarden">Bitwarden</TabsTrigger>
+			</TabsList>
+			<TabsContent value="infisical" className="flex flex-col gap-3">
+				<StepList
+					steps={[
+						{
+							id: 'setup',
+							content: (
+								<>
+									Create an Infisical project and production environment containing the five managed
+									secrets at <InlineCode>/</InlineCode>; add a{' '}
+									<ExternalDocLink href="https://infisical.com/docs/documentation/platform/identities/machine-identities">
+										machine identity
+									</ExternalDocLink>{' '}
+									with Universal Auth and read access to those secrets, then add the Varlock plugin:
+									<div className="mt-3">
+										<CodeBlock code={infisicalInstallCommand} label="Infisical plugin" />
+									</div>
+								</>
+							),
+						},
+						{
+							id: 'bootstrap',
+							content: (
+								<>
+									Add the bootstrap credential declarations to <InlineCode>.env.schema</InlineCode>,
+									then append locally encrypted values to{' '}
+									<InlineCode>.env.production.local</InlineCode> (each command prompts for the value
+									and writes an encrypted line):
+									<div className="mt-3 flex flex-col gap-3">
+										<CodeBlock code={infisicalSchemaItems} label=".env.schema" />
+										<CodeBlock
+											code={infisicalEncryptCommands}
+											label="Encrypt Infisical bootstrap credentials"
+										/>
+									</div>
+								</>
+							),
+						},
+						{
+							id: 'layer',
+							content: (
+								<>
+									Create <InlineCode>.env.provider</InlineCode>, replacing the project id:
+									<div className="mt-3">
+										<CodeBlock code={infisicalProviderFile} label=".env.provider" />
+									</div>
+								</>
+							),
+						},
+					]}
+				/>
+			</TabsContent>
+			<TabsContent value="doppler" className="flex flex-col gap-3">
+				<StepList
+					steps={[
+						{
+							id: 'setup',
+							content: (
+								<>
+									Create a Doppler project and production config containing the five managed
+									secrets. Generate a service token with read access to that config, then add the
+									Varlock plugin:
+									<div className="mt-3">
+										<CodeBlock code={dopplerInstallCommand} label="Doppler plugin" />
+									</div>
+								</>
+							),
+						},
+						{
+							id: 'bootstrap',
+							content: (
+								<>
+									Add the service token declaration to <InlineCode>.env.schema</InlineCode>, then
+									append its locally encrypted value to{' '}
+									<InlineCode>.env.production.local</InlineCode>:
+									<div className="mt-3 flex flex-col gap-3">
+										<CodeBlock code={dopplerSchemaItem} label=".env.schema" />
+										<CodeBlock code={dopplerEncryptCommand} label="Encrypt Doppler service token" />
+									</div>
+								</>
+							),
+						},
+						{
+							id: 'layer',
+							content: (
+								<>
+									Create <InlineCode>.env.provider</InlineCode>, replacing the project and config
+									names:
+									<div className="mt-3">
+										<CodeBlock code={dopplerProviderFile} label=".env.provider" />
+									</div>
+								</>
+							),
+						},
+					]}
+				/>
+			</TabsContent>
+			<TabsContent value="1password" className="flex flex-col gap-3">
+				<StepList
+					steps={[
+						{
+							id: 'setup',
+							content: (
+								<>
+									Install the{' '}
+									<ExternalDocLink href="https://www.1password.com/docs/cli/get-started/">
+										1Password CLI
+									</ExternalDocLink>{' '}
+									and enable desktop app integration, then add the Varlock plugin:
+									<div className="mt-3">
+										<CodeBlock code={opInstallCommand} label="1Password plugin" />
+									</div>
+								</>
+							),
+						},
+						{
+							id: 'store',
+							content: (
+								<>
+									Create item <InlineCode>wunstart</InlineCode> in vault{' '}
+									<InlineCode>wunstart-prod</InlineCode> with five concealed fields matching the
+									managed secret names. A write adapter can fill them during{' '}
+									<InlineCode>--push-provider</InlineCode>, or you can enter them with 1Password
+									tooling. For CI, create a 1Password service account with read access to that
+									vault, add a plain <InlineCode># @sensitive @internal</InlineCode>{' '}
+									<InlineCode>OP_TOKEN=</InlineCode> item to <InlineCode>.env.schema</InlineCode>,
+									change the provider header to{' '}
+									<InlineCode># @initOp(token=$OP_TOKEN, allowAppAuth=true)</InlineCode>, then
+									export the service account token as <InlineCode>OP_TOKEN</InlineCode> in the
+									runner.
+								</>
+							),
+						},
+						{
+							id: 'layer',
+							content: (
+								<>
+									Create <InlineCode>.env.provider</InlineCode>, replacing the vault and item names
+									in the references:
+									<div className="mt-3">
+										<CodeBlock code={opProviderFile} label=".env.provider" />
+									</div>
+								</>
+							),
+						},
+					]}
+				/>
+			</TabsContent>
+			<TabsContent value="bitwarden" className="flex flex-col gap-3">
+				<StepList
+					steps={[
+						{
+							id: 'setup',
+							content: (
+								<>
+									Create a Bitwarden Secrets Manager project containing the five managed secrets.
+									Create a machine account with read access to the project and copy its access
+									token, which is shown once, then add the Varlock plugin:
+									<div className="mt-3">
+										<CodeBlock code={bitwardenInstallCommand} label="Bitwarden plugin" />
+									</div>
+								</>
+							),
+						},
+						{
+							id: 'bootstrap',
+							content: (
+								<>
+									Add the machine account token declaration to <InlineCode>.env.schema</InlineCode>,
+									then append its locally encrypted value to{' '}
+									<InlineCode>.env.production.local</InlineCode>:
+									<div className="mt-3 flex flex-col gap-3">
+										<CodeBlock code={bitwardenSchemaItem} label=".env.schema" />
+										<CodeBlock
+											code={bitwardenEncryptCommand}
+											label="Encrypt Bitwarden access token"
+										/>
+									</div>
+								</>
+							),
+						},
+						{
+							id: 'layer',
+							content: (
+								<>
+									Create <InlineCode>.env.provider</InlineCode>, replacing each placeholder with the
+									secret’s UUID from Bitwarden:
+									<div className="mt-3">
+										<CodeBlock code={bitwardenProviderFile} label=".env.provider" />
+									</div>
+								</>
+							),
+						},
+					]}
+				/>
+			</TabsContent>
+		</Tabs>
+	)
+}
 
 function EmailProviderTabs() {
 	return (
@@ -70,9 +357,10 @@ function EmailProviderTabs() {
 							id: 'env',
 							content: (
 								<>
-									Export the provider and a verified sender:
+									Add the provider and a verified sender to <InlineCode>.env.production</InlineCode>
+									:
 									<div className="mt-3">
-										<CodeBlock code={cloudflareEmailEnv} label="Cloudflare Email Sending" />
+										<CodeBlock code={cloudflareEmailEnv} label=".env.production" />
 									</div>
 								</>
 							),
@@ -118,10 +406,15 @@ function EmailProviderTabs() {
 									Create an{' '}
 									<ExternalDocLink href="https://app.brevo.com/settings/keys/api">
 										API key
-									</ExternalDocLink>{' '}
-									and export the provider, key, and sender:
+									</ExternalDocLink>
+									, add the provider and sender to <InlineCode>.env.production</InlineCode>, and
+									store <InlineCode>BREVO_API_KEY</InlineCode> as a secret with{' '}
+									<InlineCode>
+										bunx varlock encrypt --key BREVO_API_KEY &gt;&gt; .env.production.local
+									</InlineCode>{' '}
+									(or in the provider layer):
 									<div className="mt-3">
-										<CodeBlock code={brevoEmailEnv} label="Brevo" />
+										<CodeBlock code={brevoEmailEnv} label=".env.production" />
 									</div>
 								</>
 							),
@@ -365,30 +658,147 @@ function SetupSteps() {
 					shard names with a separate HMAC secret; the development secrets are never reused. The
 					four token variables are versioned JSON key rings with a <InlineCode>current</InlineCode>{' '}
 					signing key and a <InlineCode>previous</InlineCode> verification list;{' '}
-					<InlineCode>HASHER_SHARD_SECRET</InlineCode> is a single random key. Generate and source
-					fresh secrets:
+					<InlineCode>HASHER_SHARD_SECRET</InlineCode> is a single random key. Generate fresh
+					secrets:
 				</Prose>
-				<CodeBlock code={secretSetupCommands} label="Generate and source production secrets" />
+				<CodeBlock code={localEncryptionCommands} label="Generate encrypted production secrets" />
 				<Prose>
-					The generator writes a gitignored file with mode 600, refuses a tracked path or an
-					existing file without <InlineCode>--force</InlineCode>, and prints the path and follow-up
-					commands, never the values. Rotate token rings with{' '}
+					The generator writes a gitignored file with mode 600 containing five Varlock
+					local-encrypted values — the four token key rings and{' '}
+					<InlineCode>HASHER_SHARD_SECRET</InlineCode> — refuses a tracked path or an existing file
+					without <InlineCode>--force</InlineCode> (which replaces the five managed values while
+					keeping other lines), and prints the path and follow-up commands, never the values.
+					Schema-declared sensitive static plaintext values convert in place with{' '}
+					<InlineCode>generate-secrets --encrypt --out .env.production.local</InlineCode>;
+					references, resolvers, and already encrypted values stay unchanged. Varlock local
+					encryption is device-bound and needs no external account; deploy directly with{' '}
+					<InlineCode>bun run alchemy deploy --stage prod</InlineCode> — no{' '}
+					<InlineCode>set -a</InlineCode> or sourcing is needed, so any shell (including fish)
+					works.
+				</Prose>
+				<Prose>
+					Rotate token rings with{' '}
 					<InlineCode>generate-secrets --rotate --out .env.production.local</InlineCode>, which
 					moves each current key id into <InlineCode>previous</InlineCode> and adds a fresh current;
 					rotate the hasher shard secret with{' '}
 					<InlineCode>generate-secrets --rotate-hasher --out .env.production.local</InlineCode>,
 					which also adds it to a pre-existing file; retire old key ids only after their tokens
-					expire (see “Rotate a token secret” below).
+					expire (see “Rotate a token secret” below). The generator reads and rewrites the encrypted
+					file directly. Other production secrets follow the same path, for example{' '}
+					<InlineCode>
+						bunx varlock encrypt --key BREVO_API_KEY &gt;&gt; .env.production.local
+					</InlineCode>
+					.
 				</Prose>
 				<Prose>
-					<InlineCode>bun run alchemy plan</InlineCode> and <InlineCode>deploy</InlineCode> validate
-					exported values through Varlock against <InlineCode>.env.schema</InlineCode> before
-					Alchemy starts. The schema declares each variable’s name, presence, simple type, and
-					sensitivity and loads only itself: <InlineCode>.env.local</InlineCode> and{' '}
-					<InlineCode>.env.development</InlineCode> are not read, so production values must be
-					exported and required ones fail fast. Token-ring, hasher-secret, email-selection, and
-					secret-distinctness checks still run in the app.
+					<InlineCode>bun run alchemy plan</InlineCode> and <InlineCode>deploy</InlineCode> resolve
+					and validate deploy values through Varlock. <InlineCode>.env.schema</InlineCode> declares
+					each variable’s name, presence, simple type, and sensitivity; Varlock layers whichever
+					production files exist, in precedence order: <InlineCode>.env.production</InlineCode>{' '}
+					(tracked non-secrets), <InlineCode>.env.production.local</InlineCode> (the gitignored
+					encrypted file, or provider bootstrap credentials), and{' '}
+					<InlineCode>.env.provider</InlineCode> (tracked provider references). Exported shell
+					values still win for CI. Varlock never loads <InlineCode>.env.local</InlineCode> or{' '}
+					<InlineCode>.env.development</InlineCode> for deploy values, though a Vite production
+					build can still read <InlineCode>.env.local</InlineCode> (see the cookie-domain guard
+					below); token-ring, hasher-secret, email-selection, and secret-distinctness checks still
+					run in the app.
 				</Prose>
+
+				<PanelSubheading>Move secrets to a provider (optional)</PanelSubheading>
+				<Prose>
+					The local encrypted file is device-bound: it cannot be shared with teammates or used from
+					CI. When you need that, keep the same secrets in a provider you choose and commit a
+					Varlock provider layer. Reads stay provider-agnostic: Varlock resolves the layer during{' '}
+					<InlineCode>plan</InlineCode>/<InlineCode>deploy</InlineCode>, and the provider layer
+					overrides matching keys from <InlineCode>.env.production.local</InlineCode>. Every
+					provider stores the same five managed names —{' '}
+					<InlineCode>ACCESS_TOKEN_SECRETS</InlineCode>, <InlineCode>ANON_TOKEN_SECRETS</InlineCode>
+					, <InlineCode>REFRESH_TOKEN_SECRETS</InlineCode>,{' '}
+					<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode>, and{' '}
+					<InlineCode>HASHER_SHARD_SECRET</InlineCode> — each as one opaque value. The app owns the
+					JSON ring shape and rotation rules, not the provider: do not split a ring across fields or
+					use the provider’s password generator or rotation schedule for these keys.
+				</Prose>
+				<Prose>
+					Provider credentials used by <InlineCode>.env.provider</InlineCode> — such as a service
+					token or machine-account key — are declared in <InlineCode>.env.schema</InlineCode> as
+					plain <InlineCode>@sensitive @internal</InlineCode> items, not plugin-specific{' '}
+					<InlineCode>@type</InlineCode> decorators, which schema-only generator commands cannot
+					resolve. Store their encrypted values in <InlineCode>.env.production.local</InlineCode>{' '}
+					for local deploys, or inject them through the runner environment in CI.
+				</Prose>
+				<SecretProviderTabs />
+				<Prose>
+					Varlock also ships plugins for AWS Secrets Manager and SSM Parameter Store, Google Secret
+					Manager, Azure Key Vault and App Configuration, HashiCorp Vault, Akeyless, and other
+					password managers. See the{' '}
+					<ExternalDocLink href="https://varlock.dev/plugins/overview/">
+						Varlock plugin overview
+					</ExternalDocLink>{' '}
+					for the full list; map all five managed keys with its resolver expressions, and configure{' '}
+					<InlineCode>.secrets-adapter.json</InlineCode> if{' '}
+					<InlineCode>generate-secrets</InlineCode> should write them.
+				</Prose>
+				<PanelSubheading>Write adapter</PanelSubheading>
+				<Prose>
+					<InlineCode>generate-secrets</InlineCode> reads current values through Varlock and never
+					knows your provider’s API. To push or rotate provider-backed values, create a tracked{' '}
+					<InlineCode>.secrets-adapter.json</InlineCode> naming an executable that writes the
+					values. The starter ships no provider adapter; without one, update provider values through
+					the provider’s own tooling.
+				</Prose>
+				<CodeBlock code={adapterConfig} label=".secrets-adapter.json" />
+				<Prose>The generator sends one JSON request on stdin, so values never enter argv:</Prose>
+				<CodeBlock code={adapterPayload} label="Adapter request" />
+				<Prose>
+					Values are opaque: the adapter must write them verbatim and must not parse, normalize, or
+					rotate the ring JSON.
+				</Prose>
+				<Prose>
+					<InlineCode>createIfMissing</InlineCode> is true for{' '}
+					<InlineCode>--push-provider</InlineCode>, fresh generation, and{' '}
+					<InlineCode>--rotate-hasher</InlineCode> (which can add a missing hasher), and false for{' '}
+					<InlineCode>--rotate</InlineCode> and <InlineCode>--retire</InlineCode> (update existing
+					secrets only). <InlineCode>--rotate</InlineCode>, <InlineCode>--rotate-hasher</InlineCode>
+					, and <InlineCode>--retire</InlineCode> send only changed keys; push and fresh generation
+					send all five. The command runs from the repo root with the inherited environment — give
+					it write-capable provider credentials, since a Varlock read token or service token may be
+					read-only — ignores stdout, and surfaces stderr when it exits nonzero.
+				</Prose>
+				<Prose>
+					After each write, the generator reads the written keys back through Varlock with caching
+					skipped and fails if they do not resolve to the values just written;{' '}
+					<InlineCode>.env.provider</InlineCode> must map all five managed keys to the same provider
+					the adapter writes.
+				</Prose>
+				<PanelSubheading>Move values and switch</PanelSubheading>
+				<Prose>
+					With <InlineCode>.secrets-adapter.json</InlineCode> configured, push the local encrypted
+					values:
+				</Prose>
+				<CodeBlock code={pushProviderCommand} label="With adapter: move secrets to the provider" />
+				<Prose>
+					Without an adapter, populate the provider with the same five values using its own tooling.
+					Read each decrypted value before entering it (replace{' '}
+					<InlineCode>ACCESS_TOKEN_SECRETS</InlineCode> with the managed name you need):
+				</Prose>
+				<CodeBlock code={revealValueCommand} label="Reveal one encrypted value" />
+				<Prose>
+					Use <InlineCode>bunx varlock printenv</InlineCode> with the same two{' '}
+					<InlineCode>--path</InlineCode> flags when piping a value into provider CLI tooling. In
+					either case, run <InlineCode>bun run alchemy plan --stage prod</InlineCode> to verify the
+					provider read path before deleting local copies. After the plan reads the provider layer
+					successfully, remove the five app secret lines from{' '}
+					<InlineCode>.env.production.local</InlineCode> (keep bootstrap credentials the provider
+					needs). When an adapter is configured, rotation commands above target the provider instead
+					of the local file; without one, update provider values through its own tooling.
+				</Prose>
+				<DocNote title="Share or deploy from CI">
+					Commit the provider layer, the plugin dependency, and{' '}
+					<InlineCode>.secrets-adapter.json</InlineCode> if you use one. In CI, provide provider
+					credentials through the runner environment instead of keeping a checkpoint file.
+				</DocNote>
 			</PanelSection>
 		</>
 	)
@@ -431,10 +841,10 @@ function DeploySteps() {
 				/>
 				<DocNote variant="warning" title="Deploy through the wrapper">
 					Always run <InlineCode>plan</InlineCode> and <InlineCode>deploy</InlineCode> through{' '}
-					<InlineCode>bun run alchemy</InlineCode>. The wrapper validates exported values through
-					Varlock against <InlineCode>.env.schema</InlineCode> (which loads only itself, never{' '}
-					<InlineCode>.env.local</InlineCode>) and starts Alchemy under{' '}
-					<InlineCode>--no-env-file</InlineCode>, so an env file cannot hide a missing export.
+					<InlineCode>bun run alchemy</InlineCode>. The wrapper resolves and validates deploy values
+					through Varlock against <InlineCode>.env.schema</InlineCode> plus the optional production
+					layers (never <InlineCode>.env.local</InlineCode>) and starts Alchemy under{' '}
+					<InlineCode>--no-env-file</InlineCode>, so an env file cannot hide a missing value.
 				</DocNote>
 				<Prose>
 					If <InlineCode>APP_URL</InlineCode> is empty after the deploy, deploy once more before
@@ -510,9 +920,10 @@ function DeploySteps() {
 							id: 'hostname',
 							content: (
 								<>
-									Set the hostname and live flag, then deploy:
+									Add the hostname and live flag to <InlineCode>.env.production</InlineCode>, then
+									deploy with <InlineCode>bun run alchemy deploy --stage prod</InlineCode>:
 									<div className="mt-3">
-										<CodeBlock code={domainCommands} label="Attach the production domain" />
+										<CodeBlock code={domainEnv} label=".env.production" />
 									</div>
 									The stack rejects a placeholder or malformed <InlineCode>PROD_DOMAIN</InlineCode>{' '}
 									when the flag is true, and the zone must be active.
@@ -602,10 +1013,12 @@ function OperationsSection() {
 								Stage a rotation with{' '}
 								<InlineCode>
 									bun run generate-secrets --rotate --out .env.production.local
-								</InlineCode>
-								, source the file, and deploy. Each current key id moves into{' '}
-								<InlineCode>previous</InlineCode> and a fresh current key id signs new tokens;
-								existing tokens keep verifying during the overlap.
+								</InlineCode>{' '}
+								and deploy. Each current key id moves into <InlineCode>previous</InlineCode> and a
+								fresh current key id signs new tokens; existing tokens keep verifying during the
+								overlap. In local-file mode the generator updates the encrypted file directly — no
+								shell sourcing; with <InlineCode>.env.provider</InlineCode> active it updates the
+								provider through the configured adapter.
 							</>
 						),
 					},
@@ -616,9 +1029,9 @@ function OperationsSection() {
 								Once every token signed with an old key id has expired, remove it with{' '}
 								<InlineCode>
 									bun run generate-secrets --retire &lt;kid&gt; --out .env.production.local
-								</InlineCode>
-								, source the file, and deploy. Keys have no runtime TTL, so a previous entry stays
-								active until this explicit removal.
+								</InlineCode>{' '}
+								and deploy. Keys have no runtime TTL, so a previous entry stays active until this
+								explicit removal.
 							</>
 						),
 					},
@@ -629,13 +1042,20 @@ function OperationsSection() {
 								<InlineCode>--rotate</InlineCode> rotates all four token rings together and fresh{' '}
 								<InlineCode>--force</InlineCode> generation replaces them without overlap;{' '}
 								<InlineCode>--rotate-hasher</InlineCode> rotates only{' '}
-								<InlineCode>HASHER_SHARD_SECRET</InlineCode>. To rotate only one token purpose, edit
-								only that ring in the generated file; <InlineCode>--retire &lt;kid&gt;</InlineCode>{' '}
-								then removes the old key id from every ring that lists it in{' '}
-								<InlineCode>previous</InlineCode> and leaves rings where it is still{' '}
-								<InlineCode>current</InlineCode>. A payload shape or derivation change must retire
-								the old key id in the same deploy so stale tokens fail as weight-0 unknown-key-id
-								instead of charged invalid tokens.
+								<InlineCode>HASHER_SHARD_SECRET</InlineCode>. The generator has no per-purpose
+								rotation flag and the local file holds encrypted values, not editable ring JSON:
+								prefer full <InlineCode>--rotate</InlineCode>. To rotate one ring only, generate a
+								replacement ring JSON with a fresh current key id and update that key through your
+								provider/adapter tooling while preserving the ring shape; in local-file mode
+								construct the replacement ring JSON, run{' '}
+								<InlineCode>bunx varlock encrypt --key ACCESS_TOKEN_SECRETS</InlineCode> (or the
+								affected key) with the ring on stdin, and replace the existing line for that key in{' '}
+								<InlineCode>.env.production.local</InlineCode> — do not append a duplicate line.{' '}
+								<InlineCode>--retire &lt;kid&gt;</InlineCode> removes the old key id from every ring
+								that lists it in <InlineCode>previous</InlineCode> and leaves rings where it is
+								still <InlineCode>current</InlineCode>. A payload shape or derivation change must
+								retire the old key id in the same deploy so stale tokens fail as weight-0
+								unknown-key-id instead of charged invalid tokens.
 							</>
 						),
 					},
@@ -648,8 +1068,9 @@ function OperationsSection() {
 					bun run generate-secrets --rotate-hasher --out .env.production.local
 				</InlineCode>{' '}
 				replaces the single <InlineCode>HASHER_SHARD_SECRET</InlineCode> and adds it to a
-				pre-existing file. Source the file and deploy; pre-auth AuthHasher shards remap immediately,
-				which is safe because the Durable Object has no durable state.
+				pre-existing file; with <InlineCode>.env.provider</InlineCode> active it requires the
+				configured adapter. Deploy; pre-auth AuthHasher shards remap immediately, which is safe
+				because the Durable Object has no durable state.
 			</Prose>
 
 			<PanelSubheading>Contain a leaked secret</PanelSubheading>
@@ -660,11 +1081,13 @@ function OperationsSection() {
 						id: 'contain',
 						content: (
 							<>
-								Set a fresh <InlineCode>current</InlineCode> key id for the affected ring and drop
-								the exposed key id from the ring entirely in the same deploy; rotate only the rings
-								that could have been exposed. <InlineCode>--rotate</InlineCode> keeps the old
-								current in <InlineCode>previous</InlineCode> and rotates all four together, so edit
-								only the affected ring in the generated file for targeted containment.
+								Set a fresh <InlineCode>current</InlineCode> key id and drop the exposed key id from
+								the affected ring entirely in the same deploy. <InlineCode>--rotate</InlineCode>{' '}
+								keeps each old current in <InlineCode>previous</InlineCode> and rotates all four
+								together; then <InlineCode>--retire &lt;exposed-kid&gt;</InlineCode> before
+								deploying drops an exposed id from all rings where it is previous. That rotates all
+								four rings, which is safe. For narrower containment, update only the affected ring
+								through provider/adapter tooling while preserving its whole ring JSON.
 							</>
 						),
 					},
@@ -689,8 +1112,8 @@ function OperationsSection() {
 								<InlineCode>HASHER_SHARD_SECRET</InlineCode> with{' '}
 								<InlineCode>
 									generate-secrets --rotate-hasher --out .env.production.local
-								</InlineCode>
-								, source the file, and deploy. Pre-auth shards remap; tokens are unaffected.
+								</InlineCode>{' '}
+								and deploy. Pre-auth shards remap; tokens are unaffected.
 							</>
 						),
 					},
@@ -822,13 +1245,15 @@ export function DeploymentPanel() {
 						only selected slot.
 					</PanelRow>
 					<PanelRow label="provider secret missing">
-						Export the secret declared by the selected transport or clear its slot.
+						Add the secret declared by the selected transport to the active deploy layer, or clear
+						its slot.
 					</PanelRow>
 					<PanelRow label="deploy env rejected">
-						Export every required variable (the four token rings,{' '}
+						Set every required variable (the four token rings,{' '}
 						<InlineCode>HASHER_SHARD_SECRET</InlineCode>, and <InlineCode>EMAIL_FROM</InlineCode>)
-						and set <InlineCode>BREVO_API_KEY</InlineCode> when a slot selects Brevo; Varlock
-						validates before Alchemy runs.
+						in <InlineCode>.env.production.local</InlineCode> or the provider layer, and set{' '}
+						<InlineCode>BREVO_API_KEY</InlineCode> when a slot selects Brevo; Varlock validates
+						before Alchemy runs.
 					</PanelRow>
 					<PanelRow label="cookie build guard">
 						Remove <InlineCode>VITE_COOKIE_DOMAIN</InlineCode> from every env file. Host-only

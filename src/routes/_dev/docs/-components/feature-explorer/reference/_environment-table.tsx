@@ -106,7 +106,8 @@ const environmentGroups: Array<{
 						<InlineCode>
 							bun run generate-secrets --rotate-hasher --out .env.production.local
 						</InlineCode>
-						.
+						. With <InlineCode>.env.provider</InlineCode> active, this requires the configured
+						adapter.
 					</>
 				),
 			},
@@ -151,9 +152,9 @@ const environmentGroups: Array<{
 				name: 'EMAIL_FROM',
 				description: (
 					<>
-						Production requires a verified sender address, exported in the deploy shell; the
-						template sender is rejected on deployed stages. Development defaults to{' '}
-						<InlineCode>noreply@wunstart.com</InlineCode> and can be overridden in{' '}
+						Production requires a verified sender address in a deploy layer (or exported shell
+						environment); the template sender is rejected on deployed stages. Development defaults
+						to <InlineCode>noreply@wunstart.com</InlineCode> and can be overridden in{' '}
 						<InlineCode>.env.local</InlineCode>.
 					</>
 				),

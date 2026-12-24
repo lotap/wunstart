@@ -105,10 +105,11 @@ export function RuntimePanel() {
 					<InlineCode>REFRESH_GRACE_TOKEN_SECRETS</InlineCode>. Each binding is a versioned JSON key
 					ring whose <InlineCode>current</InlineCode> signs new tokens and whose{' '}
 					<InlineCode>previous</InlineCode> entries verify. Provision the same four variables in
-					production by exporting them in the deploy shell through{' '}
-					<InlineCode>bun run alchemy</InlineCode>, using distinct rings per token purpose,
-					environment, and database (<PanelLink panel="auth">Auth</PanelLink> owns the rule).
-					Operator key ids are unique within a ring and capped by their serialized JWT{' '}
+					production in a deploy layer read by <InlineCode>bun run alchemy</InlineCode> — by default
+					the Varlock-encrypted <InlineCode>.env.production.local</InlineCode> written by{' '}
+					<InlineCode>generate-secrets</InlineCode>, or a provider layer — using distinct rings per
+					token purpose, environment, and database (<PanelLink panel="auth">Auth</PanelLink> owns
+					the rule). Operator key ids are unique within a ring and capped by their serialized JWT{' '}
 					<InlineCode>kid</InlineCode> header bytes at{' '}
 					<InlineCode>MAX_TOKEN_KEY_ID_BYTES</InlineCode> because the unencrypted header travels in
 					every cookie; <InlineCode>bun run check:cookies</InlineCode> exercises that maximum.
@@ -118,7 +119,9 @@ export function RuntimePanel() {
 					<InlineCode>
 						bun run generate-secrets --rotate-hasher --out .env.production.local
 					</InlineCode>{' '}
-					remaps pre-auth shards, which is harmless because AuthHasher has no durable state.
+					remaps pre-auth shards, which is harmless because AuthHasher has no durable state. With{' '}
+					<InlineCode>.env.provider</InlineCode> active, generator rotations require the configured
+					adapter.
 				</Prose>
 			</PanelSection>
 
