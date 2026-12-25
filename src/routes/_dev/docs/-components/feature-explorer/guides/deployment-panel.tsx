@@ -704,6 +704,16 @@ function SetupSteps() {
 					below); token-ring, hasher-secret, email-selection, and secret-distinctness checks still
 					run in the app.
 				</Prose>
+				<Prose>
+					<InlineCode>plan</InlineCode> and <InlineCode>deploy</InlineCode> reject plaintext
+					assignments to any <InlineCode>@sensitive</InlineCode> item in{' '}
+					<InlineCode>.env.production</InlineCode>, <InlineCode>.env.production.local</InlineCode>,
+					and <InlineCode>.env.provider</InlineCode>. Use an encrypted{' '}
+					<InlineCode>varlock("local:…")</InlineCode> value, a provider resolver call, or a
+					reference; encrypt static local values with{' '}
+					<InlineCode>bunx varlock encrypt --file .env.production.local</InlineCode>. Exported CI
+					environment values remain allowed, and dev files are not checked.
+				</Prose>
 
 				<PanelSubheading>Move secrets to a provider (optional)</PanelSubheading>
 				<Prose>
@@ -1265,6 +1275,12 @@ export function DeploymentPanel() {
 						in <InlineCode>.env.production.local</InlineCode> or the provider layer, and set{' '}
 						<InlineCode>BREVO_API_KEY</InlineCode> when a slot selects Brevo; Varlock validates
 						before Alchemy runs.
+					</PanelRow>
+					<PanelRow label="plaintext secret rejected">
+						Encrypt local values with{' '}
+						<InlineCode>bunx varlock encrypt --file .env.production.local</InlineCode> or replace
+						them with provider resolver expressions or references; exported CI environment values
+						stay allowed.
 					</PanelRow>
 					<PanelRow label="cookie build guard">
 						Remove <InlineCode>VITE_COOKIE_DOMAIN</InlineCode> from every env file. Host-only

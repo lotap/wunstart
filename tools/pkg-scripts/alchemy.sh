@@ -34,6 +34,10 @@ run_wrapped() {
 		exit 1
 	fi
 
+	# Reject plaintext @sensitive assignments in active deploy layers before
+	# Varlock resolves and injects them into Alchemy.
+	sh "$ROOT/tools/pkg-scripts/run-ts.sh" --no-env-file tools/pkg-scripts/check-deploy-secrets.ts
+
 	# Build optional layer flags in order; paths are fixed relative names with
 	# no spaces, so unquoted expansion through IFS is safe.
 	layers=""

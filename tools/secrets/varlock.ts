@@ -78,16 +78,22 @@ function spawnVarlock(
 	return result.stdout
 }
 
-export function activeLayerPaths(): Array<string> {
-	const paths = [SCHEMA_PATH]
+const DEPLOY_LAYERS = [BASE_LAYER, LOCAL_LAYER, PROVIDER_LAYER] as const
 
-	for (const layer of [BASE_LAYER, LOCAL_LAYER, PROVIDER_LAYER]) {
+export function activeDeployLayerPaths(): Array<string> {
+	const paths: Array<string> = []
+
+	for (const layer of DEPLOY_LAYERS) {
 		const candidate = join(ROOT, layer)
 
 		if (existsSync(candidate)) paths.push(candidate)
 	}
 
 	return paths
+}
+
+export function activeLayerPaths(): Array<string> {
+	return [SCHEMA_PATH, ...activeDeployLayerPaths()]
 }
 
 export function assertProviderLayerDefinesManagedSecrets(): void {

@@ -13,7 +13,8 @@ declares resources. Wrangler is not in the path, and there is no
 | `.env.schema` | deploy-time Varlock env declaration, sensitivity, requiredness |
 | `.env.production` / `.env.production.local` / `.env.provider` | optional deploy value layers: non-secret config, gitignored local encrypted values, provider refs |
 | `tools/pkg-scripts/alchemy.sh` | isolated Alchemy entry; Varlock wraps `plan`/`deploy` with the optional layers |
-| `tools/secrets/` | production secret program: CLI, ring operations, local encrypted file, Varlock boundary, generic command adapter |
+| `tools/pkg-scripts/check-deploy-secrets.ts` | preflight rejecting plaintext `@sensitive` assignments in deploy env layers |
+| `tools/secrets/` | production secret program: CLI, ring operations, local encrypted file, plaintext policy, Varlock boundary, generic command adapter |
 | `src/infra/db.ts` | `databaseProviders` and `ProdDb` (`{database, appRole, studioDatabaseUrl}`; `studio-role` is read-only) |
 | `tools/pkg-scripts/db-studio-prod.ts` | prod Studio wrapper: reads `studioDatabaseUrl` from Alchemy state and runs `drizzle-kit studio` |
 | `src/infra/hyperdrive.ts` | `ProdGraph`: managed DB + optional Hyperdrive |
@@ -236,7 +237,17 @@ shell values still override layers for CI. `--inject vars` omits the
 `__VARLOCK_ENV` config blob, and `--no-env-file` keeps the child Bun process
 from loading env files. The wrapper exports `VARLOCK_TELEMETRY_DISABLED=1` and
 `DO_NOT_TRACK=1`; piped output is redacted for `@sensitive` items by default
-(interactive TTY output passes through). Varlock owns names, requiredness,
+(interactive TTY output passes through).
+`alchemy plan`/`deploy` also run `tools/secrets/plaintext-policy.ts` before
+Varlock resolves the layers: static literal assignments to `@sensitive`
+schema items in `.env.production`, `.env.production.local`, and
+`.env.provider` fail with the file, line, and key, while local encrypted
+values, provider resolver calls, and Varlock references pass. The same gate
+runs in `generate-secrets` except for `--encrypt`, which remains the local
+remediation path; `bunx varlock encrypt --file .env.production.local`
+encrypts static plaintext sensitive values in place. Exported CI environment
+values and the dev files (`.env.development`, `.env.local`) are outside this
+check. Varlock owns names, requiredness,
 simple types, sensitivity, and source resolution; token key-ring parsing,
 hasher-shard-secret checks, email selection, and other domain checks stay in
 app code. A new env binding adds a schema item (with `@sensitive` when

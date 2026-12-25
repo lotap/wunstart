@@ -30,6 +30,7 @@ import {
 	serializeSecretValues,
 	validateKid,
 } from './operations.ts'
+import {assertNoPlaintextDeploySecrets} from './plaintext-policy.ts'
 import {
 	loadSecretsAdapter,
 	SECRETS_ADAPTER_CONFIG,
@@ -120,6 +121,10 @@ export function runGenerateSecrets(argv: ReadonlyArray<string>): void {
 	requireVarlockCli()
 
 	if (providerActive) assertProviderLayerDefinesManagedSecrets()
+
+	// `--encrypt` is the remediation path for a local file; every other action
+	// refuses to run while a deploy layer holds a plaintext sensitive literal.
+	if (!cli.encrypt) assertNoPlaintextDeploySecrets()
 
 	if (cli.pushProvider) {
 		pushProviderValues(path, relativePath)

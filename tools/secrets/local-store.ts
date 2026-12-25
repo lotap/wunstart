@@ -11,6 +11,11 @@ import {
 	isManagedSecretEnvName,
 	type ManagedSecretEnvName,
 } from './managed.ts'
+import {
+	isEncryptedSecretLine,
+	isStaticLiteralLine,
+	schemaSensitiveEnvNames,
+} from './plaintext-policy.ts'
 import {encryptVarlockValue, readResolvedValues, SCHEMA_PATH} from './varlock.ts'
 
 function encryptSecretLines(valuesByKey: ReadonlyMap<string, string>): Map<string, string> {
@@ -21,55 +26,6 @@ function encryptSecretLines(valuesByKey: ReadonlyMap<string, string>): Map<strin
 	}
 
 	return encrypted
-}
-
-function isEncryptedSecretLine(line: string): boolean {
-	return /^\s*(?:export\s+)?[\w.-]+\s*=\s*varlock\(\s*["']local:/.test(line)
-}
-
-function schemaSensitiveEnvNames(): Set<string> {
-	const names = new Set<string>()
-	let sensitive = false
-
-	for (const line of readFileSync(SCHEMA_PATH, 'utf8').split('\n')) {
-		const trimmed = line.trim()
-
-		if (trimmed.startsWith('#')) {
-			if (/@sensitive(?:\s|=true\b|$)/.test(trimmed)) sensitive = true
-			continue
-		}
-
-		if (trimmed === '') continue
-
-		const key = envKeyOf(line)
-
-		if (key !== null) {
-			if (sensitive) names.add(key)
-			sensitive = false
-		}
-	}
-
-	return names
-}
-
-function hasVarlockReference(raw: string): boolean {
-	if (raw.startsWith("'")) return false
-
-	return /\$(?:\{|\(|[A-Za-z_])/.test(raw)
-}
-
-function isStaticLiteralLine(line: string): boolean {
-	const assignment = /^\s*(?:export\s+)?[\w.-]+\s*=\s*(.*)$/.exec(line)
-
-	if (assignment === null) return false
-
-	const raw = (assignment[1] ?? '').trim()
-
-	if (raw === '') return false
-
-	if (hasVarlockReference(raw)) return false
-
-	return !/^[A-Za-z_][\w-]*\s*\(/.test(raw)
 }
 
 export function assertSingleManagedAssignments(filePath: string, original: string): void {
